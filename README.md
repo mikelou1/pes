@@ -10,11 +10,17 @@ Mac mini M4 with 16 GB, macOS 15.3.1, its own SSD (about 2 GB/s):
 
 | Memory for the model | 6 GB | 7 GB | 8 GB |
 |---|---|---|---|
-| **pes, tokens per second** | **32.1** | **37.3** | **42.2** |
-| Same next token as the original model | 90.5% | 90.8% | 90.7% |
-| [Strata](https://github.com/Niko1221/Strata) 0.2.44 on the same Mac, tokens per second | 8.2 | 9.7 | 11.2 |
+| *Tokens per second, both guess tokens ahead (MTP)* | | | |
+| **pes** | **32.5** | **37.1** | **39.1** |
+| [Strata](https://github.com/Niko1221/Strata) 0.2.44 | 7.9 | 10.2 | 11.8 |
+| *Tokens per second, both without guessing* | | | |
+| **pes** | **26.1** | **26.7** | **27.0** |
+| Strata 0.2.44 | 7.5 | 9.2 | 10.8 |
+| *Same next token as the original model* | | | |
+| **pes** | **90.4%** | **90.5%** | **90.1%** |
+| Strata 0.2.44 | 89.8% | 89.8% | 89.8% |
 
-Four web texts of 1,024 tokens. Strata is unchanged and uses the GSQ-RCO files Q3_K_XL, which give the same next token in 89.9%.
+Speed: eight questions with answers of 256 tokens. Same next token: 16 web texts of 1,024 tokens. Strata ran unchanged on the same Mac, with the GSQ-RCO files Q3_K_XL.
 
 A prompt of 1,024 tokens takes 3.4 seconds with 6 GB.
 
@@ -83,7 +89,7 @@ A quarter of the memory always stays free. If you ask for more, `pes` refuses. C
 ./pes bench models/Qwen4-35B-A3B-HiRound --ram 6GB --texts 16
 ```
 
-This measures the speed and the agreement with the original model on the same texts as above. It does not need the n-gram table. Close other programs while it runs.
+This measures the speed and the agreement with the original model on 16 web texts. The speed on these texts is a little different from the table: about 29, 35 and 40 tokens per second with 6, 7 and 8 GB on the Mac mini. It does not need the n-gram table. Close other programs while it runs.
 
 ## How it works
 

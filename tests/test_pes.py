@@ -10,7 +10,8 @@ def refused(*a, **k):
 CASES = [('8 GB Mac', mac_(8, 6.5, 5.3), Q), ('16 GB Mac', mac_(16, 11, 10.7), Q), ('48 GB Mac, nothing else running', mac_(48, 43, 37.4), Q), ('48 GB Mac, busy', mac_(48, 12.6, 37.4), Q)]
 print(f'{"":36}{"model":26}{"level: GB used (experts)":44}SSD')
 for n, m, d in CASES:
-    P = plan(m, d); print(f'{n:36}{d["model"]:26}' + f'{", ".join(l["name"] + f": {(sum(b for _, b in l["fixed"]) + l["experts"]) / GB:.1f} ({l["experts"] / GB:.1f})" for l in P["levels"]):44}{P["ssd"] / GB:.1f}')
+    P = plan(m, d); L = ', '.join('%s: %.1f (%.1f)' % (l['name'], (sum(b for _, b in l['fixed']) + l['experts']) / GB, l['experts'] / GB) for l in P['levels'])
+    print(f'{n:36}{d["model"]:26}{L:44}{P["ssd"] / GB:.1f}')
 assert 'too much' in refused(mac_(48, 43, 37.4), Q, ram=48 * GB); assert refused(mac_(48, 43, 37.4), Q, ram=int(36.1 * GB)); assert refused(M(8, 7.5), Q, ram=7 * GB); assert plan(M(8, 7.5), Q, ram=6 * GB)['ssd'] > 0
 assert refused(mac_(48, 43, 37.4), Q, vram=8 * GB); assert 'at least' in refused(mac_(4, 3, 2.7), Q); assert 'Close other' in refused(mac_(8, 3, 5.3), Q)
 random.seed(1); ok = no = 0
