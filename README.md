@@ -8,9 +8,9 @@ The model has 35 billion weights and does not fit into that memory. `pes` keeps 
 
 Mac mini M4 with 16 GB, macOS 15.3.1, its own SSD (about 2 GB/s):
 
-![Bar charts, pes against Strata 0.2.44 with 6, 7 and 8 GB. Tokens per second with MTP: 32.5, 37.1 and 39.1 against 7.9, 10.2 and 11.8. Without MTP: 26.1, 26.7 and 27.0 against 7.5, 9.2 and 10.8. Same next token as the original model: 90.4, 90.5 and 90.1% against 89.8%.](docs/results.png)
+![Three charts for 6, 7 and 8 GB: tokens per second against the share of next tokens that are the same as in the original model. Near 90%, pes writes 32.5, 37.1 and 39.1 tokens per second with MTP, Strata 0.2.44 writes 7.9, 10.2 and 11.8.](docs/results.png)
 
-MTP: the program guesses tokens ahead. Speed: eight questions with answers of 256 tokens. Same next token: 16 web texts of 1,024 tokens. Strata ran unchanged on the same Mac, with the GSQ-RCO files Q3_K_XL.
+Further up is faster, further right is closer to the original model. Every point of `pes` is one setting. MTP: the program guesses tokens ahead. Speed: eight questions with answers of 256 tokens. Same next token: four web texts of 1,024 tokens in the chart, 16 in the table. Strata ran unchanged on the same Mac, with the GSQ-RCO files Q3_K_XL.
 
 <details>
 <summary>The numbers as a table</summary>
