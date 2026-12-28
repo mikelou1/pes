@@ -8,6 +8,13 @@ The model has 35 billion weights and does not fit into that memory. `pes` keeps 
 
 Mac mini M4 with 16 GB, macOS 15.3.1, its own SSD (about 2 GB/s):
 
+![Bar charts, pes against Strata 0.2.44 with 6, 7 and 8 GB. Tokens per second with MTP: 32.5, 37.1 and 39.1 against 7.9, 10.2 and 11.8. Without MTP: 26.1, 26.7 and 27.0 against 7.5, 9.2 and 10.8. Same next token as the original model: 90.4, 90.5 and 90.1% against 89.8%.](docs/results.png)
+
+MTP: the program guesses tokens ahead. Speed: eight questions with answers of 256 tokens. Same next token: 16 web texts of 1,024 tokens. Strata ran unchanged on the same Mac, with the GSQ-RCO files Q3_K_XL.
+
+<details>
+<summary>The numbers as a table</summary>
+
 | Memory for the model | 6 GB | 7 GB | 8 GB |
 |---|---|---|---|
 | *Tokens per second, both guess tokens ahead (MTP)* | | | |
@@ -20,7 +27,7 @@ Mac mini M4 with 16 GB, macOS 15.3.1, its own SSD (about 2 GB/s):
 | **pes** | **90.4%** | **90.5%** | **90.1%** |
 | Strata 0.2.44 | 89.8% | 89.8% | 89.8% |
 
-Speed: eight questions with answers of 256 tokens. Same next token: 16 web texts of 1,024 tokens. Strata ran unchanged on the same Mac, with the GSQ-RCO files Q3_K_XL.
+</details>
 
 A prompt of 1,024 tokens takes 3.4 seconds with 6 GB.
 
