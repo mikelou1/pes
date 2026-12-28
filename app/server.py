@@ -152,7 +152,7 @@ def serve(o, d, m, P, ssd, cores, exe):
             except (BrokenPipeError, ConnectionResetError): s.close_connection = True; print('The other side hung up, answer stopped.', flush=True)
             except (RuntimeError, ValueError) as e:
                 if started: s.close_connection = True
-                else: s.error(500, str(e))
+                else: s.error(400 if isinstance(e, ValueError) else 500, str(e))
             finally: end.set(); it.close()
             if done.get('ms'): print(f'{done["prompt"]:.0f} tokens read' + (f' ({done["kept"]:.0f} known)' if done['kept'] else '') + (f' with {len(g["pics"])} picture' + 's' * (len(g['pics']) > 1) + f' ({done["ms_pictures"] / 1000:.1f} s)' if 'ms_pictures' in done else '') + f' in {done["ms_prompt"] / 1000:.1f} s, {done["new"]:.0f} written' + (f', {1000 * done["new"] / done["ms"]:.1f} tokens/s' if done['new'] > 9 else '') + f', {done["mb"] / max(1, done["new"] + done["prompt"] - done["kept"]):.0f} MB read per token', flush=True)
 

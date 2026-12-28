@@ -28,6 +28,18 @@ A prompt is known from the start, so it needs no guesses and no second look. It 
 
 The GPU and the processor share the work. The GPU part takes 0.37 GB, which counts towards `--ram`. At the start `serve` times both ways and prints from how many tokens on the GPU helps.
 
+## How a picture is read
+
+Only when a message has a new picture:
+
+1. macOS opens it. It is made smaller, so that both sides are a multiple of 32 pixels and it fits into the most tokens allowed. One token stands for 32 x 32 pixels.
+2. The 27 layers of the picture part come from `vision.bin` one after another. While the GPU calculates one, the SSD reads the next. The memory for this is the one that the GPU part for prompts already has, which has nothing to do at that moment.
+3. The results take the place of the picture tokens in the prompt, and the prompt is read as always. Picture tokens have a position with three parts (time, row, column). The words after the picture go on from the larger side of it.
+
+A follow-up question does not read the picture again. The code for pictures is a library of its own (`libpes_picture.dylib`), which is loaded with the first picture.
+
+The original allows up to 16,384 tokens for one picture. `pes` allows 1,792, because more does not fit into the memory of the prompt part.
+
 ## How much memory it takes
 
 - **Always left free:** a quarter of the memory, at least 2 GiB and at most 16 GiB. That is 4 of 16 and 12 of 48. Asking for more with `--ram` is refused.
@@ -52,6 +64,7 @@ The GPU and the processor share the work. The GPU part takes 0.37 GB, which coun
 | `tokenizer.json` | unchanged | 13 MB |
 | `ple-4.5bpw.bin`, `.idx` | the PLE table: 160 million rows of 128 weights, picked by a hash of the last two or three tokens. 32 weights share one scale (fp16) and have 16 possible values | 11.5 GB |
 | `ngram.idx` | where the same table lies in BF16, in the files of the original model. Used with `--ple BF16` | 10 KB, and 42 GB there |
+| `vision.bin` | optional: the picture part, 27 layers, weights in 8.125 bpw (128 of them share one scale in fp16), norms and biases in fp16 | 0.46 GB |
 | `bench/` | the 16 test texts, the picks of the original model, recorded guesses | 0.4 GB |
 
 `experts.bin` has no index. The place of a part follows from the sizes in `pes.json`:
@@ -75,12 +88,14 @@ The parts of an expert lie next to each other, so any run of parts is a single r
 | `app/server.py`, `tokens.py` | the OpenAI-compatible addresses, tokenizer and chat format | nothing, the tokenizer |
 | `engine/pes.cpp`, `policy.h` | loading and the decisions about the experts | nothing |
 | `engine/answer.h`, `prompt.h`, `prompt_gpu.h` | writing an answer, reading a prompt on the processor and with the GPU | the network |
+| `engine/pictures.h` | puts pictures into a prompt | the network |
 | `engine/networks/qwen4.h` | the network of Qwen4-35B-A3B | the network |
 | `engine/kernels/matrix.h` | threads, formats of core and experts, lists of work | nothing |
 | `engine/kernels/matrix_arm.h`, `neon.h` | the loops for ARM processors (Apple M2 and newer) | the processor |
 | `engine/kernels/matrix_x86.h`, `avx512.h` | the loops for processors with AVX-512 | the processor |
 | `engine/gpu/gpu.h`, `steps.h` | what a graphics card has to offer, and its steps | nothing |
 | `engine/gpu/metal.mm` | the part for Apple GPUs | the graphics card |
+| `engine/gpu/picture.mm`, `picture.h`, `tower.h` | opens a picture and runs the picture part on Apple GPUs | the graphics card, the network |
 | `models/<name>/pes.json` | sizes, bpw and quality table of a model | the model |
 
 ### Adding a processor
@@ -102,6 +117,7 @@ A new system needs its own function in `app/computer.py` that returns the same f
 ## Tests
 
 - `tests/test_api.py`: 18 checks of a running server
+- `tests/test_picture.py`: 13 checks with pictures that it draws itself
 - `tests/test_prompt.py`: long prompts, follow-up questions, hanging up
 - `tests/test_pes.py`: the memory plan on 20,000 made-up computers
 - `tests/test_kernels.cpp`: every matrix loop against a slow version

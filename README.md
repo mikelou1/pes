@@ -106,7 +106,22 @@ Below about 88 the answers get worse much faster than the speed grows.
 
 A quarter of the memory always stays free. If you ask for more, `pes` refuses. Close large programs first, because a Mac that has to swap becomes slow.
 
-**Not supported yet:** tools, pictures, several answers at once.
+**Not supported yet:** tools, several answers at once.
+
+## Pictures (optional)
+
+Pictures need one more file, `vision.bin` (0.46 GB), in the model folder. It is part of the download. Without it everything else works the same. If you only want text, add `--exclude vision.bin` to the first download.
+
+Send a picture the way the OpenAI API does, as base64 data in the message:
+
+```bash
+echo '{"messages": [{"role": "user", "content": [{"type": "image_url", "image_url": {"url": "data:image/png;base64,'$(base64 -i picture.png)'"}}, {"type": "text", "text": "What does this show?"}]}]}' | curl http://127.0.0.1:8000/v1/chat/completions -H "Content-Type: application/json" -d @-
+```
+
+- PNG, JPEG, WebP, HEIC and GIF (first image) work. Addresses on the web are refused, so `pes` never loads anything from there.
+- A picture becomes up to 1,024 tokens. Add `"detail": "low"` next to `"url"` for up to 256 (faster) or `"detail": "high"` for up to 1,792 (small print). They count towards `--context`.
+- The file is read only when a message has a new picture, layer by layer, and does not stay in memory. Text is read and written exactly as without it.
+- Pictures need the GPU, so they do not work with `--no-gpu`.
 
 ## Measure it yourself
 
