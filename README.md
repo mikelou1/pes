@@ -1,0 +1,102 @@
+# pes
+
+Runs Qwen4-35B-A3B on a Mac with 6 to 8 GB of memory for the model. It answers at a local address that works like the OpenAI API.
+
+The model has 35 billion weights and does not fit into that memory. `pes` keeps the most useful parts of its experts in memory, reads others from the SSD when that is worth the time, and leaves out what hardly matters.
+
+## Results
+
+Mac mini M4 with 16 GB, macOS 15.3.1, its own SSD (about 2 GB/s):
+
+| Memory for the model | 6 GB | 7 GB | 8 GB |
+|---|---|---|---|
+| **pes, tokens per second** | **32.1** | **37.3** | **42.2** |
+| Same next token as the original model | 90.5% | 90.8% | 90.7% |
+| [Strata](https://github.com/Niko1221/Strata) 0.2.44 on the same Mac, tokens per second | 8.2 | 9.7 | 11.2 |
+
+Four web texts of 1,024 tokens. Strata is unchanged and uses the GSQ-RCO files Q3_K_XL, which give the same next token in 89.9%.
+
+A prompt of 1,024 tokens takes 3.4 seconds with 6 GB.
+
+## What you need
+
+- A Mac with an M2 or newer. So far it is tested only on an M4 Mac mini with 16 GB.
+- 67 GB of free space on the SSD
+- Python 3.9 or newer and the Command Line Tools of Xcode (`xcode-select --install`)
+
+## Install
+
+```bash
+git clone https://github.com/mikelou1/pes && cd pes
+```
+
+```bash
+python3 -m pip install -U huggingface_hub
+```
+
+The model in the format of `pes` (24 GB):
+
+```bash
+hf download mikelou/Qwen4-35B-A3B-PES --local-dir models/Qwen4-35B-A3B-PES
+```
+
+The n-gram table, which is read straight from the first 11 files of the original model (42 GB):
+
+```bash
+hf download Qwen/Qwen4-35B-A3B --include "model-0000[1-9]-of-00033.safetensors" "model-0001[01]-of-00033.safetensors" --local-dir models/Qwen4-35B-A3B
+```
+
+Keep the two folders next to each other.
+
+## Run
+
+```bash
+./pes serve models/Qwen4-35B-A3B-PES --ram 6GB
+```
+
+The first start compiles the program, which takes under a minute. Then the model answers at **http://127.0.0.1:8000/v1**. Any program that can use an OpenAI address works with it. No key is needed.
+
+```bash
+curl http://127.0.0.1:8000/v1/chat/completions -H "Content-Type: application/json" -d '{"messages": [{"role": "user", "content": "Why does it rain?"}]}'
+```
+
+Only the same computer can reach the address, unless you change `--host`.
+
+| Option | Meaning | Default |
+|---|---|---|
+| `--ram 6GB` | memory for everything together | what is free now, minus a reserve |
+| `--context 8k` | longest text in tokens | 8k |
+| `--quality 90` | percent of next tokens that should be the same as in the original; higher is slower | 90 |
+| `--think off` | thinking before the answer: `off`, `low`, `high` or `xhigh` | off |
+| `--port 8000`, `--host 127.0.0.1` | the address | |
+| `--cores 8` | processor cores to use | all but 2 |
+| `--no-gpu` | read prompts without the GPU, which frees 0.37 GB for the experts | |
+| `--dry-run` | only show what would go into memory | |
+
+A quarter of the memory always stays free. If you ask for more, `pes` refuses. Close large programs first, because a Mac that has to swap becomes slow.
+
+**Not supported yet:** tools, pictures, several answers at once.
+
+## Measure it yourself
+
+```bash
+./pes bench models/Qwen4-35B-A3B-PES --ram 6GB --texts 16
+```
+
+This measures the speed and the agreement with the original model on the same texts as above. It does not need the n-gram table. Close other programs while it runs.
+
+## How it works
+
+1. **Cut.** Every expert is stored in four parts. The first alone is rough (2.125 bits per weight), and each further part makes it more exact, up to 5.125.
+2. **Keep.** The memory holds the parts that avoid the most error per megabyte.
+3. **First look.** A token uses what is in memory and never waits for the SSD.
+4. **Second look.** If the missing parts matter for this token, they are read and the token is corrected before it is sent.
+
+More in [docs/DESIGN.md](docs/DESIGN.md).
+
+## License and credits
+
+The program is under the MIT license, see [LICENSE](LICENSE).
+
+- The model is [Qwen4-35B-A3B](https://huggingface.co/Qwen/Qwen4-35B-A3B) by the Qwen team (Apache 2.0).
+- The test texts come from [FineWeb](https://huggingface.co/datasets/HuggingFaceFW/fineweb) (ODC-BY).
