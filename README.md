@@ -21,7 +21,7 @@ A prompt of 1,024 tokens takes 3.4 seconds with 6 GB.
 ## What you need
 
 - A Mac with an M2 or newer. So far it is tested only on an M4 Mac mini with 16 GB.
-- 67 GB of free space on the SSD
+- 70 GB of free space on the SSD
 - Python 3.9 or newer and the Command Line Tools of Xcode (`xcode-select --install`)
 
 ## Install
@@ -34,7 +34,7 @@ git clone https://github.com/mikelou1/pes && cd pes
 python3 -m pip install -U huggingface_hub
 ```
 
-The model in the format of `pes` (24 GB):
+The model in the format of `pes` (25 GB). The same files serve every memory size:
 
 ```bash
 hf download mikelou/Qwen4-35B-A3B-PES --local-dir models/Qwen4-35B-A3B-PES
