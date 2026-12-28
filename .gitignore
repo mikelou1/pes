@@ -5,6 +5,6 @@ engine/test_kern
 engine/*.dylib
 *.new
 models/*
-!models/Qwen4-35B-A3B-PES/
-models/Qwen4-35B-A3B-PES/*
-!models/Qwen4-35B-A3B-PES/pes.json
+!models/Qwen4-35B-A3B-HiRound/
+models/Qwen4-35B-A3B-HiRound/*
+!models/Qwen4-35B-A3B-HiRound/pes.json

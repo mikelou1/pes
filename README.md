@@ -37,7 +37,7 @@ python3 -m pip install -U huggingface_hub
 The model in the format of `pes` (25 GB). The same files serve every memory size:
 
 ```bash
-hf download mikelou/Qwen4-35B-A3B-PES --local-dir models/Qwen4-35B-A3B-PES
+hf download mikelou/Qwen4-35B-A3B-HiRound --local-dir models/Qwen4-35B-A3B-HiRound
 ```
 
 The n-gram table, which is read straight from the first 11 files of the original model (42 GB):
@@ -51,7 +51,7 @@ Keep the two folders next to each other.
 ## Run
 
 ```bash
-./pes serve models/Qwen4-35B-A3B-PES --ram 6GB
+./pes serve models/Qwen4-35B-A3B-HiRound --ram 6GB
 ```
 
 The first start compiles the program, which takes under a minute. Then the model answers at **http://127.0.0.1:8000/v1**. Any program that can use an OpenAI address works with it. No key is needed.
@@ -80,14 +80,14 @@ A quarter of the memory always stays free. If you ask for more, `pes` refuses. C
 ## Measure it yourself
 
 ```bash
-./pes bench models/Qwen4-35B-A3B-PES --ram 6GB --texts 16
+./pes bench models/Qwen4-35B-A3B-HiRound --ram 6GB --texts 16
 ```
 
 This measures the speed and the agreement with the original model on the same texts as above. It does not need the n-gram table. Close other programs while it runs.
 
 ## How it works
 
-1. **Cut.** Every expert is stored in four parts. The first alone is rough (2.125 bits per weight), and each further part makes it more exact, up to 5.125.
+1. **Cut.** HiRound (hierarchical rounding) stores every expert in four parts, and each part splits the sizes of the one before into finer ones. The first alone is rough (2.125 bits per weight), and each further part makes it more exact, up to 5.125.
 2. **Keep.** The memory holds the parts that avoid the most error per megabyte.
 3. **First look.** A token uses what is in memory and never waits for the SSD.
 4. **Second look.** If the missing parts matter for this token, they are read and the token is corrected before it is sent.
@@ -99,4 +99,5 @@ More in [docs/DESIGN.md](docs/DESIGN.md).
 The program is under the MIT license, see [LICENSE](LICENSE).
 
 - The model is [Qwen4-35B-A3B](https://huggingface.co/Qwen/Qwen4-35B-A3B) by the Qwen team (Apache 2.0).
+- HiRound builds on [SignRound](https://arxiv.org/abs/2309.05516), which learns how to round every weight.
 - The test texts come from [FineWeb](https://huggingface.co/datasets/HuggingFaceFW/fineweb) (ODC-BY).
