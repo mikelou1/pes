@@ -8,15 +8,15 @@ The model has 35 billion weights and does not fit into that memory. `pes` keeps 
 
 Mac mini M4 with 16 GB, macOS 15.3.1, its own SSD (about 2 GB/s):
 
-![Three charts for 6, 7 and 8 GB: tokens per second against the share of next tokens that are the same as in the original model. Near 90%, pes writes 42.0, 47.2 and 50.1 tokens per second, Strata 0.2.44 writes 7.9, 10.2 and 11.8.](docs/results.png)
+![Three charts for 6, 7 and 8 GB: tokens per second against the share of next tokens that are the same as in the original model. Near 90%, pes writes 42.0, 47.2 and 50.1 tokens per second, Strata 0.2.44 writes 7.9, 10.2 and 11.8, llama.cpp 6.6, 7.5 and 8.5. oMLX writes 8.1, 8.8 and 10.0 at 86.4%.](docs/results.png)
 
 Further up is faster, further right is closer to the original model. Every point of `pes` is one setting.
 
 Speed is measured on **mostly text**: six questions about text and two about code, with answers of 256 tokens. The dashed lines are the two code questions alone. There `pes` is 18 to 28% faster than on text.
 
-Both programs guess tokens ahead (MTP). Same next token: four web texts of 1,024 tokens in the chart, 16 in the table. Strata ran unchanged on the same Mac, with the GSQ-RCO files Q3_K_XL.
+All programs guess tokens ahead (MTP) and ran unchanged on the same Mac. Same next token: four web texts of 1,024 tokens in the chart. Strata and llama.cpp used the GSQ-RCO file Q3_K_XL, oMLX its own file oQ3e-mtp.
 
-PLE table (the n-gram table on the SSD): `pes` was measured with the original one in BF16, Strata with one in 4.5 bpw. The download comes with the 4.5 bpw one for `pes`. With it and 6 GB, 90.2% of the next tokens are the same on the 16 texts (BF16: 90.3%), and the speed stays the same.
+PLE table (the n-gram table on the SSD): `pes` was measured with the original one in BF16, the others with a smaller one. The download comes with the 4.5 bpw one for `pes`. With it and 6 GB, 90.2% of the next tokens are the same on the 16 texts (BF16: 90.3%), and the speed stays the same.
 
 <details>
 <summary>The numbers as a table</summary>
@@ -27,13 +27,35 @@ PLE table (the n-gram table on the SSD): `pes` was measured with the original on
 | **pes** | **42.0** | **47.2** | **50.1** |
 | **pes**, on code only | 48.4 | 55.0 | 59.0 |
 | [Strata](https://github.com/Niko1221/Strata) 0.2.44 | 7.9 | 10.2 | 11.8 |
+| [llama.cpp](https://github.com/ggml-org/llama.cpp) b13759 | 6.6 | 7.5 | 8.5 |
+| [oMLX](https://github.com/jundot/omlx) 0.8.9 | 8.1 | 8.8 | 10.0 |
 | *Same next token as the original model* | | | |
 | **pes** | **90.3%** | **90.4%** | **90.4%** |
 | Strata 0.2.44 | 89.8% | 89.8% | 89.8% |
+| llama.cpp b13759 (4 texts) | 89.6% | 89.6% | 89.6% |
+| oMLX 0.8.9 (4 texts) | 86.4% | 86.4% | 86.4% |
+| *GB really used* | | | |
+| **pes** | 5.7 | 6.7 | 7.7 |
+| Strata 0.2.44 | 6.0 | 7.0 | 8.1 |
+| llama.cpp b13759 | 6.4 | 7.1 | 8.8 |
+| oMLX 0.8.9 | 6.1 | 7.1 | 8.1 |
+
+The agreement of `pes` and Strata is from 16 texts. macOS kept another 4 to 5.5 GB of oMLX's files in free RAM, which is not counted.
 
 </details>
 
-A prompt of 1,024 tokens takes about 3.6 seconds with 6 GB.
+### Reading a long question
+
+Seconds for about 1,000 tokens on the same Mac mini:
+
+| Memory for the model | 6 GB | 8 GB |
+|---|---|---|
+| **pes** | 3.5 | 2.9 |
+| oMLX 0.8.9 | 9.0 | 8.3 |
+| llama.cpp b13759 | 12.7 | 11.4 |
+| Strata 0.2.44 | 97.5 | 60.5 |
+
+Strata reads faster on macOS 26, which was not tested. On macOS 15 it takes only eight tokens at a time.
 
 ## What you need
 
@@ -70,7 +92,7 @@ git clone https://github.com/mikelou1/pes && cd pes
 python3 -m pip install -U huggingface_hub
 ```
 
-The model in the format of `pes` (36 GB). The same files serve every memory size:
+The model in the format of `pes` (37 GB). The same files serve every memory size:
 
 ```bash
 hf download mikelou/Qwen4-35B-A3B-HiRound --local-dir models/Qwen4-35B-A3B-HiRound
