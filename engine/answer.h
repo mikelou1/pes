@@ -3,18 +3,25 @@
 // Lines in:  gen <new tokens> <temperature> <top p> <top k> <seed> <n> <n token ids>  |  stop
 // Lines out: w <gpu or cpu: how prompts are read> <from this many tokens> <ms per token of the core, processor> <graphics card> <its name> | ready | t <token> (final, never taken back) | e <why> <prompt> <of it kept from before> <new> <ms prompt> <ms writing> <passes> <second looks> <taken back> <guesses> <right> <MB read> | x <error>
 #pragma once
-struct Rows {                                                                                    // rows of the word table (4 KB) and of the n-gram table (16 x 256 bytes, picked by a hash of the token and the two before it)
-    int fe = -1, pad = 0; std::vector<int> f; std::vector<int64_t> at; int64_t rows = 0, mul[3], voc[16], off[16];
-    void init(const std::string &d) {
-        fe = ssd_open(d + "/embed.bin"); if (fe < 0) { perror("embed.bin"); exit(1); } FILE *h = fopen((d + "/ngram.idx").c_str(), "r"); if (!h) { perror("ngram.idx"); exit(1); } long long a, b[3]; if (fscanf(h, "%lld %lld %lld %lld %d", &a, b, b + 1, b + 2, &pad) != 5) exit(1); rows = a; for (int i = 0; i < 3; i++) mul[i] = b[i]; for (auto *v : {voc, off}) for (int i = 0; i < 16; i++) { if (fscanf(h, "%lld", &a) != 1) exit(1); v[i] = a; }
-        char p[4096]; while (fscanf(h, "%lld %4095[^\n]", &a, p) == 2) { const std::string q = p[0] == '/' ? std::string(p) : d + "/" + p; const int x = ssd_open(q); if (x < 0) { perror(q.c_str()); exit(1); } f.push_back(x); at.push_back(a); } fclose(h);
+struct Rows {                                                                                    // rows of the word table (4 KB) and of the PLE table (16 rows of 128 weights, picked by a hash of the token and the two before it)
+    int fe = -1, pad = 0; bool small = false; std::vector<int> f; std::vector<int64_t> at; int64_t rows = 0, mul[3], voc[16], off[16];
+    // the PLE table: in 4.5 bpw (32 weights: fp16 scale and 16 bytes) if it is there, else in BF16 as in the original model. PLE=BF16 or PLE=4.5bpw asks for one of them
+    bool table(const std::string &d, const char *idx) {
+        FILE *h = fopen((d + idx).c_str(), "r"); if (!h) return false; long long a, b[3]; bool ok = fscanf(h, "%lld %lld %lld %lld %d", &a, b, b + 1, b + 2, &pad) == 5; rows = a; for (int i = 0; ok && i < 3; i++) mul[i] = b[i]; for (auto *v : {voc, off}) for (int i = 0; ok && i < 16; i++) { ok = fscanf(h, "%lld", &a) == 1; v[i] = a; }
+        char p[4096]; f.clear(); at.clear(); while (ok && fscanf(h, "%lld %4095[^\n]", &a, p) == 2) { const int x = ssd_open(p[0] == '/' ? std::string(p) : d + "/" + p); if (x < 0) ok = false; else { f.push_back(x); at.push_back(a); } } fclose(h); return ok && !f.empty();
     }
+    bool ple(const std::string &d) { const char *w = getenv("PLE"); small = !(w && !strcmp(w, "BF16")) && table(d, "/ple-4.5bpw.idx"); return small || (!(w && !strcmp(w, "4.5bpw")) && table(d, "/ngram.idx")); }
+    void init(const std::string &d) { fe = ssd_open(d + "/embed.bin"); if (fe < 0) { perror("embed.bin"); exit(1); } if (!ple(d)) { fprintf(stderr, "the PLE table is missing\n"); exit(1); } }
     static void wide(const uint8_t *b, float *o) { for (int i = 0; i < HD; i++) { uint16_t h; memcpy(&h, b + 2 * i, 2); const uint32_t w = (uint32_t)h << 16; memcpy(o + i, &w, 4); } }
-    void piece(int i, const int *t, uint8_t *b) const {                                         // piece 0: the word row; 1 to 16: n-gram rows. t: the token, the one before, the one before that
+    static void bf16(const uint8_t *q, uint8_t *o) {                                            // a row in 4.5 bpw -> BF16
+        static const float V[16] = {-127, -104, -83, -65, -49, -35, -22, -10, 1, 13, 25, 38, 53, 69, 89, 113};
+        for (int g = 0; g < 4; g++, q += 18, o += 64) { uint16_t s; memcpy(&s, q, 2); const int e = s >> 10 & 31, m = s & 1023; const float d = (s >> 15 ? -1.f : 1.f) * (e ? ldexpf(1024 + m, e - 25) : ldexpf(m, -24)); uint16_t t[16]; for (int k = 0; k < 16; k++) { const float y = d * V[k]; uint32_t u; memcpy(&u, &y, 4); t[k] = (u + 0x7fff + (u >> 16 & 1)) >> 16; } for (int k = 0; k < 16; k++) { memcpy(o + 2 * k, t + (q[2 + k] & 15), 2); memcpy(o + 32 + 2 * k, t + (q[2 + k] >> 4), 2); } } }
+    void piece(int i, const int *t, uint8_t *b) const {                                         // piece 0: the word row; 1 to 16: PLE rows. t: the token, the one before, the one before that
         if (!i) { if (pread(fe, b, 4096, (off_t)t[0] * 4096) != 4096) { perror("embed.bin"); abort(); } return; } const int e = i - 1; uint64_t x = 0; for (int p = 0; p < e / 8 + 2; p++) x ^= (uint64_t)(int64_t)t[p] * (uint64_t)mul[p]; int64_t r = (int64_t)x % voc[e]; if (r < 0) r += voc[e]; r += off[e];
-        if (pread(f[r / rows], b + 4096 + e * 256, 256, at[r / rows] + r % rows * 256) != 256) { perror("n-gram table"); abort(); } }
+        uint8_t q[256], *to = b + 4096 + e * 256; const int z = small ? 72 : 256; if (pread(f[r / rows], small ? q : to, z, at[r / rows] + r % rows * z) != z) { perror("PLE table"); abort(); } if (small) bf16(q, to); }
+    void text(Text &t) const { std::vector<uint8_t> b(8192); for (int j = 0; j < (int)t.ids.size(); j++) { const int k[3] = {t.ids[j], j > 0 ? t.ids[j - 1] : pad, j > 1 ? t.ids[j - 2] : pad}; for (int i = 1; i <= 16; i++) piece(i, k, b.data()); wide(b.data() + 4096, &t.ng[(size_t)j * HD]); } }      // a test text brings its rows in BF16; this reads them again from the table in use
 };
-#include "sweep.h"
+#include "prompt.h"
 struct Ask { std::vector<int> ids; int fresh = 256, topk = 64; float temp = 0, topp = 1; uint64_t seed = 0; };
 struct Writer {
     static constexpr int RS = 64, GROUPMAX = 18; static constexpr size_t N8 = NL * KT; Sim &S; Rows W; std::vector<int> eos, txt, g; int n = 0, TM = 0; std::vector<uint8_t> AR, LV, ag, fa, raw; std::vector<int16_t> ix, i1; std::vector<float> w, wt, w1; int key[RS][4]; double cx[21] = {0, .1, .2, .3, .4, .5, .6, .7, .8, .85, .9, .95, .97, .98, .99, .995, .998, .999, .9995, .9999, 1.}, cy[21] = {.02, .02, .11, .16, .24, .29, .37, .51, .51, .54, .62, .74, .74, .84, .84, .87, .92, .96, .96, .97, .99};      // how often a guess is right when the MTP head gives it this chance (from the tuning answers)

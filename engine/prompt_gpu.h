@@ -20,7 +20,7 @@
 #undef X
         }; for (int i = 0; i < 64; i++) if (pc[i]) printf("   %-12s %6.0f ms %7ld times\n", i < 50 ? nm[i] : i == 50 ? "core x" : i == 51 ? "attention x" : i == 52 ? "experts x" : "other x", pt[i], pc[i]); }
     bool gopen(int card) {
-        Dl_info i; std::string f = "."; if (dladdr((void *)now_ms, &i) && i.dli_fname) { f = i.dli_fname; const size_t q = f.rfind('/'); f = q == std::string::npos ? "." : f.substr(0, q); }
+        Dl_info i; std::string f = "."; if (dladdr((void *)now_ms, &i) && i.dli_fname) { f = i.dli_fname; const size_t q = f.rfind('/'); f = q == std::string::npos ? "." : f.substr(0, q); } f += "/gpu";
 #ifdef __APPLE__
         const char *so = "/libpes_gpu.dylib";
 #else

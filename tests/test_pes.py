@@ -1,6 +1,6 @@
 """python3 tests/test_pes.py: the planner on computers that are not here. No computer may ever get more than it can give."""
-import json, os, random, sys; H = os.path.dirname(os.path.dirname(os.path.abspath(__file__))); sys.path.insert(0, H)
-from pes import *; GB = GIB      # sizes of memory modules
+import json, os, random, sys; H = os.path.dirname(os.path.dirname(os.path.abspath(__file__))); sys.path.insert(0, H + '/app')
+from plan import *; GB = GIB      # sizes of memory modules
 Q = json.load(open(f'{H}/models/Qwen4-35B-A3B-HiRound/pes.json'))
 M = lambda total, free, **k: dict(cpu='test', ram_total=int(total * GB), ram_free=int(free * GB), **k)
 mac_ = lambda total, free, lim: M(total, free, unified=True, gpu=dict(name='M', kind='metal', limit=int(lim * GB)))

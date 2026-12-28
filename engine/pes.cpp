@@ -1,11 +1,14 @@
-// Speed test of the design on a real computer. The decisions come from the same code as in the simulation (sim5.cpp), but the clock is the computer's own clock:
+// Speed test of the design on a real computer. The decisions come from the same code as in the simulation (policy.h), but the clock is the computer's own clock:
 //   - 12 threads do all the calculations of the model with the real weights, read from RAM;
 //   - one more thread is the storage: it really reads parts of experts from a file into RAM, 0.42 MB at a time, and is held back to 1 GB/s;
 //   - what the storage reads next, what is thrown out, what is waited for: decided while it runs, from the parts that are really there.
 // Texts, router choices and the luck of the guesses are the recorded ones of the simulation, so both can be compared token by token.
 //   pes-engine run <dir> <texts> <settings> <first token> <tokens> <out.json>  |  pes-engine bench <dir>  |  pes-engine check <dir> <text> <tokens> <parts>
-#include "sim5.cpp"
-#include "net.h"
+#include "policy.h"
+#ifndef NETWORK
+#define NETWORK "networks/qwen4.h"      // chosen by pes.json, see docs/DESIGN.md
+#endif
+#include NETWORK
 #include <condition_variable>
 #include <iostream>
 #include <mutex>
@@ -165,7 +168,7 @@ struct Sim {
         const Vec8 *g[1] = {&N.vg[0]}; float *yc[1] = {N.yq}; work({jm(*N.cells, 1, g, yc)}); std::vector<std::pair<float, int>> c(2048); const float nz = std::sqrt(dotf(N.xx, N.xx, HD)); for (int i = 0; i < 2048; i++) c[i] = {-(N.yq[i] + .15f * N.crad[i] * nz * .02f), i}; std::nth_element(c.begin(), c.begin() + 128, c.end()); std::vector<int> bl; for (int i = 0; i < 128; i++) { const int q = c[i].second; if (N.cn[q]) for (int k = N.cs[q] / 16; k <= (N.cs[q] + N.cn[q] - 1) / 16; k++) bl.push_back(k); }
         std::vector<std::pair<float, int>> bst(TP.T * 8, {-1e30f, 0}); if (tx.ring) gs.resize(bl.size() * 16); const Vec8 *z[1] = {&N.vz[0]}; const int pc = TP.even ? TP.T : 64; spread(pc, [&](int c, int t) { alignas(64) float o[16]; auto &w = bst[t * 8]; for (size_t i = bl.size() * c / pc; i < bl.size() * (c + 1) / pc; i++) { float *y0[1] = {o - bl[i] * 16}; mat_block(*N.head, bl[i], 1, z, y0); if (tx.ring) memcpy(&gs[i * 16], o, 64); for (int k = 0; k < 16; k++) if (o[k] > w.first) w = {o[k], N.hid[bl[i] * 16 + k]}; } }); if (tx.ring) { auto b = bst[0]; for (int t = 1; t < TP.T; t++) if (bst[t * 8].first > b.first) b = bst[t * 8]; double q = 0; for (float x : gs) q += std::exp((double)x - b.first); gtok = b.second; gp = 1 / q; } N.tm.guess += now() - t0;
     }
-    // ---- decisions of one layer: a copy of layer() in sim5.cpp up to the point where time passes
+    // ---- decisions of one layer: a copy of layer() in policy.h up to the point where time passes
     void decide(int l, std::vector<Tok> &tk) {
         const Cfg &c = R.c; const Tab &T = R.T; Dev &s = R.s; const int n = tk.size(); us.clear(); s.open = l + 1; s.need.erase(std::remove_if(s.need.begin(), s.need.end(), [&](const Need &x) { return x.layer == l; }), s.need.end()); if (c.la > 0) foresee(c, s, l, tk);
         struct U { int key, n = 0; double zb = 0, zr = 0; bool must = false; int fin = 0; bool wt = false; int ns = 0, nf = 0; double sb = 0, sl = 0; int nlv = 0; }; static std::vector<U> u_; u_.clear(); static double Dl[NM * KT], Vb[NM * KT]; static int at[NM * KT];
@@ -238,7 +241,7 @@ struct Sim {
     }
 };
 static double rambw(size_t n) { uint8_t *b = huge(n); TP.run([&](int t) { for (size_t i = n / TP.T * t; i < n / TP.T * (t + 1); i += 64) b[i] = 1; }); double best = 0; std::atomic<long> k{0}; for (int r = 0; r < 5; r++) { const double t0 = now(); TP.run([&](int t) { I s = _mm512_setzero_si512(); for (size_t i = n / TP.T / 64 * 64 * t; i < n / TP.T / 64 * 64 * (t + 1); i += 256) { s = _mm512_add_epi64(s, _mm512_load_si512(b + i)); s = _mm512_add_epi64(s, _mm512_load_si512(b + i + 64)); s = _mm512_add_epi64(s, _mm512_load_si512(b + i + 128)); s = _mm512_add_epi64(s, _mm512_load_si512(b + i + 192)); } k += _mm512_reduce_add_epi64(s); }); best = std::max(best, n * 1e-6 / (now() - t0)); } munmap(b, n); return best; }
-#include "serve.h"
+#include "answer.h"
 int main(int ac, char **av) {
     if (ac < 3) return 1; const std::string mode = av[1], d = av[2], shm = getenv("EXPERTS") ? getenv("EXPERTS") : "/dev/shm/real5"; const int th = getenv("THREADS") ? atoi(getenv("THREADS")) : std::max(1, (int)std::thread::hardware_concurrency() - 2); TP.start(th); T0 = now_ms(); static Sim S;
     if (mode == "check") {                                                                      // all experts at one precision, no storage, no skipping: must give the answers of the reference model
@@ -267,9 +270,9 @@ int main(int ac, char **av) {
     if (mode == "serve") return serve_main(S, d, shm, av[3], av[4], atoi(av[5]), th);
     // run: settings file with lines "name value"; texts "3,11"; warm-up in the simulation with the last 256 tokens of the text before
     std::vector<int> txt; { std::string x = av[3]; size_t p = 0; while (p < x.size()) { txt.push_back(atoi(x.c_str() + p)); p = x.find(',', p); if (p == std::string::npos) break; p++; } } Eng *e = (Eng *)s5_new(1); bool other = false, six = false, nosim = false; double spare = 0; std::string label; { FILE *f = fopen(av[4], "r"); if (!f) { perror(av[4]); return 1; } char k[64], v[64]; while (fscanf(f, "%63s %63s", k, v) == 2) { if (!strcmp(k, "label")) label = v; else if (!strcmp(k, "other")) other = atoi(v); else if (!strcmp(k, "six")) six = atoi(v); else if (!strcmp(k, "spare")) spare = atof(v); else if (!strcmp(k, "nomtp")) S.N.nomtp = atoi(v); else if (!strcmp(k, "live")) S.N.live = atoi(v); else if (!strcmp(k, "hold")) S.R.hold_ = atoi(v); else if (!strcmp(k, "nosim")) nosim = atoi(v); else if (!s5_set(e, k, atof(v))) { fprintf(stderr, "unknown setting %s\n", k); return 1; } } fclose(f); } const Cfg cfg = e->c; const int T = atoi(av[5]);
-    S.init(d, shm, 1024); S.R.init(cfg, shm + "/experts.bin", shm + "/rows.bin", (int)spare); std::thread io([&] { S.R.storage(th); }); FILE *out = fopen(av[6], "w"); const double bw = 0; (void)bw;
+    S.init(d, shm, 1024); S.R.init(cfg, shm + "/experts.bin", shm + "/rows.bin", (int)spare); std::thread io([&] { S.R.storage(th); }); FILE *out = fopen(av[6], "w"); const double bw = 0; (void)bw; Rows W0; const bool table = W0.ple(d);
     for (int s : txt) {
-        Rec A, B; A.load(d + "/bench/rec/rec_" + std::to_string(s - 1) + ".bin", six); B.load(d + "/bench/rec/rec_" + std::to_string(s) + ".bin", six); S.tx.load(d + "/bench/txt_" + std::to_string(s) + ".bin"); const size_t o = 768, n8 = 320;
+        Rec A, B; A.load(d + "/bench/rec/rec_" + std::to_string(s - 1) + ".bin", six); B.load(d + "/bench/rec/rec_" + std::to_string(s) + ".bin", six); S.tx.load(d + "/bench/txt_" + std::to_string(s) + ".bin"); if (table) W0.text(S.tx); const size_t o = 768, n8 = 320;
         // warm-up on the simulated clock (own object, then copied)
         Eng *w = (Eng *)s5_new(1); w->c = S.R.c; s5_ready(w); double tm; const bool ot = other; s5_run(w, 0, 256, A.idx.data() + o * n8, (ot ? A.rw : A.zp) + o * n8, (ot ? A.rw : A.zt) + o * n8, ot ? nullptr : A.ag + o, nullptr, ot ? nullptr : A.ch + o, (ot ? A.rt4 : A.rt) + o, (ot ? A.gp4 : A.gp) + o * ND, 0, &tm, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr);
         Dev &q = *w->d[0], &r = S.R.s; std::copy(q.buf.begin(), q.buf.end(), r.buf.begin()); r.lev = q.lev; r.share = q.share; for (int k = 0; k < NK; k++) { r.pb[k] = r.pr[k] = 0; setlev(S.R.c, S.R.T, r, k, r.lev[k]); } for (auto &x : r.pinned) x.clear(); r.used = q.used; S.R.fill();

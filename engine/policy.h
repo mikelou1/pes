@@ -2,7 +2,7 @@
 //   - second looks at tokens that were first seen in the pass before (from the first unsure one on; their answers then count),
 //   - the next token, and the guesses of the MTP head after it.
 // Everything else follows sim4: the SSD never stops and always reads the part that avoids the most damage per MB; a look can wait for parts that are worth it; experts that land during a pass are added a few layers late.
-// Plain C++ (no AVX), so it runs on the server and on a Mac.   g++/clang++ -O3 -march=native -ffast-math -shared -fPIC sim5.cpp -o simdev5.so
+// Plain C++ (no AVX), so it runs on the server and on a Mac.   It knows neither the network nor the processor.
 #include <algorithm>
 #include <cmath>
 #include <cstdint>

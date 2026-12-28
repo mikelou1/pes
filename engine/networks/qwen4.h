@@ -1,6 +1,6 @@
 // The model itself: Qwen4-35B-A3B and its guessing head, for up to NM neighbouring tokens per pass. The weights are read once per pass, for all tokens together.
 #pragma once
-#include "kern.h"
+#include "../kernels/matrix.h"
 static const int HD = 2048, H4 = 8192, NM = 20, RG = 32, QL = 40, FOLD = 6;                                  // RG: positions remembered for the convolutions and the open updates of the linear attention
 static double PH[40]; static double PT = 0; static inline void mk(int i) { const double t = now_ms(); PH[i] += t - PT; PT = t; }
 static const char *PN[40] = {"other", "gate: norm+rotate", "gate: down", "gate: silu+rotate", "gate: up", "gate: mix+rotate", "qkv,z,ab", "decay", "delta heads", "attend", "rotate out", "out", "router", "experts gu", "experts mid", "experts down", "ngram / packing", "keys / picks", "q,kv,ix", "output layer", "sum of experts", "guess cells", "gate: rotate"};
@@ -56,12 +56,19 @@ struct Net {
     template <class A, class B> void gated(const Gate &g, int N, A &&pre, B &&post, float (*ij)[4], bool st = true, bool has_pre = true) {
         static float part[NM][4][4]; mk(0);
         // a token stays on one core for all its small steps: moving its numbers from core to core costs more than the arithmetic
+        const bool split4 = !TP.even && N <= 4;                                                  // few tokens: the four streams of a token go to different cores
+        if (split4) {
+            each(N * 4, [&](int i) { const int m = i / 4, s = i % 4; if (has_pre) pre(m, s); float *h = hy + (size_t)m * H4 + s * HD, *n = nm + (size_t)m * H4 + s * HD; rms(h, g.w1 + s * HD, n, HD); if (g.iw) for (int q = 0; q < 4; q++) part[m][s][q] = doth(n, g.iw + q * H4 + s * HD, HD); rotate(n, s8192 + s * HD, tmp + (size_t)m * H4 + s * HD, HD); });
+            each(N, [&](int m) { float *r = tmp + (size_t)m * H4; for (int k = 0; k < HD; k += 16) { const F a = _mm512_loadu_ps(r + k), b = _mm512_loadu_ps(r + HD + k), c = _mm512_loadu_ps(r + 2 * HD + k), d = _mm512_loadu_ps(r + 3 * HD + k), p = _mm512_add_ps(a, b), q = _mm512_sub_ps(a, b), u = _mm512_add_ps(c, d), v = _mm512_sub_ps(c, d); _mm512_storeu_ps(r + k, _mm512_add_ps(p, u)); _mm512_storeu_ps(r + HD + k, _mm512_add_ps(q, v)); _mm512_storeu_ps(r + 2 * HD + k, _mm512_sub_ps(p, u)); _mm512_storeu_ps(r + 3 * HD + k, _mm512_sub_ps(q, v)); }
+                round8(r, H4, va[m]); if (g.iw) for (int q = 0; q < 4; q++) ij[m][q] = 2 / (1 + std::exp(-(part[m][0][q] + part[m][1][q] + part[m][2][q] + part[m][3][q]) / 4)); }); mk(1);
+        } else {
         each(N, [&](int m) { float *h0 = hy + (size_t)m * H4, *n0 = nm + (size_t)m * H4, *r = tmp + (size_t)m * H4; for (int s = 0; s < 4; s++) { if (has_pre) pre(m, s); float *h = h0 + s * HD, *n = n0 + s * HD; rms(h, g.w1 + s * HD, n, HD); if (g.iw) for (int q = 0; q < 4; q++) part[m][s][q] = doth(n, g.iw + q * H4 + s * HD, HD); }
-            rotate(n0, s8192, r, H4); round8(r, H4, va[m]); if (g.iw) for (int q = 0; q < 4; q++) ij[m][q] = 2 / (1 + std::exp(-(part[m][0][q] + part[m][1][q] + part[m][2][q] + part[m][3][q]) / 4)); }); mk(1);
+            rotate(n0, s8192, r, H4); round8(r, H4, va[m]); if (g.iw) for (int q = 0; q < 4; q++) ij[m][q] = 2 / (1 + std::exp(-(part[m][0][q] + part[m][1][q] + part[m][2][q] + part[m][3][q]) / 4)); }); mk(1); }
         const Vec8 *v[NM]; float *y[NM]; for (int m = 0; m < N; m++) { v[m] = &va[m]; y[m] = yd + m * 1024; } if (st) fixed(g.sd, {jm(*g.dn, N, v, y)}); else work({jm(*g.dn, N, v, y)}); mk(2);
         for (int m = 0; m < N; m++) { float *a = yd + m * 1024; for (int k = 0; k < 256; k += 16) { F t = _mm512_loadu_ps(a + k); for (int s = 1; s < g.dn->S; s++) t = _mm512_add_ps(t, _mm512_loadu_ps(a + s * 256 + k)); _mm512_storeu_ps(a + k, silu512(_mm512_mul_ps(t, _mm512_set1_ps(.25f)))); } alignas(64) float r[256]; rotate(a, s256, r, 256); round8(r, 256, vb[m]); v[m] = &vb[m]; y[m] = yu + (size_t)m * H4; }
         mk(3); if (st) fixed(g.su, {jm(*g.up, N, v, y)}); else work({jm(*g.up, N, v, y)}); mk(4);
-        each(N, [&](int m) { const float *u = yu + (size_t)m * H4, *n = nm + (size_t)m * H4; float *x = xx + m * HD; for (int k = 0; k < HD; k += 16) { F t = _mm512_setzero_ps(); for (int s = 0; s < 4; s++) { _mm_prefetch((const char *)(u + s * HD + k + 256), _MM_HINT_T0); t = _mm512_fmadd_ps(sig512(_mm512_loadu_ps(u + s * HD + k)), _mm512_loadu_ps(n + s * HD + k), t); } _mm512_storeu_ps(x + k, _mm512_mul_ps(t, _mm512_set1_ps(.25f))); } post(m); }); mk(5);
+        const auto mixk = [&](int m, int k0, int k1) { const float *u = yu + (size_t)m * H4, *n = nm + (size_t)m * H4; float *x = xx + m * HD; for (int k = k0; k < k1; k += 16) { F t = _mm512_setzero_ps(); for (int s = 0; s < 4; s++) { _mm_prefetch((const char *)(u + s * HD + k + 256), _MM_HINT_T0); t = _mm512_fmadd_ps(sig512(_mm512_loadu_ps(u + s * HD + k)), _mm512_loadu_ps(n + s * HD + k), t); } _mm512_storeu_ps(x + k, _mm512_mul_ps(t, _mm512_set1_ps(.25f))); } };
+        if (split4) { each(N * 4, [&](int i) { mixk(i / 4, i % 4 * 512, i % 4 * 512 + 512); }); each(N, [&](int m) { post(m); }); mk(5); } else each(N, [&](int m) { mixk(m, 0, HD); post(m); }); mk(5);
     }
     static void add1(float *o, const float *y, float w) { const F f = _mm512_set1_ps(w); for (int k = 0; k < HD; k += 16) _mm512_storeu_ps(o + k, _mm512_fmadd_ps(f, _mm512_loadu_ps(y + k), _mm512_loadu_ps(o + k))); }
     // gated delta attention, one head of 32. The state after any token = stored state (one read per pass) + a few products of two vectors, one per token since; these are worked into the stored state every few passes

@@ -50,7 +50,8 @@ The GPU and the processor share the work. The GPU part takes 0.37 GB, which coun
 | `index.bin` | norms for the long-text rule of the model | 10 KB |
 | `start.bin` | which experts 16 ordinary texts used; decides what is loaded first | 4 MB |
 | `tokenizer.json` | unchanged | 13 MB |
-| `ngram.idx` | where the n-gram table lies. It is read straight from the files of the original model | 10 KB, and 42 GB there |
+| `ple-4.5bpw.bin`, `.idx` | the PLE table: 160 million rows of 128 weights, picked by a hash of the last two or three tokens. 32 weights share one scale (fp16) and have 16 possible values | 11.5 GB |
+| `ngram.idx` | where the same table lies in BF16, in the files of the original model. Used with `--ple BF16` | 10 KB, and 42 GB there |
 | `bench/` | the 16 test texts, the picks of the original model, recorded guesses | 0.4 GB |
 
 `experts.bin` has no index. The place of a part follows from the sizes in `pes.json`:
@@ -66,19 +67,41 @@ The parts of an expert lie next to each other, so any run of parts is a single r
 
 ## The program
 
-| File | What it does |
-|---|---|
-| `pes.py` | the two commands: looks at the computer, plans the memory, starts the engine |
-| `server.py` | the OpenAI-compatible addresses |
-| `tokens.py` | tokenizer and chat format |
-| `engine/pes.cpp`, `net.h`, `serve.h` | the model and the decisions about the experts |
-| `engine/sweep.h`, `gsweep.h` | reading a prompt on the processor and with the GPU |
-| `engine/kern.h`, `kern_arm.h`, `arm.h` | the loops that multiply matrices |
-| `engine/gpu_metal.mm`, `gpu_kernels.h` | the part for the GPU |
+| Place | What is there | Depends on |
+|---|---|---|
+| `app/pes.py` | the two commands: builds and starts the engine | nothing |
+| `app/computer.py` | processor, memory, graphics card and SSD speed of this computer | the system |
+| `app/plan.py` | how much memory may be used and what goes where | nothing |
+| `app/server.py`, `tokens.py` | the OpenAI-compatible addresses, tokenizer and chat format | nothing, the tokenizer |
+| `engine/pes.cpp`, `policy.h` | loading and the decisions about the experts | nothing |
+| `engine/answer.h`, `prompt.h`, `prompt_gpu.h` | writing an answer, reading a prompt on the processor and with the GPU | the network |
+| `engine/networks/qwen4.h` | the network of Qwen4-35B-A3B | the network |
+| `engine/kernels/matrix.h` | threads, formats of core and experts, lists of work | nothing |
+| `engine/kernels/matrix_arm.h`, `neon.h` | the loops for ARM processors (Apple M2 and newer) | the processor |
+| `engine/kernels/matrix_x86.h`, `avx512.h` | the loops for processors with AVX-512 | the processor |
+| `engine/gpu/gpu.h`, `steps.h` | what a graphics card has to offer, and its steps | nothing |
+| `engine/gpu/metal.mm` | the part for Apple GPUs | the graphics card |
+| `models/<name>/pes.json` | sizes, bpw and quality table of a model | the model |
+
+### Adding a processor
+
+Write `kernels/matrix_<name>.h` with the same functions as `matrix_arm.h` and include it in `matrix.h`. A processor may keep the weights in RAM in its own order. ARM does: the core is put into another order while it is loaded, in the same space. `tests/test_kernels.cpp` compares every loop with a slow version.
+
+### Adding a graphics card
+
+Fill the functions in `gpu/gpu.h` as `metal.mm` does. The steps in `gpu/steps.h` are shared.
+
+### Adding a model
+
+1. Round it into parts and write `models/<name>/pes.json`.
+2. If its network is different, add `networks/<network>.h` and set `"network": "<network>"` in `pes.json`. Without that entry, `qwen4` is used.
+3. `answer.h` and the prompt files still contain steps of the Qwen4 network. A model with other steps needs its own version of them.
+
+A new system needs its own function in `app/computer.py` that returns the same fields as `mac()`.
 
 ## Tests
 
 - `tests/test_api.py`: 18 checks of a running server
 - `tests/test_prompt.py`: long prompts, follow-up questions, hanging up
 - `tests/test_pes.py`: the memory plan on 20,000 made-up computers
-- `engine/test_kern.cpp`: every matrix loop against a slow version
+- `tests/test_kernels.cpp`: every matrix loop against a slow version

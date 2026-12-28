@@ -8,33 +8,37 @@ The model has 35 billion weights and does not fit into that memory. `pes` keeps 
 
 Mac mini M4 with 16 GB, macOS 15.3.1, its own SSD (about 2 GB/s):
 
-![Three charts for 6, 7 and 8 GB: tokens per second against the share of next tokens that are the same as in the original model. Near 90%, pes writes 32.5, 37.1 and 39.1 tokens per second with MTP, Strata 0.2.44 writes 7.9, 10.2 and 11.8.](docs/results.png)
+![Three charts for 6, 7 and 8 GB: tokens per second against the share of next tokens that are the same as in the original model. Near 90%, pes writes 42.0, 47.2 and 50.1 tokens per second, Strata 0.2.44 writes 7.9, 10.2 and 11.8.](docs/results.png)
 
-Further up is faster, further right is closer to the original model. Every point of `pes` is one setting. MTP: the program guesses tokens ahead. Speed: eight questions with answers of 256 tokens. Same next token: four web texts of 1,024 tokens in the chart, 16 in the table. Strata ran unchanged on the same Mac, with the GSQ-RCO files Q3_K_XL.
+Further up is faster, further right is closer to the original model. Every point of `pes` is one setting.
+
+Speed is measured on **mostly text**: six questions about text and two about code, with answers of 256 tokens. The dashed lines are the two code questions alone. There `pes` is 18 to 28% faster than on text.
+
+Both programs guess tokens ahead (MTP). Same next token: four web texts of 1,024 tokens in the chart, 16 in the table. Strata ran unchanged on the same Mac, with the GSQ-RCO files Q3_K_XL.
+
+PLE table (the n-gram table on the SSD): `pes` was measured with the original one in BF16, Strata with one in 4.5 bpw. The download comes with the 4.5 bpw one for `pes`. With it and 6 GB, 90.2% of the next tokens are the same on the 16 texts (BF16: 90.3%), and the speed stays the same.
 
 <details>
 <summary>The numbers as a table</summary>
 
 | Memory for the model | 6 GB | 7 GB | 8 GB |
 |---|---|---|---|
-| *Tokens per second, both guess tokens ahead (MTP)* | | | |
-| **pes** | **32.5** | **37.1** | **39.1** |
+| *Tokens per second* | | | |
+| **pes** | **42.0** | **47.2** | **50.1** |
+| **pes**, on code only | 48.4 | 55.0 | 59.0 |
 | [Strata](https://github.com/Niko1221/Strata) 0.2.44 | 7.9 | 10.2 | 11.8 |
-| *Tokens per second, both without guessing* | | | |
-| **pes** | **26.1** | **26.7** | **27.0** |
-| Strata 0.2.44 | 7.5 | 9.2 | 10.8 |
 | *Same next token as the original model* | | | |
-| **pes** | **90.4%** | **90.5%** | **90.1%** |
+| **pes** | **90.3%** | **90.4%** | **90.4%** |
 | Strata 0.2.44 | 89.8% | 89.8% | 89.8% |
 
 </details>
 
-A prompt of 1,024 tokens takes 3.4 seconds with 6 GB.
+A prompt of 1,024 tokens takes about 3.6 seconds with 6 GB.
 
 ## What you need
 
 - A Mac with an M2 or newer. So far it is tested only on an M4 Mac mini with 16 GB.
-- 70 GB of free space on the SSD
+- 40 GB of free space on the SSD (80 GB with both PLE tables)
 - Python 3.9 or newer and the Command Line Tools of Xcode (`xcode-select --install`)
 
 ## Install
@@ -47,19 +51,19 @@ git clone https://github.com/mikelou1/pes && cd pes
 python3 -m pip install -U huggingface_hub
 ```
 
-The model in the format of `pes` (25 GB). The same files serve every memory size:
+The model in the format of `pes` (36 GB). The same files serve every memory size:
 
 ```bash
 hf download mikelou/Qwen4-35B-A3B-HiRound --local-dir models/Qwen4-35B-A3B-HiRound
 ```
 
-The n-gram table, which is read straight from the first 11 files of the original model (42 GB):
+**Optional: the PLE table in BF16.** The model above already has a PLE table in 4.5 bpw. If you want the original one, `pes` can read it straight from the first 11 files of the original model (42 GB). Keep the two folders next to each other and start `pes` with `--ple BF16`:
 
 ```bash
 hf download Qwen/Qwen4-35B-A3B --include "model-0000[1-9]-of-00033.safetensors" "model-0001[01]-of-00033.safetensors" --local-dir models/Qwen4-35B-A3B
 ```
 
-Keep the two folders next to each other.
+To get only the BF16 one, add `--exclude "ple-4.5bpw.*"` to the first download. Then `pes` uses it without the option.
 
 ## Run
 
@@ -79,12 +83,26 @@ Only the same computer can reach the address, unless you change `--host`.
 |---|---|---|
 | `--ram 6GB` | memory for everything together | what is free now, minus a reserve |
 | `--context 8k` | longest text in tokens | 8k |
-| `--quality 90` | percent of next tokens that should be the same as in the original; higher is slower | 90 |
+| `--quality 90` | percent of next tokens that should be the same as in the original, from about 80 to 92; lower is faster | 90 |
 | `--think off` | thinking before the answer: `off`, `low`, `high` or `xhigh` | off |
 | `--port 8000`, `--host 127.0.0.1` | the address | |
+| `--ple 4.5bpw` | which PLE table to use: `4.5bpw` or `BF16` | 4.5bpw if it is there |
 | `--cores 8` | processor cores to use | all but 2 |
 | `--no-gpu` | read prompts without the GPU, which frees 0.37 GB for the experts | |
 | `--dry-run` | only show what would go into memory | |
+
+`--quality` can be any number. These are the speeds to expect on the Mac mini. Between two measured settings they are calculated as a straight line:
+
+| Tokens per second | 6 GB | 7 GB | 8 GB |
+|---|---|---|---|
+| `--quality 91` | 31 | 40 | 46 |
+| `--quality 90` | **42** | **47** | **50** |
+| `--quality 89` | 46 | 54 | 54 |
+| `--quality 88` | 51 | 57 | 55 |
+| `--quality 85` | 56 | 59 | 58 |
+| `--quality 80` | 63 | 63 | 62 |
+
+Below about 88 the answers get worse much faster than the speed grows.
 
 A quarter of the memory always stays free. If you ask for more, `pes` refuses. Close large programs first, because a Mac that has to swap becomes slow.
 
@@ -96,7 +114,7 @@ A quarter of the memory always stays free. If you ask for more, `pes` refuses. C
 ./pes bench models/Qwen4-35B-A3B-HiRound --ram 6GB --texts 16
 ```
 
-This measures the speed and the agreement with the original model on 16 web texts. The speed on these texts is a little different from the table: about 29, 35 and 40 tokens per second with 6, 7 and 8 GB on the Mac mini. It does not need the n-gram table. Close other programs while it runs.
+This measures the speed and the agreement with the original model on 16 web texts. The speed on these texts is a little different from the table: about 29, 37 and 45 tokens per second with 6, 7 and 8 GB on the Mac mini. Close other programs while it runs.
 
 ## How it works
 
@@ -105,7 +123,7 @@ This measures the speed and the agreement with the original model on 16 web text
 3. **First look.** A token uses what is in memory and never waits for the SSD.
 4. **Second look.** If the missing parts matter for this token, they are read and the token is corrected before it is sent.
 
-More in [docs/DESIGN.md](docs/DESIGN.md).
+More in [docs/DESIGN.md](docs/DESIGN.md), also how to add another model, processor or graphics card.
 
 ## License and credits
 

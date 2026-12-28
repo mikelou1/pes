@@ -1,4 +1,4 @@
-// The steps of the prompt sweep that run on a graphics card. One source for NVIDIA (included by gpu_cuda.cu) and Apple (compiled by gpu_metal.mm when the program starts).
+// The steps of the prompt sweep that run on a graphics card. One source for NVIDIA (included by gpu_cuda.cu) and Apple (compiled by metal.mm when the program starts).
 // G: number of the group, T: number of the thread inside it. Matrix products are not here: they go to cuBLAS or to Apple's MPS.
 // "Rows": the state of a token lies in one piece of 49,152 bytes: four streams (8,192 floats), the sum of the experts (2,048 floats), word row and n-gram rows (bf16). A table says which piece belongs to a token.
 #ifdef __METAL_VERSION__
@@ -80,10 +80,19 @@ KERN(k_rot, DEV const float *x, DEV const float *sg, DEV half *y) {
 // gate, second half: the four streams mixed into one input
 KERN(k_gout, DEV const float *u, DEV const float *nm, DEV float *x, DEV half *xh) { HEAD const size_t o = (size_t)G * 8192; for (int k = T; k < 2048; k += 128) { float t = 0; for (int s = 0; s < 4; s++) t += sig(u[o + s * 2048 + k]) * nm[o + s * 2048 + k]; t *= .25f; x[(size_t)G * 2048 + k] = t; xh[(size_t)G * 2048 + k] = half(t); } }
 // packed weights -> half precision. Every thread: 16 rows x 4 columns
+#ifdef __METAL_VERSION__                        // the order of the core in RAM on ARM processors, see kernels/matrix_arm.h
+KERN(k_unq, DEV const u8 *c, DEV const u8 *lut, DEV const float *sc, DEV half *w) {
+    HEAD const int R = p.a[0], C = p.a[1], S = p.a[2], b = p.a[3], nv = C / S / 4, id = G * 64 + T, i = id / nv, v = id % nv, s = i / (R / 16), r = i % (R / 16), u = v & 1; DEV const u8 *q = c + ((size_t)i * nv + v - u) * 8 * b;
+    for (int l = 0; l < 16; l++) { const float f = sc[r * 16 + l] * p.f[0]; DEV half *o = w + (size_t)(r * 16 + l) * C + s * (C / S) + v * 4; for (int k = 0; k < 4; k++) { const int n = l * 4 + k, j = n & 15, t = n >> 4; u32 x;
+        if (b <= 3) { x = (q[16 * u + j] >> (2 * t)) & 3; if (b == 3) x |= ((q[32 + j] >> (4 * u + t)) & 1) << 2; } else { x = (q[32 * u + 16 * (t >> 1) + j] >> (4 * (t & 1))) & 15; if (b == 5) x |= ((q[64 + j] >> (4 * u + t)) & 1) << 4; if (b == 6) x |= ((q[64 + 16 * u + j] >> (2 * t)) & 3) << 4; }
+        o[k] = half((int(lut[x]) - 128) * f); } }
+}
+#else
 KERN(k_unq, DEV const u8 *c, DEV const u8 *lut, DEV const float *sc, DEV half *w) {
     HEAD const int R = p.a[0], C = p.a[1], S = p.a[2], b = p.a[3], nv = C / S / 4, id = G * 64 + T, i = id / nv, v = id % nv, s = i / (R / 16), r = i % (R / 16); DEV const u32 *q = (DEV const u32 *)(c + ((size_t)i * nv + v) * 8 * b); const u32 ms = (1u << b) - 1;
     for (int l = 0; l < 16; l++) { const float f = sc[r * 16 + l] * p.f[0]; DEV half *o = w + (size_t)(r * 16 + l) * C + s * (C / S) + v * 4; for (int k = 0; k < 4; k++) { const int at = (l * 4 + k) * b, d = at >> 5, h = at & 31; u32 x = q[d] >> h; if (h + b > 32) x |= q[d + 1] << (32 - h); o[k] = half((int(lut[x & ms]) - 128) * f); } }
 }
+#endif
 KERN(k_un8, DEV const u8 *c, DEV const float *sc, DEV const float *z, DEV half *w) {
     HEAD const int C = p.a[1], id = G * 64 + T, nv = C / 4, r = id / nv, v = id % nv, g = v / 32; DEV const u8 *q = c + (size_t)id * 64; for (int l = 0; l < 16; l++) { const size_t j = (size_t)r * (C / 8) + g * 16 + l; const float f = sc[j], o = z[j]; for (int k = 0; k < 4; k++) w[(size_t)(r * 16 + l) * C + v * 4 + k] = half((float(q[l * 4 + k]) - o) * f); } }
 // an expert: scales and bit planes, spread over pieces of 49,152 bytes. tb: the 41 pieces of every expert, lv: its parts

@@ -1,8 +1,8 @@
 __pycache__/
 .DS_Store
-engine/pes-engine
-engine/test_kern
-engine/*.dylib
+engine/pes-engine*
+engine/gpu/*.dylib
+tests/test_kernels
 *.new
 models/*
 !models/Qwen4-35B-A3B-HiRound/

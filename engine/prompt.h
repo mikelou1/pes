@@ -6,42 +6,9 @@
 // The state of a token (48 KB) lies in the RAM of the experts, which is given back after the prompt.
 // The result is what the writing part needs: keys, values, states and convolution rings up to the last token, the MTP head's keys, and the scores of the experts.
 #pragma once
-#include "gpu.h"
+#include "gpu/gpu.h"
 #include <dlfcn.h>
 static constexpr int NB = 72;                                                                    // tokens per step of the core
-#ifdef __aarch64__
-static constexpr int PK = 4;                                                                     // tokens per loop of the matrices
-static inline void spack(const int8_t *const *q, int n, int C, int32_t *o) { for (int m = 0; m < n; m++) memcpy(o + (size_t)m * (C / 4), q[m], C); }
-static inline const int32_t *sat(const int32_t *p, int v) { return p + v; }
-template <int M> static void dense_(const uint8_t *w, int nv, const int32_t *x, int C4, int32_t (*o)[16]) {
-    Acc<M> A; for (int m = 0; m < M; m++) for (int i = 0; i < 4; i++) A.a[m][i] = vld1q_s32(o[m] + 4 * i); for (int v = 0; v < nv; v += 4, w += 256) { int8x16_t X[M]; for (int m = 0; m < M; m++) X[m] = vld1q_s8((const int8_t *)(x + (size_t)m * C4 + v)); uint8x16x4_t t = vld1q_u8_x4(w); A.template add<0>(t.val, X); t = vld1q_u8_x4(w + 64); A.template add<1>(t.val, X); t = vld1q_u8_x4(w + 128); A.template add<2>(t.val, X); t = vld1q_u8_x4(w + 192); A.template add<3>(t.val, X); }
-    for (int m = 0; m < M; m++) for (int i = 0; i < 4; i++) vst1q_s32(o[m] + 4 * i, A.a[m][i]); }
-static void dense(int M, const uint8_t *w, int nv, const int32_t *x, int C4, int32_t (*o)[16]) { switch (M) { case 1: dense_<1>(w, nv, x, C4, o); break; case 2: dense_<2>(w, nv, x, C4, o); break; case 3: dense_<3>(w, nv, x, C4, o); break; default: dense_<4>(w, nv, x, C4, o); } }
-template <int B> static void unq(const uint8_t *c, const uint8_t *lut, int nv, uint8_t *o) {
-    const uint8x16_t lo = vld1q_u8(SP.lo[B]), hi = vld1q_u8(SP.hi[B]), ms = vdupq_n_u8((1 << B) - 1); const int8x16_t sr = vld1q_s8(SP.r[B]), sl = vld1q_s8(SP.l[B]); const uint8x16x4_t T = vld1q_u8_x4(lut); const uint8x16x2_t T2 = {{T.val[0], T.val[1]}};
-    for (int i = 0; i < nv * 4; i++) { const uint8x16_t r = vld1q_u8(c + i * 2 * B), q = vandq_u8(vorrq_u8(vshlq_u8(vqtbl1q_u8(r, lo), sr), vshlq_u8(vqtbl1q_u8(r, hi), sl)), ms); vst1q_u8(o + 16 * i, B <= 4 ? vqtbl1q_u8(T.val[0], q) : B == 5 ? vqtbl2q_u8(T2, q) : vqtbl4q_u8(T, q)); } }
-static void unpack_q(const Mat &A, const uint8_t *c, int nv, uint8_t *o) { switch (A.b) { case 2: unq<2>(c, A.lut, nv, o); break; case 3: unq<3>(c, A.lut, nv, o); break; case 4: unq<4>(c, A.lut, nv, o); break; case 5: unq<5>(c, A.lut, nv, o); break; default: unq<6>(c, A.lut, nv, o); } }
-template <int L> static void une(const uint8_t *const *p, const Lut &T, int nv, uint8_t *o) {
-    const uint8x16x2_t lut = vld1q_u8_x2(T.t[L - 1]); const uint8x16_t bit = vld1q_u8(BT.bit), ms = vdupq_n_u8((2 << L) - 1); uint8x16_t ix[8]; for (int j = 0; j < 8; j++) ix[j] = vld1q_u8(BT.ix[j]);
-    for (int v = 0; v < nv; v += 2) { uint8x16_t P[5]; for (int i = 0; i <= L; i++) P[i] = vld1q_u8(p[i] + v * 8); for (int j = 0; j < 8; j++) { uint8x16_t q = vtstq_u8(vqtbl1q_u8(P[L], ix[j]), bit); for (int k = L - 1; k >= 0; k--) q = vsliq_n_u8(vtstq_u8(vqtbl1q_u8(P[k], ix[j]), bit), q, 1); q = vandq_u8(q, ms); vst1q_u8(o + v * 64 + j * 16, L <= 3 ? vqtbl1q_u8(lut.val[0], q) : vqtbl2q_u8(lut, q)); } } }
-#else
-static constexpr int PK = 12;
-static inline void spack(const int8_t *const *q, int n, int C, int32_t *o) { for (int m = 0; m < n; m++) { const int32_t *s = (const int32_t *)q[m]; for (int v = 0; v < C / 4; v++) o[(size_t)v * PK + m] = s[v]; } }
-static inline const int32_t *sat(const int32_t *p, int v) { return p + (size_t)v * PK; }
-template <int M> static void dense_(const uint8_t *w, int nv, const int32_t *x, int32_t (*o)[16]) {
-    I a[M]; for (int m = 0; m < M; m++) a[m] = _mm512_loadu_si512(o[m]);
-    for (int v = 0; v < nv; v++, x += PK) { const I ww = _mm512_loadu_si512(w + (size_t)v * 64);
-        #pragma GCC unroll 12
-        for (int m = 0; m < M; m++) a[m] = _mm512_dpbusd_epi32(a[m], ww, _mm512_set1_epi32(x[m])); }
-    for (int m = 0; m < M; m++) _mm512_storeu_si512(o[m], a[m]); }
-static void dense(int M, const uint8_t *w, int nv, const int32_t *x, int, int32_t (*o)[16]) { switch (M) {
-    #define Q(m) case m: dense_<m>(w, nv, x, o); break;
-    Q(1) Q(2) Q(3) Q(4) Q(5) Q(6) Q(7) Q(8) Q(9) Q(10) Q(11) default: dense_<12>(w, nv, x, o);
-    #undef Q
-    } }
-static void unpack_q(const Mat &A, const uint8_t *c, int nv, uint8_t *o) { const int B = A.b; const I pi = _mm512_load_si512(SP.p[B]), ms = _mm512_load_si512(SP.m[B]), lut = _mm512_load_si512(A.lut); for (int v = 0; v < nv; v++) _mm512_storeu_si512(o + (size_t)v * 64, _mm512_permutexvar_epi8(_mm512_multishift_epi64_epi8(ms, _mm512_permutexvar_epi8(pi, _mm512_loadu_si512(c + (size_t)v * 8 * B))), lut)); }
-template <int L> static void une(const uint8_t *const *p, const Lut &T, int nv, uint8_t *o) { const bool u = L == 1; const I c0 = u ? _mm512_set1_epi8(T.c0) : _mm512_setzero_si512(), ch = _mm512_set1_epi8(u ? T.ch : 1), cl = _mm512_set1_epi8(u ? T.cl : 2), c2 = _mm512_set1_epi8(4), c3 = _mm512_set1_epi8(8), c4 = _mm512_set1_epi8(16), lut = _mm512_load_si512(T.t[L - 1]); for (int v = 0; v < nv; v++) _mm512_storeu_si512(o + (size_t)v * 64, unpack<L>(p, v * 8, c0, ch, cl, c2, c3, c4, lut)); }
-#endif
 struct Set { int C = 0; int8_t *q = nullptr; Vec8 v[NB]; int32_t *pk = nullptr; };                // the inputs of up to NB tokens at 8 bits
 struct MJ { const Mat *A; const Set *x; float *y; int ys; };
 static void mblock(const MJ &j, int i, int n, uint8_t *buf) {                                    // block i of a core matrix (16 rows) for n tokens
@@ -179,7 +146,7 @@ struct Sweep {
         cv.notify_all(); if (both()) { shared_(l); return; } if (gp) { gexperts(l); return; } static double idle[64][8]; TP.run([&](int t) { double w = 0, a = 0; for (;;) { int i = rt.load(std::memory_order_relaxed); if (i < rn.load(std::memory_order_acquire)) { if (rt.compare_exchange_weak(i, i + 1)) { if (a > 0) { w += now() - a; a = 0; } calc(rq[i]); } } else { if (open.load() == 0) break; if (a == 0) a = now(); _mm_pause(); } } if (a > 0) w += now() - a; idle[t][0] = w; }); twait += idle[0][0];
     }
     void toss(int k) { Buf &f = bf[k]; R.drop(f.bl); f = Buf(); R.s.ha[k] = R.s.lev[k] ? 0 : 1e30f; }
-#include "gsweep.h"
+#include "prompt_gpu.h"
     void begin(int n) { vm.resize(n); inj.resize(n); gw.resize(n); vb.resize(n); vr.resize(n); ix.resize(n); if (lkn < n) { lk.reset(new std::atomic<bool>[n]); lkn = n; } for (int i = 0; i < n; i++) { lk[i] = false; if (!eb.empty()) vm[i].q = (int8_t *)(R.pool + (size_t)eb[i / 24] * BL + i % 24 * HD); } }
     // how long the core of four layers takes for n tokens (made-up input; only before the first prompt)
     double try4(int n) {

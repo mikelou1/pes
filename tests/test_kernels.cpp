@@ -1,5 +1,5 @@
-// Every matrix loop against a plain slow version, on random weights. Then the speed of each loop on one core.   ./test_kern
-#include "kern.h"
+// Every matrix loop against a plain slow version, on random weights. Then the speed of each loop on one core.   ./test_kernels
+#include "../engine/kernels/matrix.h"
 #include <random>
 static std::mt19937 R(1); static float nrm() { static std::normal_distribution<float> d; return d(R); } static double worst = 0; static int bad = 0;
 static void cmp(const char *what, const float *a, const std::vector<double> &b, double tol = 2e-5) { double e = 0, n = 1e-30; for (size_t i = 0; i < b.size(); i++) { e = std::max(e, std::fabs(a[i] - b[i])); n = std::max(n, std::fabs(b[i])); } worst = std::max(worst, e / n); if (!(e / n < tol)) { bad++; printf("WRONG %s: %.2g\n", what, e / n); } }
@@ -13,6 +13,10 @@ int main() {
     for (int b = 2; b <= 6; b++) for (int S : {1, 4}) {                                          // core, 2 to 6 bits
         const int Rw = 128, C = 2048, cs = C / S; Mat A; A.R = Rw; A.C = C; A.b = b; A.S = S; A.unit = .013f; for (int i = 0; i < 64; i++) A.lut[i] = i < 1 << b ? 1 + R() % 255 : A.lut[i - (1 << b)]; std::vector<float> sc(Rw); for (float &f : sc) f = std::fabs(nrm()); A.sc = sc.data();
         uint8_t *c = huge(A.nb() * A.blk() + 4096); std::vector<uint8_t> code((size_t)Rw * C); for (auto &q : code) q = R() % (1 << b); size_t at = 0; for (int s = 0; s < S; s++) for (int r = 0; r < Rw; r += 16) for (int k = 0; k < cs; k += 4) for (int i = 0; i < 64; i++, at += b) { const int q = code[(size_t)(r + i / 4) * C + s * cs + k + i % 4]; for (int z = 0; z < b; z++) if (q >> z & 1) c[(at + z) / 8] |= 1 << (at + z) % 8; } A.c = c;
+#ifdef __aarch64__
+        repack(c, (size_t)Rw * C / 128, b);
+#endif
+
         for (int N = 1; N <= 8; N++) { In in(N, C, false); std::vector<float> o((size_t)N * Rw * S); std::vector<float *> y(N); for (int m = 0; m < N; m++) y[m] = &o[(size_t)m * Rw * S]; for (int i = 0; i < A.nb(); i++) mat_block(A, i, N, in.p.data(), y.data()); for (int m = 0; m < N; m++) { std::vector<double> z(Rw * S); for (int s = 0; s < S; s++) for (int r = 0; r < Rw; r++) { double t = 0; for (int k = 0; k < cs; k++) t += (A.lut[code[(size_t)r * C + s * cs + k]] - 128) * (double)in.v[m].q[s * cs + k]; z[s * Rw + r] = t * sc[r] * A.unit * in.v[m].s[0]; } cmp("core", y[m], z); } }
         if (S == 1) { printf("  core %d bits   ", b); for (int N : {1, 2, 5}) { In in(N, C, false); std::vector<float> o((size_t)N * Rw); std::vector<float *> y(N); for (int m = 0; m < N; m++) y[m] = &o[(size_t)m * Rw]; printf("%7.1f", rate(A.nb() * A.blk(), [&] { for (int i = 0; i < A.nb(); i++) mat_block(A, i, N, in.p.data(), y.data()); })); } puts(""); }
     }

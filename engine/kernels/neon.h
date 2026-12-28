@@ -1,5 +1,5 @@
 // The AVX-512 instructions that the program uses, for ARM processors (Apple M, NEON with half floats and i8mm). One 512-bit register = four 128-bit ones.
-// Only plain vector math goes through this layer. The three loops that multiply matrices are written for ARM in kern.h.
+// Only plain vector math goes through this layer. The three loops that multiply matrices are in matrix_arm.h.
 #pragma once
 #include <arm_neon.h>
 #include <cstdint>
@@ -52,3 +52,12 @@ FN I _mm512_cvtepu16_epi32(__m256i a) { I r; for (int j = 0; j < 2; j++) { const
 #define _mm512_slli_epi32(a, n) ([](I x) { Q4 x.v[i] = vreinterpretq_u8_u32(vshlq_n_u32(vreinterpretq_u32_u8(x.v[i]), n)); return x; })(a)
 FN void _mm_pause() { __asm__ __volatile__("yield"); }
 #define _mm_prefetch(p, how) __builtin_prefetch(p)
+// e to the power of x, and 1 / (1 + e^-x)
+FN float32x4_t exp4(float32x4_t x) {                                                            // four numbers in one register from start to end; through the layer of 512-bit registers the compiler goes through memory
+    x = vminq_f32(vmaxq_f32(x, vdupq_n_f32(-87.f)), vdupq_n_f32(88.f)); const float32x4_t n = vrndnq_f32(vmulq_n_f32(x, 1.44269504088896341f)); float32x4_t r = vfmaq_n_f32(x, n, -0.693359375f); r = vfmaq_n_f32(r, n, 2.12194440e-4f); const float32x4_t r2 = vmulq_f32(r, r);
+    float32x4_t p = vfmaq_f32(vdupq_n_f32(1.3981999507E-3f), vdupq_n_f32(1.9875691500E-4f), r); p = vfmaq_f32(vdupq_n_f32(8.3334519073E-3f), p, r); p = vfmaq_f32(vdupq_n_f32(4.1665795894E-2f), p, r); p = vfmaq_f32(vdupq_n_f32(1.6666665459E-1f), p, r); p = vfmaq_f32(vdupq_n_f32(5.0000001201E-1f), p, r);
+    p = vfmaq_f32(vaddq_f32(r, vdupq_n_f32(1.f)), p, r2); return vmulq_f32(p, vreinterpretq_f32_s32(vshlq_n_s32(vaddq_s32(vcvtq_s32_f32(n), vdupq_n_s32(127)), 23)));
+}
+FN float32x4_t sig4(float32x4_t x) { const float32x4_t o = vdupq_n_f32(1.f); return vdivq_f32(o, vaddq_f32(exp4(vnegq_f32(x)), o)); }
+FN F exp512(F x) { return {{exp4(x.v[0]), exp4(x.v[1]), exp4(x.v[2]), exp4(x.v[3])}}; }
+FN F sig512(F x) { return {{sig4(x.v[0]), sig4(x.v[1]), sig4(x.v[2]), sig4(x.v[3])}}; }
