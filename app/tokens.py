@@ -56,24 +56,39 @@ class Stream:
     def rest(s): t, s.b = s.b.decode('utf-8', 'replace'), b''; return t
 
 
-def words(c):
-    if c is None: return ''
-    if isinstance(c, str): return c
-    out = []
+def words(c, pics=None):
+    """The parts of a message: texts, and None for every picture, whose data goes to `pics`."""
+    if c is None: return ['']
+    if isinstance(c, str): return [c]
+    out = ['']
     for x in c:
-        if isinstance(x, str): out.append(x)
-        elif x.get('type') == 'text': out.append(x.get('text') or '')
-        else: raise ValueError(f'only text is supported, not {x.get("type")}')
-    return ''.join(out)
+        if isinstance(x, str): out[-1] += x
+        elif x.get('type') == 'text': out[-1] += x.get('text') or ''
+        elif x.get('type') == 'image_url' and pics is not None: pics.append(picture(x.get('image_url'))); out += [None, '']
+        else: raise ValueError(f'{x.get("type")} is not supported here')
+    return out
 
 
-def chat(tok, messages, effort='off'):
-    """The token ids of a conversation, up to the place where the answer starts."""
+def picture(x):
+    """A picture of a request -> (the most tokens it may take, base64). Addresses on the web are not opened."""
+    if isinstance(x, str): x = dict(url=x)
+    u = x.get('url') if isinstance(x, dict) else None
+    if not isinstance(u, str) or not u.startswith('data:') or ';base64,' not in u[:100]: raise ValueError('a picture must be sent as data:image/...;base64,... (addresses are not opened)')
+    most = dict(low=256, auto=1024, high=1792).get(x.get('detail') or 'auto')
+    if not most: raise ValueError('detail must be low, auto or high')
+    return most, ''.join(u[u.index(';base64,') + 8:].split())
+
+
+def chat(tok, messages, effort='off', pics=None):
+    """The token ids of a conversation, up to the place where the answer starts. A picture is one token here, the program knows how many it needs."""
     if effort not in ('off', 'low', 'high', 'xhigh'): raise ValueError('reasoning effort: off, low, high or xhigh')
     S = tok.special; a, z, t0, t1 = S['<|im_start|>'], S['<|im_end|>'], S['<think>'], S['</think>']; o = [a] + tok.encode(f'system\nReasoning effort is set to {effort}.') + [z]; nl = tok.encode('\n'); o += nl
     for m in messages:
         r = 'system' if m.get('role') == 'developer' else m.get('role')
-        if r in ('system', 'user'): o += [a] + tok.encode(f'{r}\n' + words(m.get('content'))) + [z] + nl
-        elif r == 'assistant': o += [a] + tok.encode('assistant\n') + [t0] + tok.encode(words(m.get('reasoning_content') or m.get('reasoning')).strip()) + [t1] + tok.encode(words(m.get('content')).strip()) + [z] + nl
+        if r in ('system', 'user'):
+            w = words(m.get('content'), pics if r == 'user' else None); w[0] = f'{r}\n' + w[0]; o += [a]
+            for x in w: o += tok.encode(x) if x is not None else [S['<|vision_start|>'], S['<|image_pad|>'], S['<|vision_end|>']]
+            o += [z] + nl
+        elif r == 'assistant': o += [a] + tok.encode('assistant\n') + [t0] + tok.encode(''.join(words(m.get('reasoning_content') or m.get('reasoning'))).strip()) + [t1] + tok.encode(''.join(words(m.get('content'))).strip()) + [z] + nl
         else: raise ValueError(f'unknown role {r}')
     return o + [a] + tok.encode('assistant\n') + [t0] + ([t1] if effort == 'off' else [])

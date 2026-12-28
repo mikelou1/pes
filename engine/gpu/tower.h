@@ -1,0 +1,28 @@
+// Kernels for pictures, compiled when the first picture arrives: the steps of the vision tower between its matrix products, and the three steps of the prompt part that turn vectors by the place of a token,
+// for texts with pictures (there a token has three places: time, row, column).
+#include <metal_stdlib>
+using namespace metal;
+struct Par { int a[8]; float f[2]; };
+#define KERN(name, ...) kernel void name(__VA_ARGS__, constant Par &p, uint G_ [[threadgroup_position_in_grid]], uint T_ [[thread_index_in_threadgroup]])
+#define HEAD const int G = G_, T = T_;
+#define D device
+// int8 weights with one scale for 128 of a row -> half precision. a: columns, scales per row
+KERN(v_un8, D const char *c, D const half *s, D half *o) { HEAD const int C = p.a[0], S = p.a[1]; for (int i = T; i < C; i += 32) o[(size_t)G * C + i] = half(float(c[(size_t)G * C + i]) * float(s[(size_t)G * S + i / 128])); }
+// layer norm of 1,152 numbers per patch, 32 threads
+KERN(v_norm, D const float *h, D const float *w, D const float *b, D half *o) {
+    HEAD h += (size_t)G * 1152; o += (size_t)G * 1152; float m = 0, v = 0; for (int i = T; i < 1152; i += 32) m += h[i]; m = simd_sum(m) / 1152; for (int i = T; i < 1152; i += 32) { const float d = h[i] - m; v += d * d; } const float r = rsqrt(simd_sum(v) / 1152 + 1e-6f); for (int i = T; i < 1152; i += 32) o[i] = half((h[i] - m) * r * w[i] + b[i]); }
+// one product -> queries, keys, values of 16 heads; queries and keys turned by row and column of the patch. a: first patch, patches, patches per row
+KERN(v_split, D const float *y, D const float *b, D half *Q, D half *K, D half *V) {
+    HEAD const int r = p.a[0] + G, S = p.a[1], w = p.a[2] / 2, bl = r / 4, row = bl / w * 2 + r % 4 / 2, col = bl % w * 2 + r % 2; y += (size_t)G * 3456;
+    for (int j = T; j < 576; j += 32) { const int h = j / 36, i = j % 36, x = h * 72 + i, z = x + 36; const size_t o = ((size_t)h * S + r) * 72 + i; const float a = (i < 18 ? row : col) * exp(-9.210340371976184f * float(i % 18) / 18.f), c = cos(a), s = sin(a);
+        float u = y[x] + b[x], v = y[z] + b[z]; Q[o] = half(u * c - v * s); Q[o + 36] = half(v * c + u * s); u = y[1152 + x] + b[1152 + x]; v = y[1152 + z] + b[1152 + z]; K[o] = half(u * c - v * s); K[o + 36] = half(v * c + u * s); V[o] = half(y[2304 + x] + b[2304 + x]); V[o + 36] = half(y[2304 + z] + b[2304 + z]); } }
+KERN(v_soft, D const float *s, D half *o) { HEAD const int S = p.a[0]; s += (size_t)G * S; o += (size_t)G * S; float m = -INFINITY, t = 0; for (int i = T; i < S; i += 32) m = max(m, s[i]); m = simd_max(m); for (int i = T; i < S; i += 32) t += exp(s[i] - m); t = 1.f / simd_sum(t); for (int i = T; i < S; i += 32) o[i] = half(exp(s[i] - m) * t); }
+KERN(v_join, D const float *y, D half *o) { HEAD y += (size_t)G * 72; o += (size_t)(p.a[1] + G) * 1152 + p.a[0] * 72; for (int i = T; i < 72; i += 8) o[i] = half(y[i]); }
+KERN(v_addb, D const float *y, D const float *b, D float *h) { HEAD const int C = p.a[0]; y += (size_t)G * C; h += (size_t)G * C; for (int i = T; i < C; i += 32) h[i] = (p.a[1] ? h[i] : 0) + y[i] + b[i]; }
+static inline float erf_(float x) { const float a = fabs(x), t = 1.f / (1.f + .3275911f * a), y = 1.f - ((((1.061405429f * t - 1.453152027f) * t + 1.421413741f) * t - .284496736f) * t + .254829592f) * t * exp(-min(a * a, 80.f)); return x < 0 ? -y : y; }
+KERN(v_gelu, D const float *y, D const float *b, D half *o) { HEAD const int C = p.a[0]; y += (size_t)G * C; o += (size_t)G * C; for (int i = T; i < C; i += 32) { const float x = y[i] + b[i]; o[i] = half(p.a[1] ? .5f * x * (1.f + erf_(x * .70710678f)) : .5f * x * (1.f + tanh(clamp(.7978845608f * (x + .044715f * x * x * x), -12.f, 12.f)))); } }
+// as k_keys, k_query and k_group of steps.h; P: the three places of every token (k3_group: from the third token before the first one on)
+static inline void rope3(thread float *q, D const float *inv, D const int *P) { for (int i = 0; i < 32; i++) { const float a = P[i % 3] * inv[i], c = cos(a), s = sin(a), x = q[i], y = q[32 + i]; q[i] = x * c - y * s; q[32 + i] = y * c + x * s; } }
+KERN(k3_keys, D const float *y, D const float *kn, D const float *inv, D half *K, D half *V, D const int *P) { HEAD D const float *a = y + (size_t)G * 1024 + T * 256; const size_t o = ((size_t)T * p.a[1] + p.a[0] + G) * 256; float k[64], t = 0; for (int i = 0; i < 256; i++) t += a[i] * a[i]; t = 1.f / sqrt(t / 256.f + 1e-6f); for (int i = 0; i < 64; i++) k[i] = a[i] * t * kn[i]; rope3(k, inv, P + G * 3); for (int i = 0; i < 256; i++) { K[o + i] = half(i < 64 ? k[i] : a[i] * t * kn[i]); V[o + i] = half(a[512 + i]); } }
+KERN(k3_query, D const float *y, D const float *qn, D const float *inv, D half *Q, D const int *P) { HEAD const int N = p.a[1]; D const float *a = y + (size_t)G * p.a[2] + T * p.a[3]; D half *o = Q + (p.a[4] ? (size_t)T * p.a[4] + G : (size_t)G * 4 + T) * N; float k[64], t = 0; for (int i = 0; i < N; i++) t += a[i] * a[i]; t = 1.f / sqrt(t / N + 1e-6f); for (int i = 0; i < 64; i++) k[i] = a[i] * t * qn[i]; rope3(k, inv, P + G * 3); for (int i = 0; i < N; i++) o[i] = half(i < 64 ? k[i] : a[i] * t * qn[i]); }
+KERN(k3_group, D const float *y, D const float *w, D const float *inv, D half *I, D const int *P) { HEAD const int m = G * 32 + T, at = p.a[0] + m; if (m < p.a[1] && at % 4 == 3) { float k[128], t = 0; for (int i = 0; i < 128; i++) { k[i] = 0; for (int j = 0; j < 4; j++) k[i] += y[(size_t)(m + j) * 640 + 512 + i] / 4; t += k[i] * k[i]; } t = 1.f / sqrt(t / 128.f + 1e-6f); for (int i = 0; i < 128; i++) k[i] *= t * w[i]; rope3(k, inv, P + m * 3); for (int i = 0; i < 128; i++) I[(size_t)(at / 4) * 128 + i] = half(k[i]); } }

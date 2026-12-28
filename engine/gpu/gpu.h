@@ -17,5 +17,6 @@ struct GpuApi {
     int (*ok)(); void (*end)();                                                                  // 0 after a request for memory that failed; gives all memory back
     double (*busy)();                                                                            // seconds that the card has worked (Apple), or 0
     void *(*at)(Arg);                                                                            // one memory: where it lies for the processor
+    int (*more)(const char *file, const char *const *names, int n);                              // compiles further kernels; returns the number of the first one, or -1
 };
 extern "C" int pes_gpu(GpuApi *, const char *folder);

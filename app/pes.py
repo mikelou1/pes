@@ -31,12 +31,22 @@ def helper(m, o):
     if not g or o.vram == 0: return None, ''
     e = os.path.join(e, 'gpu'); lib, src, cmd = 'libpes_gpu.dylib', 'metal.mm', ['clang++', '-O2', '-std=c++17', '-fobjc-arc', '-shared', 'metal.mm', '-framework', 'Metal', '-framework', 'MetalPerformanceShaders', '-framework', 'Foundation']
     lib = os.path.join(e, lib)
+    if o.cmd == 'serve' and os.path.exists(os.path.join(o.model, 'vision.bin')) and not o.dry_run: pictures(e)
     if fresh(lib, [os.path.join(e, f) for f in (src, 'gpu.h', 'steps.h')]) or o.dry_run: return g, ''
     print('Compiling the part for the GPU ...', flush=True)
     try: q = subprocess.run(cmd + ['-o', lib + '.new'], cwd=e, capture_output=True, text=True); bad = q.stderr[-600:] if q.returncode else ''
     except OSError: bad = f'{cmd[0]} was not found. ' + 'Install the Command Line Tools of Xcode.'
     if bad: return None, f'The CPU reads the prompts, because the part for the GPU could not be made: {bad}'
     os.replace(lib + '.new', lib); return g, ''
+
+
+def pictures(e):
+    """The part for pictures. The program opens it only when a request has a picture."""
+    lib = os.path.join(e, 'libpes_picture.dylib')
+    if fresh(lib, [os.path.join(e, f) for f in ('picture.mm', 'picture.h', 'gpu.h')]): return
+    print('Compiling the part for pictures ...', flush=True); q = subprocess.run(['clang++', '-O3', '-std=c++17', '-fobjc-arc', '-shared', 'picture.mm', '-o', lib + '.new'] + [x for f in ('Foundation', 'ImageIO', 'CoreGraphics', 'Accelerate') for x in ('-framework', f)], cwd=e, capture_output=True, text=True)
+    if q.returncode: print(f'Pictures will not work, because their part could not be made: {q.stderr[-600:]}', flush=True)
+    else: os.replace(lib + '.new', lib)
 
 
 def build(m, d):

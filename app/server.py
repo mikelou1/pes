@@ -21,26 +21,27 @@ class Engine:
             gone.set()
             if s.now is gone and s.p.poll() is None: s.p.stdin.write('stop\n'); s.p.stdin.flush()
 
-    def write(s, ids, new, temperature, top_p, top_k, seed, gone):
+    def write(s, ids, new, temperature, top_p, top_k, seed, gone, pics=()):
         """Yields tokens; at the end the dict of counts. Leaving early stops the program, too."""
         with s.lock:
             if s.p.poll() is not None: raise RuntimeError('the program has stopped')
             with s.say:
                 if gone.is_set(): yield dict(why='stopped'); return
-                s.now = gone; s.p.stdin.write(f'gen {new} {temperature} {top_p} {top_k} {seed} {len(ids)} {" ".join(map(str, ids))}\n'); s.p.stdin.flush(); over = False
+                s.now = gone; s.p.stdin.write(''.join(f'pic {m} {b}\n' for m, b in pics) + f'gen {new} {temperature} {top_p} {top_k} {seed} {len(ids)} {" ".join(map(str, ids))}\n'); s.p.stdin.flush(); over = False
             try:
                 for l in s.p.stdout:
                     if l[0] == 't': yield int(l[2:]); continue
+                    if l[0] == 'p': gone.size = int(l[2:]); continue       # tokens of the text with its pictures
                     over = True
                     if l[0] == 'x': raise ValueError(l[2:].strip())
-                    v = l.split(); yield dict(zip(('why', 'prompt', 'kept', 'new', 'ms_prompt', 'ms', 'passes', 'second_looks', 'taken_back', 'guesses', 'right', 'mb'), [v[1]] + [float(x) for x in v[2:]])); return
+                    v = l.split(); yield dict(zip(('why', 'prompt', 'kept', 'new', 'ms_prompt', 'ms', 'passes', 'second_looks', 'taken_back', 'guesses', 'right', 'mb', 'ms_pictures'), [v[1]] + [float(x) for x in v[2:]])); return
                 over = True; raise RuntimeError('the program has stopped')
             finally:
                 with s.say: s.now = None
                 if not over:
                     with s.say: s.p.stdin.write('stop\n'); s.p.stdin.flush()
                     for l in s.p.stdout:
-                        if l[0] != 't': break
+                        if l[0] not in 'tp': break
 
 
 class Bad(Exception): pass
@@ -59,11 +60,11 @@ def request(tok, d, is_chat, think, context, sampling):
     for k in ('tools', 'functions', 'response_format', 'logprobs'):
         if d.get(k): raise Bad(f'{k} is not supported')
     if number(d, 'n', 1, 1, 1, int) != 1: raise Bad('n must be 1')
-    effort = d.get('reasoning_effort') or think
+    effort, pics = d.get('reasoning_effort') or think, []
     if is_chat:
         m = d.get('messages')
         if not isinstance(m, list) or not m or not all(isinstance(x, dict) for x in m): raise Bad('messages must be a list with at least one message')
-        try: ids = chat(tok, m, {'none': 'off', 'minimal': 'off', 'medium': 'high'}.get(effort, effort))
+        try: ids = chat(tok, m, {'none': 'off', 'minimal': 'off', 'medium': 'high'}.get(effort, effort), pics)
         except (ValueError, AttributeError, TypeError) as e: raise Bad(str(e))
     else:
         if not isinstance(d.get('prompt'), str) or not d['prompt']: raise Bad('prompt must be a text')
@@ -72,7 +73,7 @@ def request(tok, d, is_chat, think, context, sampling):
     if left < 1: raise Bad(f'the text has {len(ids)} tokens, the limit is {context - 1} (--context)')
     most = number(d, 'max_completion_tokens', 1, 1 << 30, None, int) or number(d, 'max_tokens', 1, 1 << 30, None, int) or left; stop = d.get('stop') or []; stop = [stop] if isinstance(stop, str) else stop
     if not isinstance(stop, list) or not all(isinstance(x, str) and x for x in stop): raise Bad('stop must be a text or a list of texts')
-    g = dict(new=min(most, left), temperature=number(d, 'temperature', 0, 2, sampling['temperature']), top_p=number(d, 'top_p', 0, 1, sampling['top_p']), top_k=number(d, 'top_k', 1, 64, sampling['top_k'], int), seed=number(d, 'seed', 0, 2 ** 53, random.randrange(2 ** 31), int))
+    g = dict(new=min(most, left), temperature=number(d, 'temperature', 0, 2, sampling['temperature']), top_p=number(d, 'top_p', 0, 1, sampling['top_p']), top_k=number(d, 'top_k', 1, 64, sampling['top_k'], int), seed=number(d, 'seed', 0, 2 ** 53, random.randrange(2 ** 31), int), **({'pics': pics} if pics else {}))
     return ids, g, stop, is_chat and ids[-1] == tok.special['<think>']
 
 
@@ -122,11 +123,12 @@ def serve(o, d, m, P, ssd, cores, exe):
                 n = int(s.headers.get('Content-Length') or 0)
                 if n > 64 << 20: return s.error(413, 'the request is too large')
                 r = json.loads(s.rfile.read(n)); ids, g, stop, thinking = request(tok, r, is_chat, o.think, o.context, d['sampling'])
+                if g.get('pics') and not os.path.exists(os.path.join(o.model, 'vision.bin')): raise Bad('for pictures the model folder needs the file vision.bin (see the README)')
             except Bad as e: return s.error(400, str(e))
             except ValueError: return s.error(400, 'the request is not valid JSON')
             head = dict(id=('chatcmpl-' if is_chat else 'cmpl-') + uuid.uuid4().hex[:24], created=int(time.time()), model=d['model']); end = threading.Event(); g['gone'] = threading.Event(); stream, it, done = bool(r.get('stream')), answer(engine, tok, ends, ids, g, stop, thinking), {}
-            usage = lambda: dict(prompt_tokens=len(ids), completion_tokens=int(done.get('new', count)), total_tokens=len(ids) + int(done.get('new', count))); why = lambda: 'length' if done.get('why') == 'length' else 'stop'; count, started = 0, False
-            timings = lambda: dict(prompt_n=int(done['prompt'] - done['kept']), prompt_ms=done['ms_prompt'], predicted_n=int(done['new']), predicted_ms=done['ms'], predicted_per_second=1000 * done['new'] / done['ms'], ssd_mb=done['mb']) if done.get('ms') else None      # the program's own clock, names as in llama.cpp and Strata
+            size = lambda: getattr(g['gone'], 'size', len(ids)); usage = lambda: dict(prompt_tokens=size(), completion_tokens=int(done.get('new', count)), total_tokens=size() + int(done.get('new', count))); why = lambda: 'length' if done.get('why') == 'length' else 'stop'; count, started = 0, False
+            timings = lambda: dict(prompt_n=int(done['prompt'] - done['kept']), prompt_ms=done['ms_prompt'], predicted_n=int(done['new']), predicted_ms=done['ms'], predicted_per_second=1000 * done['new'] / done['ms'], ssd_mb=done['mb'], **({'picture_ms': done['ms_pictures']} if 'ms_pictures' in done else {})) if done.get('ms') else None      # the program's own clock, names as in llama.cpp and Strata
             def watch():                        # nothing is sent while a prompt is read, so only this notices that the other side has gone
                 while not end.wait(.25):
                     try: gone = select.select([s.connection], [], [], 0)[0] and not s.connection.recv(1, socket.MSG_PEEK)
@@ -152,7 +154,7 @@ def serve(o, d, m, P, ssd, cores, exe):
                 if started: s.close_connection = True
                 else: s.error(500, str(e))
             finally: end.set(); it.close()
-            if done.get('ms'): print(f'{done["prompt"]:.0f} tokens read' + (f' ({done["kept"]:.0f} known)' if done['kept'] else '') + f' in {done["ms_prompt"] / 1000:.1f} s, {done["new"]:.0f} written' + (f', {1000 * done["new"] / done["ms"]:.1f} tokens/s' if done['new'] > 9 else '') + f', {done["mb"] / max(1, done["new"] + done["prompt"] - done["kept"]):.0f} MB read per token', flush=True)
+            if done.get('ms'): print(f'{done["prompt"]:.0f} tokens read' + (f' ({done["kept"]:.0f} known)' if done['kept'] else '') + (f' with {len(g["pics"])} picture' + 's' * (len(g['pics']) > 1) + f' ({done["ms_pictures"] / 1000:.1f} s)' if 'ms_pictures' in done else '') + f' in {done["ms_prompt"] / 1000:.1f} s, {done["new"]:.0f} written' + (f', {1000 * done["new"] / done["ms"]:.1f} tokens/s' if done['new'] > 9 else '') + f', {done["mb"] / max(1, done["new"] + done["prompt"] - done["kept"]):.0f} MB read per token', flush=True)
 
     class S(http.server.ThreadingHTTPServer):
         daemon_threads = True

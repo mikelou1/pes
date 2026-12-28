@@ -6,7 +6,7 @@
 // The state of a token (48 KB) lies in the RAM of the experts, which is given back after the prompt.
 // The result is what the writing part needs: keys, values, states and convolution rings up to the last token, the MTP head's keys, and the scores of the experts.
 #pragma once
-#include "gpu/gpu.h"
+#include "gpu/picture.h"
 #include <dlfcn.h>
 static constexpr int NB = 72;                                                                    // tokens per step of the core
 struct Set { int C = 0; int8_t *q = nullptr; Vec8 v[NB]; int32_t *pk = nullptr; };                // the inputs of up to NB tokens at 8 bits
@@ -30,6 +30,7 @@ static void xblock(const Exp &e, bool down, int r, int n, const Vec8 *const *v, 
 }
 struct Pr { int a[8] = {}; float f[2] = {}; };                                                    // the numbers a step of the graphics card gets
 struct Sweep {
+    std::function<const uint8_t *(int)> pic; int k3 = 0;                                         // only for texts with pictures: the row of a picture token instead of a word row; the first of the three kernels that know its places
     static constexpr int DB = 16, XT = 48; static constexpr size_t MEM = 20 << 20; Sim &Z; Net &N; Ram &R; const Rows &W; int C = 0, p0 = 0, cur = 0; bool routed = false; std::atomic<bool> *halt = nullptr;
     float *nm, *yd, *yu, *xx, *qr, *yz, *yab, *go, *yo, *yq, *ykv, *yix, *yr, *shg, *shy, *vp; Set VA, VB, VX, VG, VO, VS; float ia[NB][4], de[NB][32], be[NB][32], sgt[NB]; std::vector<int> sel[NB]; size_t bytes = 0;
     // one memory for both: processor and graphics part take experts from the same queue. The processor adds up in its own rows (oc), because the graphics part adds to those of the tokens
@@ -160,7 +161,7 @@ struct Sweep {
         const int nq = gp && !both() ? 0 : (n + 23) / 24, no = both() ? (n + 5) / 6 : 0, buf = std::max(6 * 41, std::min(R.nb / 10, (int)(160e6 / BL))), need = n + nq + no + buf; cap0 = R.c.cap; while ((int)freeb() < need) { float w; const int v = worst_held(s, -1, w); if (v < 0) break; const int L = s.lev[v] - 1; setlev(c, R.T, s, v, L); s.used -= c.sz[L]; std::vector<int> &h = R.have[v]; std::vector<int> x(h.end() - R.cnt(L), h.end()); h.resize(h.size() - R.cnt(L)); R.drop(x); } R.c.cap = s.used; tb = R.take(n); eb = R.take(nq); oc = R.take(no); os.assign(n, 0); floor_ = 4 * 41;
         begin(n);
         // the rows of the words first, then the n-gram rows while the first layers are calculated. Small reads: the SSD is only fast with many of them at once
-        rows_.start(n, [this, text, from, n](int i) { const int j = i % n; int t[3]; for (int q = 0; q < 3; q++) t[q] = from + j - q < 0 ? W.pad : text[from + j - q]; W.piece(i / n, t, raw(j)); }); rows_.words(); if (!gp) each(n, [&](int i) { float *h = hy(i); Rows::wide(raw(i), h); for (int q = 1; q < 4; q++) memcpy(h + q * HD, h, HD * 4); });
+        rows_.start(n, [this, text, from, n](int i) { const int j = i % n; if (i < n && pic) if (const uint8_t *r = pic(from + j)) { memcpy(raw(j), r, 4096); return; } int t[3]; for (int q = 0; q < 3; q++) t[q] = from + j - q < 0 ? W.pad : text[from + j - q]; W.piece(i / n, t, raw(j)); }); rows_.words(); if (!gp) each(n, [&](int i) { float *h = hy(i); Rows::wide(raw(i), h); for (int q = 1; q < 4; q++) memcpy(h + q * HD, h, HD * 4); });
         // what the next layers will most likely need, from how often each expert was used lately
         { double kb = 0, kr = 0; for (int j = 0; j < NH; j++) { kb += c.ab[j] * c.hl[j] / std::log(2.); kr += c.ar[j] * c.hl[j] / std::log(2.); } for (int l = 0; l < NL; l++) { std::vector<std::pair<double, std::pair<int, int>>> o; for (int e = 0; e < NE; e++) { const int k = l * NE + e, L = s.lev[k]; const double b = s.Sb[k] / kb * n, r = s.Sr[k] / kr * n; int G = L; if (!L && b / c.sz[0] >= c.w2 * price) G = 1; while (G && G < (int)c.nl && r * R.T.dn[G] >= c.x2 * price) G++; if (G > L) o.push_back({-(L ? r * R.T.dn[L] : b / c.sz[0]), {k, G}}); } std::sort(o.begin(), o.end()); sp[l].clear(); for (auto &x : o) sp[l].push_back(x.second); si[l] = 0; } }
         settle(from); if (gp) gstart(); cur = 0; routed = false; sl = 0; quit = false; tend = now(); want.clear(); for (int i = 0; i < (R.hold_ ? 1 : 4); i++) rd_.emplace_back([this] { Pool::loose(); reader(); });
