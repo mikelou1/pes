@@ -1,6 +1,6 @@
 # pes
 
-Runs Qwen4-35B-A3B on a Mac with 6 to 8 GB of memory for the model. It answers at a local address that works like the OpenAI API.
+Runs Qwen4-35B-A3B on a Mac with 4 to 8 GB of memory for the model. It answers at a local address that works like the OpenAI API.
 
 The model has 35 billion weights and does not fit into that memory. `pes` keeps the most useful parts of its experts in memory, reads others from the SSD when that is worth the time, and leaves out what hardly matters.
 
@@ -37,9 +37,28 @@ A prompt of 1,024 tokens takes about 3.6 seconds with 6 GB.
 
 ## What you need
 
-- A Mac with an M2 or newer. So far it is tested only on an M4 Mac mini with 16 GB.
+- A Mac with an M2 or newer, or a MacBook Neo. So far it is tested only on an M4 Mac mini with 16 GB.
 - 40 GB of free space on the SSD (80 GB with both PLE tables)
 - Python 3.9 or newer and the Command Line Tools of Xcode (`xcode-select --install`)
+
+| Mac | 8 GB of RAM | 16 or 18 GB | 24 GB or more |
+|---|---|---|---|
+| **M4 or newer** (MacBook Air, MacBook Pro, iMac, Mac mini, Mac Studio) | / | **Yes:** 6/7/8&nbsp;GB | **Yes:** 6/7/8&nbsp;GB |
+| **M2 or M3** (the same Macs and the Mac Pro) | **Yes:** 4/5&nbsp;GB | **Yes:** 6/7/8&nbsp;GB | **Yes:** 6/7/8&nbsp;GB |
+| **MacBook Neo** (A18 Pro) | **Yes:** 4/5&nbsp;GB | / | / |
+| **M1** (all versions) | No | No | No |
+| **Intel** | No | No | No |
+
+"/" means that this Mac is not sold with this much RAM. 4 to 8 GB is the memory for the model, which you set with `--ram`. A quarter of the RAM always stays free for macOS and other programs.
+
+With less memory, `pes` is slower:
+
+| Memory for the model | 4 GB | 4 GB, `--quality 89` | 5 GB |
+|---|---|---|---|
+| Tokens per second | 24.2 | 31.5 | 36.4 |
+| Same next token as the original model (four web texts) | 89.9% | 89.1% | 90.2% |
+
+All sizes were measured on the Mac mini M4 with 16 GB, where `pes` was limited to that much memory. The other entries follow from the chip and the RAM. A MacBook Neo has fewer cores than the Mac mini, so it will be slower. The M1 and Intel Macs lack an instruction (I8MM) that `pes` needs.
 
 ## Install
 
@@ -122,6 +141,8 @@ echo '{"messages": [{"role": "user", "content": [{"type": "image_url", "image_ur
 - A picture becomes up to 1,024 tokens. Add `"detail": "low"` next to `"url"` for up to 256 (faster) or `"detail": "high"` for up to 1,792 (small print). They count towards `--context`.
 - The file is read only when a message has a new picture, layer by layer, and does not stay in memory. Text is read and written exactly as without it.
 - Pictures need the GPU, so they do not work with `--no-gpu`.
+- On the Mac mini M4 with 6 GB, the answer starts after 1.5 to 2 seconds for a small picture and after 7 to 8 seconds for a photo (about 1,000 tokens). At most 5.8 GB are in use.
+- In 12 answers to pictures, 93.4% of the 1,633 tokens are what the original model would have picked too.
 
 ## Measure it yourself
 
