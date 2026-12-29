@@ -77,7 +77,7 @@ def prepare(o):
     if missing: raise Refuse(f'the model folder is not complete: {", ".join(missing[:6])}')
     ssd = min(max(disk_speed(o.model, d['parts'][0]['bytes']) or 1e9, 2e8), 2e10) / 1e9; experts = r - d['fixed_bytes'] - o.context * d['context_bytes_per_token']; mu, q = price(d, experts, o.quality); mu *= min(max(ssd / d.get('price_ssd', 2.2), .2), 6);      # the prices were found for one speed of the SSD; a faster one brings more in a millisecond
     print(f'SSD        {ssd:.1f} GB/s, read when needed\n' + (f'Aim        {q:.1f}% top-1\n' if q else ''), flush=True)
-    return d, dict(ram_gb=r / GB, price=mu, mbms=ssd * 1000, draft=int(not o.no_draft)), q, build()
+    return d, dict(ram_gb=r / GB, price=mu, mbms=ssd * 1000, draft=int(not o.no_draft), chunk=1024 if ssd < 6 or experts < 5 * GB else 512), q, build()      # chunk: tokens of a prompt that are read at once. More of them share what comes from the SSD, but need 0.2 GB
 
 
 def write_settings(s): f = tempfile.NamedTemporaryFile('w', suffix='.txt', prefix='pes_', delete=False); f.write(''.join(f'{k} {v!r}\n' for k, v in s.items())); f.close(); return f.name

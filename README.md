@@ -68,14 +68,14 @@ MacBook Pro M5 Max with 48 GB, macOS 26.5, where `pes` was limited to that much 
 
 | Memory for the model | 8 GB | 10 GB | 11 GB | 17 GB |
 |---|---|---|---|---|
-| Tokens per second | **44.7** | **48.6** | **53.7** | **55.5** |
-| Same next token as the original model | **90.7%** | **90.3%** | **90.0%** | **90.3%** |
-| Seconds to read 1,000 tokens | 3.4 | 2.6 | 2.5 | 2.3 |
+| Tokens per second | **46.4** | **48.6** | **53.7** | **55.5** |
+| Same next token as the original model | **90.2%** | **90.3%** | **90.0%** | **90.3%** |
+| Seconds to read 1,000 tokens | 2.6 | 2.6 | 2.5 | 2.3 |
 | GB really used | 7.9 | 9.9 | 10.9 | 16.9 |
 
 The SSD of this Mac reads 13 GB/s, several times faster than in most Macs, so others will be slower. **It has not run on a Mac with 16 GB yet.**
 
-Speed is measured on **mostly text**: six questions about text and two about code, with answers of 256 tokens. `pes` guesses tokens ahead with the draft model DFlash2. Same next token: eight web texts of 1,024 tokens. With `--quality 88` and 8 GB it writes 52.8 tokens per second (88.4% the same); with more memory that brings little.
+Speed is measured on **mostly text**: six questions about text and two about code, with answers of 256 tokens. `pes` guesses tokens ahead with the draft model DFlash2. Same next token: eight web texts of 1,024 tokens. With `--quality 88` and 8 GB it writes 50.7 tokens per second (88.1% the same); with more memory that brings little.
 
 ## What you need
 
