@@ -86,7 +86,7 @@ This is about the [chart with normal quantizations](../Qwen4-35B.md#what-90-mean
 
 MacBook Pro M5 Max with 48 GB, macOS 26.5, where `pes` was limited to 8, 10, 11 and 17 GB. The numbers are on the [page of the model](../NemoChonk-Nano.md#what-speed-to-expect).
 
-- The SSD of this Mac reads 13 GB/s, several times faster than in most Macs. With a slower SSD, `pes` is slower and more memory helps more. **It has not run on a Mac with 16 GB yet.**
+- The SSD of this Mac reads 13 GB/s, several times faster than in most Macs. With a slower SSD, `pes` is slower and more memory helps more. On a Mac with 16 GB it had only short tests (Mac mini M4, 8 GB for the model, answers of 64 to 77 tokens): 18.5 to 20.2 tokens per second, and 90.1% on one text.
 - The speeds are the average of two runs, which differed by up to 9%.
 - `pes` guesses tokens ahead with the draft model DFlash2.
 - Same next token: eight web texts of 1,024 tokens.

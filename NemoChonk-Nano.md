@@ -2,13 +2,28 @@
 
 [NemoChonk-Nano-95B-A7B-Preview](https://huggingface.co/mistralai/NemoChonk-Nano-95B-A7B-Preview) is Mistral 5 Nano. It has 95 billion weights. With `pes` it runs in 8 to 17 GB of memory. How to install `pes` is in the [README](README.md#install).
 
+**A Mac with less than 18 GB of RAM?** [Qwen4-35B](Qwen4-35B.md) is the better choice there. It is smaller and faster.
+
 ## What you need
 
 - **Tested:** MacBook Pro M5 Max with 48 GB, with 8 to 17 GB for the model
-- **Yes:** other Macs with an Apple chip, also the M1. With 16 or 18 GB, the model gets 8 to 11 GB, with 24 GB or more 8 to 17 GB. The chip and the RAM are enough, but it was not tried there. **It has not run on a Mac with 16 GB yet.**
+- **Yes:** other Macs with an Apple chip, also the M1. With 16 or 18 GB, the model gets 8 to 11 GB, with 24 GB or more 8 to 17 GB. The chip and the RAM are enough. With 16 GB, it had only short tests, on a Mac mini M4 with 8 GB for the model: 18 to 20 tokens per second.
 - **Not supported:** Macs with 8 GB, because the model needs at least 8 GB for itself, and Intel Macs
 - **Free space on the SSD:** 55 GB. The download has 54 GB.
 - **License:** the model has a [license](https://huggingface.co/mikelou/NemoChonk-Nano-95B-A7B-Preview-HiRound/blob/main/LICENSE.md) of its own. `pes pull` asks you to accept it first.
+
+## How much memory to give it
+
+With more memory, the answers get closer to the original model at the same speed, because less has to come from the SSD:
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/memory_mistral5_dark.png">
+  <img src="docs/memory_mistral5.png" alt="Same next tokens as the original model, by the memory for the model. At 90 tokens per second: 89.2% with 8 GB, 90.4% with 10 GB, 91.1% with 11 GB and 92.8% or more with 17 GB. At 100 tokens per second: 86.1, 88.4, 89.4 and 90.0%. 8 to 11 GB fit on a Mac with 16 GB, and 17 GB on one with 24 GB.">
+</picture>
+
+**Recommended:** `--ram 11GB` on a Mac with 18 GB, `15GB` with 24 GB, and `17GB` with 32 GB or more. 15 GB is not measured, but lies between two measured sizes. It leaves room for long texts on a Mac with 24 GB.
+
+The chart is for the MacBook Pro M5 Max. Other Macs are slower, see the Mac mini above. The chart is calculated from the measured points [further down](#what-speed-to-expect), as a straight line between two settings. With 17 GB, every measured setting was faster than 90 tokens per second.
 
 ## Start it
 

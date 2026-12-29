@@ -2,6 +2,12 @@
 
 Runs models on a Mac that are larger than its memory. It answers at a local address that works like the OpenAI API.
 
+**Installing with an AI agent?** Give it this line. The steps are in [AGENTS.md](AGENTS.md).
+
+```
+Install pes on this Mac. Follow AGENTS.md in https://github.com/mikelou1/pes
+```
+
 **Supported models:** [Qwen4-35B](Qwen4-35B.md) in 4 to 8 GB of memory, and [NemoChonk-Nano](NemoChonk-Nano.md) (Mistral 5 Nano) in 8 to 17 GB
 
 How much memory to give a model with `--ram`:
@@ -34,7 +40,7 @@ The sizes are the memory for the model, which you set with `--ram`. "/" means th
 
 Not supported: Qwen4 needs an instruction that the M1 lacks (I8MM), Intel Macs have no Apple chip, and Mistral needs at least 8 GB for itself, which a Mac with 8 GB does not have free.
 
-Qwen4 was tried on a Mac with 16 GB and NemoChonk-Nano on one with 48 GB, the other sizes follow from the memory they need. The 15 GB for a Mac with 24 GB are not measured, but 11 and 17 GB are, and both are about equally fast. NemoChonk-Nano also fits on a Mac with 16 GB, with 8 to 11 GB for the model, but it has not run on one yet.
+Qwen4 was tried on a Mac with 16 GB and NemoChonk-Nano on one with 48 GB, the other sizes follow from the memory they need. The 15 GB for a Mac with 24 GB are not measured, but 11 and 17 GB are, and both are about equally fast. NemoChonk-Nano also fits on a Mac with 16 GB, with 8 to 11 GB for the model. It had only short tests there, on a Mac mini M4 with 8 GB for the model: 18 to 20 tokens per second.
 
 | Model | Name for `pes` | Weights | Memory for the model | Download | Tokens per second at the default |
 |---|---|---|---|---|---|

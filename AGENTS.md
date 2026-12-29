@@ -1,0 +1,124 @@
+# Install pes on a Mac
+
+Steps for an AI agent that installs `pes` for someone. `pes` runs models that are larger than the memory of the Mac and answers at a local address in the format of the OpenAI API. Every command here works without questions in between.
+
+**Ask the user first:**
+- which model, before you download 37 or 54 GB
+- whether they accept the license of Mistral
+- before you change `~/.zprofile` or close their programs
+
+**Never** use `sudo`, raise the memory limit of the GPU (`iogpu.wired_limit_mb`), or work around a refusal of `pes`. It refuses sizes that can freeze the Mac.
+
+## 1. Check the Mac
+
+```bash
+sysctl -n machdep.cpu.brand_string hw.memsize hw.optional.arm64 hw.optional.arm.FEAT_I8MM; df -h ~; python3 --version; xcode-select -p
+```
+
+- `hw.optional.arm64` must be 1. Intel Macs are not supported.
+- `FEAT_I8MM` is 0 on an M1. It cannot run Qwen4, only Mistral.
+- Python must be 3.9 or newer. If `xcode-select -p` fails, run `xcode-select --install`. It opens a window that the user has to confirm.
+
+## 2. Choose the model and its memory
+
+| RAM of the Mac | Model | `--ram` | Free space needed |
+|---|---|---|---|
+| 8 GB | `qwen4` | `4GB` | 40 GB |
+| 12 GB | `qwen4` | `7GB` | 40 GB |
+| 16 GB | `qwen4` | `8GB` | 40 GB |
+| 18 GB | `mistral5` | `11GB` | 55 GB |
+| 24 GB | `mistral5` | `15GB` | 55 GB |
+| 32 GB or more | `mistral5` | `17GB` | 55 GB |
+
+- `qwen4` with `8GB` also runs on larger Macs. It is the smaller model and needs less space. On a Mac mini M4 with 16 GB, it was more than twice as fast as `mistral5`.
+- An M1 with 16 GB: `mistral5` with `8GB`. An M1 with 8 GB cannot run either model.
+- On a Mac with 8 GB, other programs should be closed.
+
+More: [Qwen4-35B](Qwen4-35B.md), [NemoChonk-Nano](NemoChonk-Nano.md) (Mistral 5 Nano)
+
+## 3. Install
+
+The models are stored in this folder, too, so put it on a disk with enough space:
+
+```bash
+git clone https://github.com/mikelou1/pes ~/pes && ~/pes/install.sh
+```
+
+If it says that the shell does not look into `~/.local/bin`, ask before you add the line it shows, or write `~/pes/pes` instead of `pes`.
+
+## 4. Get the model
+
+This takes long, so run it in the background. After an interruption, the same command continues. It checks every file and ends with "is complete".
+
+```bash
+pes pull qwen4
+```
+
+For Mistral, show the user the [license](https://huggingface.co/mikelou/NemoChonk-Nano-95B-A7B-Preview-HiRound/blob/main/LICENSE.md). Only after their yes:
+
+```bash
+pes pull mistral5 --accept-license
+```
+
+## 5. Start it
+
+Always give the model and `--ram`, because `pes serve` alone asks questions. First look at the plan:
+
+```bash
+pes serve qwen4 --ram 8GB --dry-run
+```
+
+Then start it in the background. It runs until it is stopped. The first start compiles the program, which takes under a minute.
+
+```bash
+pes serve qwen4 --ram 8GB
+```
+
+It is ready when this answers with `"status": "ok"`:
+
+```bash
+curl -s http://127.0.0.1:8000/health
+```
+
+## 6. Test it
+
+```bash
+curl -s http://127.0.0.1:8000/v1/chat/completions -H "Content-Type: application/json" -d '{"messages": [{"role": "user", "content": "Why does it rain? One sentence."}], "reasoning_effort": "low"}'
+```
+
+Without `"reasoning_effort"`, the model thinks for a long time before it answers.
+
+## 7. Connect a program
+
+- Address: `http://127.0.0.1:8000/v1`, with any key. The name of the model is in `/v1/models`.
+- OpenCode finds it by itself.
+
+Tell the user the address, how to start `pes` again, and which model and `--ram` you chose.
+
+## If it stops with "Not possible"
+
+| Message | What to do |
+|---|---|
+| "is too much for this computer" | use a smaller `--ram`. The message says how much is possible |
+| "Close other programs" | ask the user to close some, or use a smaller `--ram` |
+| "needs an M2 or newer" | use `mistral5` |
+| "the download needs ... of free space" | ask the user to make room |
+| "cannot be reached" | Hugging Face is blocked: set `HF_ENDPOINT` to a copy of it that the user trusts |
+| "there is another program called pes" | ask the user, and do not replace it |
+| "port 8000 cannot be used" | add `--port 8001`, and use it in the addresses above |
+
+## Update or remove
+
+```bash
+git -C ~/pes pull && ~/pes/install.sh
+```
+
+```bash
+~/pes/install.sh --uninstall
+```
+
+This removes only the command. The program and the models stay in `~/pes`. Delete that folder only if the user asks for it.
+
+## If you change the code
+
+How it works is in [docs/DESIGN.md](docs/DESIGN.md). These tests need no model: `tests/test_pes.py`, `tests/test_ask.py`, `tests/test_pull.py` and `tests/test_install.sh`.

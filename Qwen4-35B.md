@@ -2,6 +2,8 @@
 
 [Qwen4-35B-A3B](https://huggingface.co/Qwen/Qwen4-35B-A3B) by the Qwen team has 35 billion weights. With `pes` it runs in 4 to 8 GB of memory. How to install `pes` is in the [README](README.md#install).
 
+**A Mac with 18 GB of RAM or more?** It can also run [NemoChonk-Nano](NemoChonk-Nano.md), a larger model with 95 billion weights.
+
 ## What you need
 
 - **Tested:** Mac mini M4 with 16 GB, with 4 to 8 GB for the model
@@ -9,6 +11,19 @@
 - **Borderline:** Macs with 8 GB (M2, M3 or MacBook Neo), with 4 or 5 GB for the model. It fits, but leaves less than 5 GB for macOS and everything else, so close other programs first. A MacBook Neo has fewer cores than the Mac mini, so it will be slower.
 - **Not supported:** the M1, which lacks an instruction (I8MM), and Intel Macs
 - **Free space on the SSD:** 40 GB (80 GB with both PLE tables). The download has 37 GB.
+
+## How much memory to give it
+
+With more memory, the answers get closer to the original model at the same speed, because less has to come from the SSD:
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/memory_qwen4_dark.png">
+  <img src="docs/memory_qwen4.png" alt="Same next tokens as the original model, by the memory for the model. At 40 tokens per second: 87.2% with 4 GB, 89.5% with 5 GB, 90.7% with 6 GB, 91.7% with 7 GB and 92.0% with 8 GB. At 50 tokens per second: 84.5, 87.4, 88.9, 90.5 and 90.7%. 4 and 5 GB fit on a Mac with 8 GB, 6 and 7 GB on one with 12 GB, and 8 GB on one with 16 GB.">
+</picture>
+
+**Recommended:** `--ram 4GB` on a Mac with 8 GB, `7GB` with 12 GB, and `8GB` with 16 GB or more. More than 8 GB was not measured.
+
+The chart is for the Mac mini M4. It is calculated from the measured points [further down](#what-speed-to-expect), as a straight line between two settings.
 
 ## Start it
 
@@ -93,12 +108,21 @@ How this was measured is in [Measurements](docs/MEASUREMENTS.md#what-90-means).
 
 ## Long texts
 
-The KV cache is what the model remembers of the text. It grows with the text and takes its room from the experts, so `pes` stays within `--ram`. Without `--context`, a text can be as long as this memory allows, up to 1,048,576 tokens.
+The longer the text, the slower `pes` writes:
 
-| Tokens in the text | 8,000 | 32,000 | 128,000 | 1,000,000 |
-|---|---|---|---|---|
-| `--kv nvfp4` (default) | 0.05 GB | 0.22 GB | 0.87 GB | 6.8 GB |
-| `--kv fp16` | 0.20 GB | 0.79 GB | 3.1 GB | 24.6 GB |
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/long_qwen4_dark.png">
+  <img src="docs/long_qwen4.png" alt="Tokens per second of the answer after texts of different lengths, on a Mac mini M4. With 4 GB: 44.5 after a short question, 38.9 after 8,000 tokens, 33.0 after 32,000 and 24.1 after 106,000. With 5 GB: 36.9, 30.9, 28.4 and 19.4 after 128,000. With 6 GB: 42.6, 35.3, 32.9 and 25.8. With 7 GB: 49.4, 40.2, 36.1 and 27.7. With 8 GB: 51.6, 42.5, 39.4 and 29.9.">
+</picture>
+
+The KV cache is what the model remembers of the text. It grows with the text and takes its room from the experts, so `pes` stays within `--ram`. Without `--context`, a text can be as long as this memory allows: about 110,000 tokens with 4 GB, 259,000 with 5 GB, 406,000 with 6 GB, 555,000 with 7 GB and 702,000 with 8 GB.
+
+Reading 8,000 tokens takes about 25 seconds, 128,000 about 8 minutes, with every memory size.
+
+**These speeds are for the default quality: 90%, and about 86% with 4 GB.** A lower `--quality` is faster. With 6 GB and a short question, `pes` writes 51 tokens per second at 88% and 42 at 90%. With long texts, only the default was measured. These are runs of their own on the Mac mini, without thinking, so the first points differ a little from the [chart above](#what-speed-to-expect).
+
+<details>
+<summary><b>All numbers:</b> speed, reading speed and size of the KV cache</summary>
 
 | Memory for the model | 4 GB | 5 GB | 6 GB | 7 GB | 8 GB |
 |---|---|---|---|---|---|
@@ -107,15 +131,18 @@ The KV cache is what the model remembers of the text. It grows with the text and
 | a short question | **44.5** | **36.9** | **42.6** | **49.4** | **51.6** |
 | 8,000 tokens | **38.9** | **30.9** | **35.3** | **40.2** | **42.5** |
 | 32,000 tokens | **33.0** | **28.4** | **32.9** | **36.1** | **39.4** |
-| 128,000 tokens | / | **19.4** | **25.8** | **27.7** | **29.9** |
+| 128,000 tokens | **24.1** (106,000) | **19.4** | **25.8** | **27.7** | **29.9** |
 | *Tokens read per second* | | | | | |
 | 8,000 tokens | 321 | 322 | 328 | 325 | 329 |
 | 32,000 tokens | 307 | 305 | 309 | 306 | 310 |
-| 128,000 tokens | / | 271 | 275 | 273 | 277 |
+| 128,000 tokens | 265 (106,000) | 271 | 275 | 273 | 277 |
 
-**These speeds are for the default quality: 90%, and about 86% with 4 GB.** A lower `--quality` is faster. With 6 GB and a short question, `pes` writes 51 tokens per second at 88% and 42 at 90%. With long texts, only the default was measured.
+| Tokens in the text | 8,000 | 32,000 | 128,000 | 1,000,000 |
+|---|---|---|---|---|
+| `--kv nvfp4` (default) | 0.05 GB | 0.22 GB | 0.87 GB | 6.8 GB |
+| `--kv fp16` | 0.20 GB | 0.79 GB | 3.1 GB | 24.6 GB |
 
-These are runs of their own on the Mac mini, without thinking, so the first line differs a little from the chart. Reading 8,000 tokens takes about 25 seconds, 128,000 about 8 minutes. 128,000 tokens do not fit into 4 GB. With 106,000 it writes 24.1 tokens per second.
+</details>
 
 **Follow-up questions:** only the new part is read, because `pes` saves the conversation. With thinking on, this includes the last answer, because the thoughts before it are left out of the conversation.
 
