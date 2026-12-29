@@ -18,10 +18,10 @@ Runs models on a Mac that are larger than its memory. It answers at a local addr
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/macs_dark.png">
-  <img src="docs/macs.png" alt="Which Mac runs which model, by the RAM of the Mac. Qwen4-35B-A3B. M4 or newer: 8 GB not sold, 16 or 18 GB tested with 4 to 8 GB for the model, 24 GB or more yes with 4 to 8 GB for the model. M2 or M3: 8 GB yes with 4 or 5 GB for the model, 16 or 18 GB yes with 4 to 8 GB for the model, 24 GB or more yes with 4 to 8 GB for the model. MacBook Neo: 8 GB yes with 4 or 5 GB for the model, 16 or 18 GB not sold, 24 GB or more not sold. M1: 8 GB not supported, 16 or 18 GB not supported, 24 GB or more not supported. Intel: 8 GB not supported, 16 or 18 GB not supported, 24 GB or more not supported. Mistral 5 Nano. M4 or newer: 8 GB not sold, 16 or 18 GB yes with 8 to 11 GB for the model, 24 GB or more tested with 8 to 17 GB for the model. M2 or M3: 8 GB not supported, 16 or 18 GB yes with 8 to 11 GB for the model, 24 GB or more yes with 8 to 17 GB for the model. MacBook Neo: 8 GB not supported, 16 or 18 GB not sold, 24 GB or more not sold. M1: 8 GB not supported, 16 or 18 GB not supported, 24 GB or more not supported. Intel: 8 GB not supported, 16 or 18 GB not supported, 24 GB or more not supported.">
+  <img src="docs/macs.png" alt="Which Mac runs which model, by the RAM of the Mac. Qwen4-35B-A3B. M4 or newer: 8 GB not sold, 16 or 18 GB tested with 4 to 8 GB for the model, 24 GB or more yes with 4 to 8 GB for the model. M2 or M3: 8 GB borderline with 4 or 5 GB for the model, 16 or 18 GB yes with 4 to 8 GB for the model, 24 GB or more yes with 4 to 8 GB for the model. MacBook Neo: 8 GB borderline with 4 or 5 GB for the model, 16 or 18 GB not sold, 24 GB or more not sold. M1: 8 GB not supported, 16 or 18 GB not supported, 24 GB or more not supported. Intel: 8 GB not supported, 16 or 18 GB not supported, 24 GB or more not supported. Mistral 5 Nano. M4 or newer: 8 GB not sold, 16 or 18 GB yes with 8 to 11 GB for the model, 24 GB or more tested with 8 to 17 GB for the model. M2 or M3: 8 GB not supported, 16 or 18 GB yes with 8 to 11 GB for the model, 24 GB or more yes with 8 to 17 GB for the model. MacBook Neo: 8 GB not supported, 16 or 18 GB not sold, 24 GB or more not sold. M1: 8 GB not supported, 16 or 18 GB yes with 8 to 11 GB for the model, 24 GB or more yes with 8 to 17 GB for the model. Intel: 8 GB not supported, 16 or 18 GB not supported, 24 GB or more not supported.">
 </picture>
 
-The sizes are the memory for the model, which you set with `--ram`. "/" means that this Mac is not sold with this much RAM. "Tested" means that we ran it on such a Mac, see the results for [Qwen4](#results-for-qwen4) and [Mistral](#results-for-mistral-5-nano). "Yes" means that the chip and the RAM are enough, but it was not tried there.
+The sizes are the memory for the model, which you set with `--ram`. "/" means that this Mac is not sold with this much RAM. "Tested" means that we ran it on such a Mac, see the results for [Qwen4](#results-for-qwen4) and [Mistral](#results-for-mistral-5-nano). "Yes" means that the chip and the RAM are enough, but it was not tried there. "Borderline" means that it fits, but only about 4 GB are left for macOS and other programs.
 
 Not supported: Qwen4 needs an instruction that the M1 lacks (I8MM), Intel Macs have no Apple chip, and Mistral needs at least 8 GB for itself, which a Mac with 8 GB does not have free.
 
@@ -36,7 +36,7 @@ The models are larger than the memory they get. `pes` keeps the most useful part
 
 ## What you need
 
-- A Mac with an M2 or newer, or a MacBook Neo, see [Supported models and computers](#supported-models-and-computers). Tested on a Mac mini M4 with macOS 15.3.1 (Qwen4) and a MacBook Pro M5 Max with macOS 26.5 (Mistral).
+- A Mac with an Apple chip, see [Supported models and computers](#supported-models-and-computers). For Qwen4 it must be an M2 or newer, or a MacBook Neo. Tested on a Mac mini M4 with macOS 15.3.1 (Qwen4) and a MacBook Pro M5 Max with macOS 26.5 (Mistral).
 - Free space on the SSD: 40 GB for Qwen4 (80 GB with both PLE tables), 55 GB for Mistral
 - Python 3.9 or newer and the Command Line Tools of Xcode (`xcode-select --install`)
 
