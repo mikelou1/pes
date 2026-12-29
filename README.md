@@ -2,12 +2,39 @@
 
 Runs models on a Mac that are larger than its memory. It answers at a local address that works like the OpenAI API.
 
+- [Supported models and computers](#supported-models-and-computers)
+- [Results for Qwen4](#results-for-qwen4)
+- [Results for Mistral 5 Nano](#results-for-mistral-5-nano)
+- [What you need](#what-you-need)
+- [Install](#install)
+- [Run](#run)
+- [Long texts](#long-texts)
+- [Pictures (optional)](#pictures-optional)
+- [Measure it yourself](#measure-it-yourself)
+- [How it works](#how-it-works)
+- [License and credits](#license-and-credits)
+
 | Model | Weights | Memory for the model | Files |
 |---|---|---|---|
 | Qwen4-35B-A3B | 35 billion | 4 to 8 GB | [37 GB](https://huggingface.co/mikelou/Qwen4-35B-A3B-HiRound) |
 | Mistral 5 Nano (NemoChonk-Nano-95B-A7B-Preview) | 95 billion | 8 to 17 GB | [54 GB](https://huggingface.co/mikelou/NemoChonk-Nano-95B-A7B-Preview-HiRound) |
 
 The models do not fit into that memory. `pes` keeps the most useful parts of its experts in memory, reads others from the SSD when that is worth the time, and leaves out what hardly matters.
+
+## Supported models and computers
+
+| Model | Mac, 8&nbsp;GB of RAM | Mac, 16 or 18&nbsp;GB | Mac, 24&nbsp;GB or more | M1 | Intel Mac | PC with NVIDIA card |
+|---|---|---|---|---|---|---|
+| **Qwen4-35B-A3B** | Should work<br>4 or 5&nbsp;GB | **Measured** (M4, 16&nbsp;GB)<br>4 to 8&nbsp;GB | Should work<br>4 to 8&nbsp;GB | No | No | No |
+| **Mistral 5 Nano** | No | Should work<br>8 to 11&nbsp;GB | **Measured** (M5&nbsp;Max, 48&nbsp;GB)<br>8 to 17&nbsp;GB | Not tested | No | No |
+| **DeepSeek-V4.1-Flash** | No | No | No | No | No | Planned |
+
+The first three columns are for an M2 or newer. With 8 GB, that is an M2, an M3 or a MacBook Neo. The sizes in the table are the memory for the model, which you set with `--ram`.
+
+- **Measured:** the results are below.
+- **Should work:** follows from the chip and the RAM, but was not measured.
+- **Not tested:** the memory would be enough, but this chip was not tried.
+- **Planned:** DeepSeek already ran on PCs with an RTX 5090, and its [files and results](https://huggingface.co/mikelou/DeepSeek-V4.1-Flash-1214-HiRound) are on Hugging Face. The program for it is not in this repository yet.
 
 ## Results for Qwen4
 
@@ -64,11 +91,9 @@ Strata reads faster on macOS 26, which was not tested. On macOS 15 it takes only
 
 ## Results for Mistral 5 Nano
 
-MacBook Pro M5 Max with 48 GB, macOS 26.5, where `pes` was limited to that much memory.
+MacBook Pro M5 Max with 48 GB, macOS 26.5, in High Power mode, where `pes` was limited to that much memory:
 
-### High Power
-
-![High Power: tokens per second against the share of next tokens that are the same as in the original model. With 8, 10, 11 and 17 GB, pes writes 82.7, 91.5, 97.8 and 98.6 tokens per second near 90%.](docs/mistral5.png)
+![Tokens per second against the share of next tokens that are the same as in the original model. With 8, 10, 11 and 17 GB, pes writes 82.7, 91.5, 97.8 and 98.6 tokens per second near 90%.](docs/mistral5.png)
 
 | Memory for the model | 8 GB | 10 GB | 11 GB | 17 GB |
 |---|---|---|---|---|
@@ -77,48 +102,25 @@ MacBook Pro M5 Max with 48 GB, macOS 26.5, where `pes` was limited to that much 
 | Seconds to read 1,000 tokens | 1.6 | 1.8 | 1.6 | 0.9 |
 | GB really used | 7.9 | 9.9 | 10.9 | 16.9 |
 
-### Low Power Mode
-
-**This chart is for Low Power Mode.** It shows what you still get when you save battery:
-
-![Low Power Mode: tokens per second against the share of next tokens that are the same as in the original model. With 8, 10, 11 and 17 GB, pes writes 46.7, 49.2, 51.7 and 55.6 tokens per second near 90%.](docs/mistral5_low_power.png)
-
-| Memory for the model | 8 GB | 10 GB | 11 GB | 17 GB |
-|---|---|---|---|---|
-| Tokens per second | **46.7** | **49.2** | **51.7** | **55.6** |
-| Same next token as the original model | **90.2%** | **90.3%** | **90.0%** | **90.3%** |
-| Seconds to read 1,000 tokens | 2.6 | 2.6 | 2.5 | 2.3 |
-| GB really used | 7.9 | 9.9 | 10.9 | 16.9 |
-
-Low Power Mode was measured a few hours earlier, while other programs used about two processor cores, so it may be slightly faster than shown.
+With Low Power Mode on, the same Mac writes 47 to 56 tokens per second. The chart and the numbers are on the [Hugging Face page](https://huggingface.co/mikelou/NemoChonk-Nano-95B-A7B-Preview-HiRound#low-power-mode).
 
 ### How it was measured
 
 The SSD of this Mac reads 13 GB/s, several times faster than in most Macs. With a slower SSD, `pes` is slower and more memory helps more. **It has not run on a Mac with 16 GB yet.**
 
-The speeds for High Power are the average of two runs, which differed by up to 9%. Low Power Mode was measured once.
+The speeds are the average of two runs, which differed by up to 9%.
 
-Speed is measured on **mostly text**: six questions about text and two about code, with answers of 256 tokens. `pes` guesses tokens ahead with the draft model DFlash2. Same next token: eight web texts of 1,024 tokens. The points of the charts are different settings of `--quality`. With `--quality 88` and 8 GB, High Power writes 94.1 tokens per second (88.4% the same).
+Speed is measured on **mostly text**: six questions about text and two about code, with answers of 256 tokens. `pes` guesses tokens ahead with the draft model DFlash2. Same next token: eight web texts of 1,024 tokens. The points of the chart are different settings of `--quality`. With `--quality 88` and 8 GB, `pes` writes 94.1 tokens per second (88.4% the same).
 
 ## What you need
 
-- A Mac with an M2 or newer, or a MacBook Neo. Tested on an M4 Mac mini with 16 GB (Qwen4) and an M5 Max MacBook Pro (Mistral).
+- A Mac with an M2 or newer, or a MacBook Neo, see [Supported models and computers](#supported-models-and-computers). Tested on a Mac mini M4 with macOS 15.3.1 (Qwen4) and a MacBook Pro M5 Max with macOS 26.5 (Mistral).
 - Free space on the SSD: 40 GB for Qwen4 (80 GB with both PLE tables), 55 GB for Mistral
 - Python 3.9 or newer and the Command Line Tools of Xcode (`xcode-select --install`)
 
-For Qwen4:
+A quarter of the RAM always stays free for macOS and other programs. That is why a Mac with 8 GB can give a model up to 5 GB, and one with 16 GB up to 11 GB.
 
-| Mac | 8 GB of RAM | 16 or 18 GB | 24 GB or more |
-|---|---|---|---|
-| **M4 or newer** (MacBook Air, MacBook Pro, iMac, Mac mini, Mac Studio) | / | **Yes:** 6/7/8&nbsp;GB | **Yes:** 6/7/8&nbsp;GB |
-| **M2 or M3** (the same Macs and the Mac Pro) | **Yes:** 4/5&nbsp;GB | **Yes:** 6/7/8&nbsp;GB | **Yes:** 6/7/8&nbsp;GB |
-| **MacBook Neo** (A18 Pro) | **Yes:** 4/5&nbsp;GB | / | / |
-| **M1** (all versions) | No | No | No |
-| **Intel** | No | No | No |
-
-"/" means that this Mac is not sold with this much RAM. 4 to 8 GB is the memory for the model, which you set with `--ram`. A quarter of the RAM always stays free for macOS and other programs.
-
-All sizes were measured on the Mac mini M4 with 16 GB, where `pes` was limited to that much memory. The other entries follow from the chip and the RAM. A MacBook Neo has fewer cores than the Mac mini, so it will be slower. The M1 and Intel Macs lack an instruction (I8MM) that `pes` needs.
+A MacBook Neo has fewer cores than the Mac mini, so it will be slower. The M1 and Intel Macs lack an instruction (I8MM) that `pes` needs for Qwen4. Mistral runs on the GPU and does not need it.
 
 ## Install
 
