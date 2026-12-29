@@ -4,6 +4,15 @@ Runs models on a Mac that are larger than its memory. It answers at a local addr
 
 **Supported models:** [Qwen4-35B](Qwen4-35B.md) in 4 to 8 GB of memory, and [NemoChonk-Nano](NemoChonk-Nano.md) (Mistral 5 Nano) in 8 to 17 GB
 
+How much memory to give a model with `--ram`:
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/ram_dark.png">
+  <img src="docs/ram.png" alt="Which model to use, and how much memory to give it, by the RAM of the Mac. Qwen4-35B with 4 GB on a Mac with 8 GB, 7 GB on 12 GB and 8 GB on 16 GB. NemoChonk-Nano with 11 GB on a Mac with 18 GB, 15 GB on 24 GB, and 17 GB on 32 GB or more. With 256k context: 5.7, 8.5, 9.8, 11.8, 15.8 and 17.8 GB.">
+</picture>
+
+The thick line is enough for most uses. For long texts of up to 256k tokens, take the thin line. It is calculated: Qwen4 was tried with up to 128,000 tokens, NemoChonk-Nano not yet with long texts. On a Mac with 8 GB, the thin line leaves less than 3 GB for everything else, so close other programs first.
+
 - [Supported models and computers](#supported-models-and-computers)
 - [What you need](#what-you-need)
 - [Install](#install)
@@ -25,14 +34,7 @@ The sizes are the memory for the model, which you set with `--ram`. "/" means th
 
 Not supported: Qwen4 needs an instruction that the M1 lacks (I8MM), Intel Macs have no Apple chip, and Mistral needs at least 8 GB for itself, which a Mac with 8 GB does not have free.
 
-Which model to use on which Mac, and how much memory to give it with `--ram`:
-
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/ram_dark.png">
-  <img src="docs/ram.png" alt="Which model to use, by the RAM of the Mac. Qwen4-35B with 4 GB of memory on a Mac with 8 GB, 7 GB on 12 GB and 8 GB on 16 GB. NemoChonk-Nano with 11 GB on a Mac with 18 GB, and 17 GB on 24 GB or more.">
-</picture>
-
-This leaves at least 5 GB for macOS and other programs, except on a Mac with 8 GB. Qwen4 was tried on a Mac with 16 GB and NemoChonk-Nano on one with 48 GB, the other sizes follow from the memory they need. NemoChonk-Nano also fits on a Mac with 16 GB, with 8 to 11 GB for the model, but it has not run on one yet.
+Qwen4 was tried on a Mac with 16 GB and NemoChonk-Nano on one with 48 GB, the other sizes follow from the memory they need. The 15 GB for a Mac with 24 GB are not measured, but 11 and 17 GB are, and both are about equally fast. NemoChonk-Nano also fits on a Mac with 16 GB, with 8 to 11 GB for the model, but it has not run on one yet.
 
 | Model | Name for `pes` | Weights | Memory for the model | Download | Tokens per second at the default |
 |---|---|---|---|---|---|
@@ -49,7 +51,7 @@ DeepSeek-V4.1-Flash on a PC with an NVIDIA card is planned. Its [files and resul
 - Free space on the SSD: 40 GB for Qwen4, 55 GB for Mistral
 - Python 3.9 or newer and the Command Line Tools of Xcode (`xcode-select --install`)
 
-A quarter of the RAM always stays free for macOS and other programs. That is why a Mac with 8 GB can give a model up to 5 GB, and one with 16 GB up to 11 GB. If you ask for more, `pes` refuses.
+A quarter of the RAM always stays free for macOS and other programs, and macOS lets the GPU use about two thirds of it. That is why a Mac with 8 GB can give a model up to 5.7 GB, and one with 16 GB up to 11.4 GB. If you ask for more, `pes` refuses.
 
 ## Install
 
