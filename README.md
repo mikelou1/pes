@@ -16,9 +16,12 @@ Runs models on a Mac that are larger than its memory. It answers at a local addr
 
 ## Supported models and computers
 
-![Which Mac runs which model, by the RAM of the Mac. Qwen4-35B-A3B. M4 or newer: 8 GB not sold, 16 or 18 GB yes with 4 to 8 GB for the model (measured), 24 GB or more yes with 4 to 8 GB for the model. M2 or M3: 8 GB yes with 4 or 5 GB for the model, 16 or 18 GB yes with 4 to 8 GB for the model, 24 GB or more yes with 4 to 8 GB for the model. MacBook Neo: 8 GB yes with 4 or 5 GB for the model, 16 or 18 GB not sold, 24 GB or more not sold. M1: 8 GB no, 16 or 18 GB no, 24 GB or more no. Intel: 8 GB no, 16 or 18 GB no, 24 GB or more no. Mistral 5 Nano. M4 or newer: 8 GB not sold, 16 or 18 GB not tested, but 8 to 11 GB fits, 24 GB or more yes with 8 to 17 GB for the model (measured). M2 or M3: 8 GB no, 16 or 18 GB not tested, but 8 to 11 GB fits, 24 GB or more not tested, but 8 to 17 GB fits. MacBook Neo: 8 GB no, 16 or 18 GB not sold, 24 GB or more not sold. M1: 8 GB no, 16 or 18 GB not tested, 24 GB or more not tested. Intel: 8 GB no, 16 or 18 GB no, 24 GB or more no.](docs/macs.png)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/macs_dark.png">
+  <img src="docs/macs.png" alt="Which Mac runs which model, by the RAM of the Mac. Qwen4-35B-A3B. M4 or newer: 8 GB not sold, 16 or 18 GB tested with 4 to 8 GB for the model, 24 GB or more yes with 4 to 8 GB for the model. M2 or M3: 8 GB yes with 4 or 5 GB for the model, 16 or 18 GB yes with 4 to 8 GB for the model, 24 GB or more yes with 4 to 8 GB for the model. MacBook Neo: 8 GB yes with 4 or 5 GB for the model, 16 or 18 GB not sold, 24 GB or more not sold. M1: 8 GB no, 16 or 18 GB no, 24 GB or more no. Intel: 8 GB no, 16 or 18 GB no, 24 GB or more no. Mistral 5 Nano. M4 or newer: 8 GB not sold, 16 or 18 GB yes with 8 to 11 GB for the model, 24 GB or more tested with 8 to 17 GB for the model. M2 or M3: 8 GB no, 16 or 18 GB yes with 8 to 11 GB for the model, 24 GB or more yes with 8 to 17 GB for the model. MacBook Neo: 8 GB no, 16 or 18 GB not sold, 24 GB or more not sold. M1: 8 GB no, 16 or 18 GB no, 24 GB or more no. Intel: 8 GB no, 16 or 18 GB no, 24 GB or more no.">
+</picture>
 
-The sizes are the memory for the model, which you set with `--ram`. "/" means that this Mac is not sold with this much RAM. The two entries with "measured" ran on such a Mac, see the results for [Qwen4](#results-for-qwen4) and [Mistral](#results-for-mistral-5-nano). Every other "Yes" follows from the chip and the RAM.
+The sizes are the memory for the model, which you set with `--ram`. "/" means that this Mac is not sold with this much RAM. "Tested" means that we ran it on such a Mac, see the results for [Qwen4](#results-for-qwen4) and [Mistral](#results-for-mistral-5-nano). "Yes" means that the chip and the RAM are enough, but it was not tried there.
 
 DeepSeek-V4.1-Flash on a PC with an NVIDIA card is planned. Its [files and results](https://huggingface.co/mikelou/DeepSeek-V4.1-Flash-1214-HiRound) are on Hugging Face, the program for it is not in this repository yet.
 
@@ -37,7 +40,7 @@ The models are larger than the memory they get. `pes` keeps the most useful part
 
 A quarter of the RAM always stays free for macOS and other programs. That is why a Mac with 8 GB can give a model up to 5 GB, and one with 16 GB up to 11 GB.
 
-A MacBook Neo has fewer cores than the Mac mini, so it will be slower. The M1 and Intel Macs lack an instruction (I8MM) that `pes` needs for Qwen4. Mistral runs on the GPU and does not need it.
+A MacBook Neo has fewer cores than the Mac mini, so it will be slower. M1 and Intel Macs are not supported. They lack an instruction (I8MM) that `pes` needs for Qwen4.
 
 ## Install
 
@@ -186,9 +189,12 @@ More in [docs/DESIGN.md](docs/DESIGN.md), also how to add another model, process
 
 Mac mini M4 with 16 GB, macOS 15.3.1, its own SSD (about 2 GB/s):
 
-![Five charts for 4 to 8 GB: tokens per second against the share of next tokens that are the same as in the original model, from about 76% to 92%. At the default setting, pes writes 45.9 tokens per second with 4 GB at 85.8%, and 36.4, 42.0, 47.2 and 50.1 with 5 to 8 GB near 90%. With 6, 7 and 8 GB, Strata 0.2.44 writes 7.9, 10.2 and 11.8, llama.cpp 6.6, 7.5 and 8.5. oMLX writes 8.1, 8.8 and 10.0 at 86.4%.](docs/results.png)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/results_dark.png">
+  <img src="docs/results.png" alt="Five charts for 4 to 8 GB: tokens per second against the share of next tokens that are the same as in the original model, from about 76% to 92%. At the default setting, pes writes 45.9 tokens per second with 4 GB at 85.8%, and 36.4, 42.0, 47.2 and 50.1 with 5 to 8 GB near 90%. With 6, 7 and 8 GB, Strata 0.2.44 writes 7.9, 10.2 and 11.8, llama.cpp 6.6, 7.5 and 8.5. oMLX writes 8.1, 8.8 and 10.0 at 86.4%.">
+</picture>
 
-Further up is faster, further right is closer to the original model. Every point of `pes` is one setting of `--quality`, and the number stands at the default: 90%, and about 86% with 4 GB. With 4 and 5 GB, only `pes` was tested.
+Further up is faster, further right is closer to the original model. Every point of `pes` is one setting of `--quality`, and the large one is the default: 90%, and about 86% with 4 GB. With 4 and 5 GB, only `pes` was tested.
 
 Speed is measured on **mostly text**: six questions about text and two about code, with answers of 256 tokens. The dashed lines are the two code questions alone. There `pes` is mostly 18 to 31% faster than on text.
 
@@ -239,7 +245,10 @@ Strata reads faster on macOS 26, which was not tested. On macOS 15 it takes only
 
 MacBook Pro M5 Max with 48 GB, macOS 26.5, in High Power mode, where `pes` was limited to that much memory:
 
-![Tokens per second against the share of next tokens that are the same as in the original model. With 8, 10, 11 and 17 GB, pes writes 82.7, 91.5, 97.8 and 98.6 tokens per second near 90%.](docs/mistral5.png)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/mistral5_dark.png">
+  <img src="docs/mistral5.png" alt="Tokens per second against the share of next tokens that are the same as in the original model. With 8, 10, 11 and 17 GB, pes writes 82.7, 91.5, 97.8 and 98.6 tokens per second near 90%.">
+</picture>
 
 | Memory for the model | 8 GB | 10 GB | 11 GB | 17 GB |
 |---|---|---|---|---|
@@ -247,8 +256,6 @@ MacBook Pro M5 Max with 48 GB, macOS 26.5, in High Power mode, where `pes` was l
 | Same next token as the original model | **90.7%** | **90.2%** | **90.0%** | **90.1%** |
 | Seconds to read 1,000 tokens | 1.6 | 1.8 | 1.6 | 0.9 |
 | GB really used | 7.9 | 9.9 | 10.9 | 16.9 |
-
-With Low Power Mode on, the same Mac writes 47 to 56 tokens per second. The chart and the numbers are on the [Hugging Face page](https://huggingface.co/mikelou/NemoChonk-Nano-95B-A7B-Preview-HiRound#low-power-mode).
 
 ### How it was measured
 
