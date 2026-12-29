@@ -16,7 +16,7 @@ There are 28 layers with 512 experts each, and every token uses 10 of them per l
 
 - **The GPU calculates everything.** The processor only decides which parts of the experts are kept, read or left out. Both use the same memory, so nothing is copied.
 - **There is no second look.** One price decides for each expert and token whether the missing parts are worth the reading time. If so, the calculation waits for them.
-- **Prompts** are read 512 tokens at a time, or 1,024 when the SSD is the limit (slower than 6 GB/s, or less than 5 GB of memory for experts), because more tokens share what is read. With 8 GB on an M5 Max, that takes 2.6 instead of 3.4 seconds for 1,000 tokens. While a prompt is read, the price is six times higher.
+- **Prompts** are read 512 tokens at a time, or 1,024 when the SSD is the limit (slower than 6 GB/s, or less than 5 GB of memory for experts), because more tokens share what is read. With 8 GB on an M5 Max in Low Power Mode, that takes 2.6 instead of 3.4 seconds for 1,000 tokens. While a prompt is read, the price is six times higher.
 - **Reading ahead.** The state of the model already tells most of what the next layer will want, so its experts are read while the GPU still works on the current one.
 - **The draft model** (DFlash2) guesses up to 7 tokens, and the model checks them in one step.
 

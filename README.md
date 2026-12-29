@@ -64,7 +64,7 @@ Strata reads faster on macOS 26, which was not tested. On macOS 15 it takes only
 
 ## Results for Mistral 5 Nano
 
-MacBook Pro M5 Max with 48 GB, macOS 26.5, where `pes` was limited to that much memory:
+MacBook Pro M5 Max with 48 GB, macOS 26.5, **in Low Power Mode**, where `pes` was limited to that much memory:
 
 ![Tokens per second and agreement with the original model, with 8, 10, 11 and 17 GB](docs/mistral5.png)
 
@@ -75,7 +75,7 @@ MacBook Pro M5 Max with 48 GB, macOS 26.5, where `pes` was limited to that much 
 | Seconds to read 1,000 tokens | 2.6 | 2.6 | 2.5 | 2.3 |
 | GB really used | 7.9 | 9.9 | 10.9 | 16.9 |
 
-The SSD of this Mac reads 13 GB/s, several times faster than in most Macs, so others will be slower. **It has not run on a Mac with 16 GB yet.**
+Without Low Power Mode, this Mac should be faster, but that is not measured yet. Its SSD reads 13 GB/s, several times faster than in most Macs. With a slower SSD, `pes` is slower and more memory helps more. **It has not run on a Mac with 16 GB yet.**
 
 Speed is measured on **mostly text**: six questions about text and two about code, with answers of 256 tokens. `pes` guesses tokens ahead with the draft model DFlash2. Same next token: eight web texts of 1,024 tokens. The points of the chart are different settings of `--quality`. With `--quality 88` and 8 GB it writes 52.1 tokens per second (88.1% the same).
 
