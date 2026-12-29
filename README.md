@@ -25,6 +25,15 @@ The sizes are the memory for the model, which you set with `--ram`. "/" means th
 
 Not supported: Qwen4 needs an instruction that the M1 lacks (I8MM), Intel Macs have no Apple chip, and Mistral needs at least 8 GB for itself, which a Mac with 8 GB does not have free.
 
+Which model to use on which Mac, and how much memory to give it with `--ram`:
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/ram_dark.png">
+  <img src="docs/ram.png" alt="Which model to use, by the RAM of the Mac. Qwen4-35B with 4 GB of memory on a Mac with 8 GB, 7 GB on 12 GB and 8 GB on 16 GB. NemoChonk-Nano with 11 GB on a Mac with 18 GB, and 17 GB on 24 GB or more.">
+</picture>
+
+This leaves at least 5 GB for macOS and other programs, except on a Mac with 8 GB. Qwen4 was tried on a Mac with 16 GB and NemoChonk-Nano on one with 48 GB, the other sizes follow from the memory they need. NemoChonk-Nano also fits on a Mac with 16 GB, with 8 to 11 GB for the model, but it has not run on one yet.
+
 | Model | Name for `pes` | Weights | Memory for the model | Download | Tokens per second at the default |
 |---|---|---|---|---|---|
 | [Qwen4-35B-A3B](Qwen4-35B.md) | `qwen4` | 35 billion | 4 to 8 GB | [37 GB](https://huggingface.co/mikelou/Qwen4-35B-A3B-HiRound) | 36.4 to 50.1 (Mac mini M4) |
