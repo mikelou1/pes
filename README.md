@@ -18,10 +18,12 @@ Runs models on a Mac that are larger than its memory. It answers at a local addr
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/macs_dark.png">
-  <img src="docs/macs.png" alt="Which Mac runs which model, by the RAM of the Mac. Qwen4-35B-A3B. M4 or newer: 8 GB not sold, 16 or 18 GB tested with 4 to 8 GB for the model, 24 GB or more yes with 4 to 8 GB for the model. M2 or M3: 8 GB yes with 4 or 5 GB for the model, 16 or 18 GB yes with 4 to 8 GB for the model, 24 GB or more yes with 4 to 8 GB for the model. MacBook Neo: 8 GB yes with 4 or 5 GB for the model, 16 or 18 GB not sold, 24 GB or more not sold. M1: 8 GB no, 16 or 18 GB no, 24 GB or more no. Intel: 8 GB no, 16 or 18 GB no, 24 GB or more no. Mistral 5 Nano. M4 or newer: 8 GB not sold, 16 or 18 GB yes with 8 to 11 GB for the model, 24 GB or more tested with 8 to 17 GB for the model. M2 or M3: 8 GB no, 16 or 18 GB yes with 8 to 11 GB for the model, 24 GB or more yes with 8 to 17 GB for the model. MacBook Neo: 8 GB no, 16 or 18 GB not sold, 24 GB or more not sold. M1: 8 GB no, 16 or 18 GB no, 24 GB or more no. Intel: 8 GB no, 16 or 18 GB no, 24 GB or more no.">
+  <img src="docs/macs.png" alt="Which Mac runs which model, by the RAM of the Mac. Qwen4-35B-A3B. M4 or newer: 8 GB not sold, 16 or 18 GB tested with 4 to 8 GB for the model, 24 GB or more yes with 4 to 8 GB for the model. M2 or M3: 8 GB yes with 4 or 5 GB for the model, 16 or 18 GB yes with 4 to 8 GB for the model, 24 GB or more yes with 4 to 8 GB for the model. MacBook Neo: 8 GB yes with 4 or 5 GB for the model, 16 or 18 GB not sold, 24 GB or more not sold. M1: 8 GB not supported, 16 or 18 GB not supported, 24 GB or more not supported. Intel: 8 GB not supported, 16 or 18 GB not supported, 24 GB or more not supported. Mistral 5 Nano. M4 or newer: 8 GB not sold, 16 or 18 GB yes with 8 to 11 GB for the model, 24 GB or more tested with 8 to 17 GB for the model. M2 or M3: 8 GB not supported, 16 or 18 GB yes with 8 to 11 GB for the model, 24 GB or more yes with 8 to 17 GB for the model. MacBook Neo: 8 GB not supported, 16 or 18 GB not sold, 24 GB or more not sold. M1: 8 GB not supported, 16 or 18 GB not supported, 24 GB or more not supported. Intel: 8 GB not supported, 16 or 18 GB not supported, 24 GB or more not supported.">
 </picture>
 
 The sizes are the memory for the model, which you set with `--ram`. "/" means that this Mac is not sold with this much RAM. "Tested" means that we ran it on such a Mac, see the results for [Qwen4](#results-for-qwen4) and [Mistral](#results-for-mistral-5-nano). "Yes" means that the chip and the RAM are enough, but it was not tried there.
+
+Not supported: Qwen4 needs an instruction that the M1 lacks (I8MM), Intel Macs have no Apple chip, and Mistral needs at least 8 GB for itself, which a Mac with 8 GB does not have free.
 
 DeepSeek-V4.1-Flash on a PC with an NVIDIA card is planned. Its [files and results](https://huggingface.co/mikelou/DeepSeek-V4.1-Flash-1214-HiRound) are on Hugging Face, the program for it is not in this repository yet.
 
@@ -40,7 +42,7 @@ The models are larger than the memory they get. `pes` keeps the most useful part
 
 A quarter of the RAM always stays free for macOS and other programs. That is why a Mac with 8 GB can give a model up to 5 GB, and one with 16 GB up to 11 GB.
 
-A MacBook Neo has fewer cores than the Mac mini, so it will be slower. M1 and Intel Macs are not supported. They lack an instruction (I8MM) that `pes` needs for Qwen4.
+A MacBook Neo has fewer cores than the Mac mini, so it will be slower.
 
 ## Install
 
@@ -243,7 +245,7 @@ Strata reads faster on macOS 26, which was not tested. On macOS 15 it takes only
 
 ## Results for Mistral 5 Nano
 
-MacBook Pro M5 Max with 48 GB, macOS 26.5, in High Power mode, where `pes` was limited to that much memory:
+MacBook Pro M5 Max with 48 GB, macOS 26.5, where `pes` was limited to that much memory:
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/mistral5_dark.png">
