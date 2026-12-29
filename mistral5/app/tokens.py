@@ -77,14 +77,73 @@ def picture(x):
     return most, ''.join(u[u.index(';base64,') + 8:].split())
 
 
-def chat(tok, messages, effort='high', pics=None):
-    """The token ids of a conversation, up to the place where the answer starts. A picture is one token here, the program knows how many it needs."""
+WORDS, FAMILY, LONGEST = 'tekken.json', 'mistral5', 1 << 20      # file with the tokens, name of the architecture, longest text of the model
+EFFORT = {'none': 'low', 'off': 'low', 'minimal': 'low', 'medium': 'high', 'xhigh': 'max'}      # other names for how long it thinks
+
+
+def key(text, thoughts, calls):
+    """By this an answer is found again when a client sends it back as part of a conversation."""
+    return json.dumps([text.strip(), thoughts.strip(), [[n, a] for n, a in calls]], sort_keys=True)
+
+
+def arguments(f):
+    """The arguments of an earlier call: a JSON text, as in the OpenAI API, or an object"""
+    a = f.get('arguments'); a = json.loads(a) if isinstance(a, str) and a.strip() else a or {}
+    if not isinstance(a, dict): raise ValueError('the arguments of a tool call must be a JSON object')
+    return a
+
+
+def chat(tok, messages, effort='high', pics=None, tools=(), call='', said=None):
+    """The token ids of a conversation, up to the place where the answer starts. A picture is one token here, the program knows how many it needs.
+    call: '' as the model likes, None it must call a tool, else the name of the one it must call. said: finds the tokens of an earlier answer. The format is version 15 of mistral-common."""
     if effort not in ('low', 'high', 'max'): raise ValueError('reasoning effort: low, high or max')
-    S = tok.special; o = [S['<s>']]; m = list(messages); text = lambda c: ''.join(words(c)); sys_ = [text(x.get('content')) for x in m if x.get('role') in ('system', 'developer')]; m = [x for x in m if x.get('role') not in ('system', 'developer')]
-    if sys_: o += [S['[SYSTEM_PROMPT]'], *tok.encode('\n\n'.join(sys_)), S['[/SYSTEM_PROMPT]']]
-    o += [S['[MODEL_SETTINGS]'], *tok.encode(f'{{"reasoning_effort": "{effort}"}}'), S['[/MODEL_SETTINGS]']]
+    S, e = tok.special, tok.encode; o = [S['<s>']]; m = list(messages); text = lambda c: ''.join(words(c)); parts = lambda c: [i for w in words(c, pics) for i in (e(w) if w is not None else [S['[IMG]']])]; sys_ = [text(x.get('content')) for x in m if x.get('role') in ('system', 'developer')]; m = [x for x in m if x.get('role') not in ('system', 'developer')]
+    if sys_: o += [S['[SYSTEM_PROMPT]'], *e('\n\n'.join(sys_)), S['[/SYSTEM_PROMPT]']]
+    if tools: o += [S['[AVAILABLE_TOOLS]'], *e(json.dumps([dict(type='function', function=dict(name=t['function']['name'], description=t['function'].get('description') or '', parameters=t['function'].get('parameters') or {})) for t in tools], ensure_ascii=False)), S['[/AVAILABLE_TOOLS]']]
+    o += [S['[MODEL_SETTINGS]'], *e(f'{{"reasoning_effort": "{effort}"}}'), S['[/MODEL_SETTINGS]']]
     for x in m:
-        if x.get('role') == 'user': o += [S['[INST]'], *(i for w in words(x.get('content'), pics) for i in (tok.encode(w) if w is not None else [S['[IMG]']])), S['[/INST]']]
-        elif x.get('role') == 'assistant': o += [*tok.encode(text(x.get('content')).strip()), S['</s>']]
-        else: raise ValueError(f'unknown role {x.get("role")}')
+        r = x.get('role')
+        if r == 'user': o += [S['[INST]'], *parts(x.get('content')), S['[/INST]']]
+        elif r == 'tool': o += [S['[TOOL_RESULTS]'], *parts(x.get('content')), S['[/TOOL_RESULTS]']]
+        elif r == 'assistant':
+            think, y, C = text(x.get('reasoning_content') or x.get('reasoning')), text(x.get('content')).strip(), [((c.get('function') or {}).get('name'), arguments(c.get('function') or {})) for c in x.get('tool_calls') or []]; same = said and said(key(y, think, C))
+            if same: o += same
+            else:
+                if think.strip(): o += [S['[THINK]'], *e(think), S['[/THINK]']]
+                o += e(y)
+                for n, A in C: o += [S['[TOOL_CALLS]'], *e(str(n)), S['[ARGS]'], *e(json.dumps(A, ensure_ascii=False))]
+            o += [S['</s>']]
+        else: raise ValueError(f'unknown role {r}')
+    if call != '': o += [S['[TOOL_CALLS]']] + ([] if call is None else [*e(call), S['[ARGS]']])
     return o
+
+
+def marks(tok, ids):
+    """The place where many conversations are still the same: after the system prompt, the tools and the settings"""
+    i = tok.special['[INST]']; return [ids.index(i)] if i in ids else []
+
+
+class Reply:
+    """Reads the tokens of an answer: [THINK] thoughts [/THINK] text [TOOL_CALLS] name [ARGS] JSON, the last part once for every call."""
+    def __init__(s, tok, ids, tools, single=False):
+        S = tok.special; s.t, s.S, s.single, s.over, s.calls, s.at, s.b, s.first = Stream(tok), S, single, False, 0, 'text', '', []
+        i = next((i for i in range(len(ids) - 1, max(-1, len(ids) - 99), -1) if ids[i] in (S['[TOOL_CALLS]'], S['[/INST]'], S['</s>'])), -1)      # when a tool must be called, the call starts in the question
+        s.head = []                                 # the tokens of the whole answer: these, which stand in the question, and the new ones
+        if i >= 0 and ids[i] == S['[TOOL_CALLS]']:
+            s.at, s.head = 'name', ids[i:]
+            for t in ids[i + 1:]: s.first += s.add(t)
+
+    def add(s, t):
+        S, r, s.first = s.S, s.first, []
+        if t == S['[TOOL_CALLS]']:
+            if s.at != 'name': r.append((dict(think='reasoning_content', arguments='arguments').get(s.at, 'content'), s.t.rest()))
+            if s.single and s.calls: s.over = True; return r
+            s.at, s.b = 'name', ''; return r
+        if s.at == 'name':
+            if t == S['[ARGS]']: s.calls += 1; s.at = 'arguments'; return r + [('call', (s.b + s.t.rest()).strip())]
+            s.b += s.t.add(t); return r
+        if t == S['[THINK]']: r.append(('content', s.t.rest())); s.at = 'think'; return r
+        if t == S['[/THINK]'] and s.at == 'think': s.at = 'text'; return r + [('reasoning_content', s.t.rest())]
+        return r + [(dict(think='reasoning_content', arguments='arguments').get(s.at, 'content'), s.t.add(t))]
+
+    def rest(s): x = s.t.rest(); return s.first + ([('content', s.b + x)] if s.at == 'name' else [(dict(think='reasoning_content', arguments='arguments').get(s.at, 'content'), x)])

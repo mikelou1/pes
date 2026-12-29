@@ -6,6 +6,7 @@ Runs models on a Mac that are larger than its memory. It answers at a local addr
 - [What you need](#what-you-need)
 - [Install](#install)
 - [Run](#run)
+- [OpenCode and other programs](#opencode-and-other-programs)
 - [Long texts](#long-texts)
 - [Pictures (optional)](#pictures-optional)
 - [Measure it yourself](#measure-it-yourself)
@@ -47,37 +48,50 @@ A MacBook Neo has fewer cores than the Mac mini, so it will be slower.
 ## Install
 
 ```bash
-git clone https://github.com/mikelou1/pes && cd pes
+git clone https://github.com/mikelou1/pes && cd pes && ./install.sh
 ```
+
+`install.sh` makes `pes` a command by setting a link to this folder. It needs no `sudo`, and `./install.sh --uninstall` removes the link. Without it, write `./pes` instead of `pes`.
+
+Then get a model:
+
+```bash
+pes pull qwen4
+```
+
+| Command | Model | Download |
+|---|---|---|
+| `pes pull qwen4` | Qwen4-35B-A3B | 37 GB |
+| `pes pull mistral5` | Mistral 5 Nano. It has a [license](https://huggingface.co/mikelou/NemoChonk-Nano-95B-A7B-Preview-HiRound/blob/main/LICENSE.md) of its own, which you accept first | 54 GB |
+
+The same files serve every memory size. After an interruption, the same command continues where it stopped, and at the end it checks every file. `pes pull` alone lists the models. If Hugging Face is blocked where you are, set `HF_ENDPOINT` to a copy of it.
+
+**Optional for Qwen4: the PLE table in BF16.** The PLE table is the n-gram table of the model, which stays on the SSD. The download above has it in 4.5 bits per weight (bpw). If you want the original one, `pes` can read it straight from the first 11 files of the original model (42 GB). Keep the two folders next to each other and start `pes` with `--ple BF16`:
 
 ```bash
 python3 -m pip install -U huggingface_hub
 ```
 
-The model in the format of `pes` (37 GB). The same files serve every memory size:
-
-```bash
-hf download mikelou/Qwen4-35B-A3B-HiRound --local-dir models/Qwen4-35B-A3B-HiRound
-```
-
-Or Mistral 5 Nano (54 GB). Read its [license](https://huggingface.co/mikelou/NemoChonk-Nano-95B-A7B-Preview-HiRound/blob/main/LICENSE.md) first, it is not a standard one:
-
-```bash
-hf download mikelou/NemoChonk-Nano-95B-A7B-Preview-HiRound --local-dir models/NemoChonk-Nano-95B-A7B-Preview-HiRound
-```
-
-**Optional for Qwen4: the PLE table in BF16.** The PLE table is the n-gram table of the model, which stays on the SSD. The download above has it in 4.5 bits per weight (bpw). If you want the original one, `pes` can read it straight from the first 11 files of the original model (42 GB). Keep the two folders next to each other and start `pes` with `--ple BF16`:
-
 ```bash
 hf download Qwen/Qwen4-35B-A3B --include "model-0000[1-9]-of-00033.safetensors" "model-0001[01]-of-00033.safetensors" --local-dir models/Qwen4-35B-A3B
 ```
 
-To get only the BF16 one, add `--exclude "ple-4.5bpw.*"` to the first download. Then `pes` uses it without the option.
-
 ## Run
 
 ```bash
-./pes serve models/Qwen4-35B-A3B-HiRound --ram 6GB
+pes serve qwen4 --ram 6GB
+```
+
+Without `--ram`, it takes what is free now, minus a reserve. **`pes serve` alone asks for everything**, and Enter takes the suggestion:
+
+```
+Model [qwen4]:
+Memory for the model, at most 11.5 GB [8GB, what is free now]:
+Longest text in tokens [as long as fits: 702,464]:
+KV cache, nvfp4 (small) or fp16 [nvfp4]:
+Quality, 80 to 92, lower is faster [90]:
+Thinking before the answer, off, low, high or xhigh [xhigh]:
+Port [8000]:
 ```
 
 The first start compiles the program, which takes under a minute. Then the model answers at **http://127.0.0.1:8000/v1**. Any program that can use an OpenAI address works with it. No key is needed.
@@ -120,15 +134,33 @@ Below about 88 the answers get worse much faster than the speed grows. The excep
 
 A quarter of the memory always stays free. If you ask for more, `pes` refuses. Close large programs first, because a Mac that has to swap becomes slow.
 
-**Not supported yet:** tools, several answers at once.
+Several requests at once are answered one after the other.
 
 **Mistral 5 Nano** works the same way:
 
 ```bash
-./pes serve models/NemoChonk-Nano-95B-A7B-Preview-HiRound --ram 11GB
+pes serve mistral5 --ram 11GB
 ```
 
 It always thinks before it answers. `--think` can be `low`, `high` or `max` (default). `--quality` goes from about 85 to 93. `--no-draft` runs it without the draft model, which guesses tokens ahead. `--ple`, `--cores` and `--no-gpu` are only for Qwen4, because Mistral has no PLE table and calculates everything on the GPU.
+
+## OpenCode and other programs
+
+Start `pes serve`, then OpenCode. The model is in its list without any setting, because `pes` also answers at the address where OpenCode looks for LM Studio (port 1234, if it is free). It learns from there how long a text can be, and that tools and pictures work.
+
+For every other program that can use an OpenAI address, enter `http://127.0.0.1:8000/v1` and any key. Tool calls work in the format of the OpenAI API.
+
+**Conversations are saved while `pes` runs.** It stores their state on the SSD, at the end of the instructions and after the last questions, so it reads only what is new. This also holds when you go back to an earlier conversation, or when the program asks something short in between, such as a title. It needs no memory, takes at most 8 GB on the SSD (or a tenth of the free space, if that is less), and everything is gone when `pes` stops. `PES_KEEP_GB=2` sets another limit, and 0 turns it off.
+
+Measured with OpenCode 2.6.3 and Qwen4 with 6 GB on the Mac mini, for one small task with a file:
+
+| | First action | Whole answer |
+|---|---|---|
+| First session, reads 6,470 tokens of instructions | 23.2 s | 27.2 s |
+| New session in the same folder | 1.7 s | 4.7 s |
+| New session in another folder | 12.8 s | 17.4 s |
+
+Tool calls of Mistral 5 Nano follow the format of its tokenizer, but were not tried with the running model yet.
 
 ## Long texts
 
@@ -147,13 +179,13 @@ The longest text: 110,592 tokens with 4 GB, 259,072 tokens with 5 GB, 406,528 to
 
 The speed with long texts is not measured yet for Mistral. With 8 GB, a text can have up to 704,512 tokens, with 10 GB or more 1,048,576.
 
-**Follow-up questions:** while thinking is on, every new question reads the whole conversation again, because the earlier thoughts are left out of it. With `--think off` (only Qwen4), only the new part is read.
+**Follow-up questions:** only the new part is read, see [OpenCode and other programs](#opencode-and-other-programs). With thinking on, this includes the last answer, because the thoughts before it are left out of the conversation.
 
 **Quality:** with the cache in NVFP4 and the PLE table in 4.5 bpw (both are the default), `--quality 90` and 4 to 8 GB, 89.1 to 90.6% of the next tokens are the same as in the original model, 90.0% on average (four web texts of 1,024 tokens). The [results for Qwen4](#results-for-qwen4) had an fp16 cache and the original PLE table. With those it is 90.4% on the same texts. At the default of 4 GB it is 85.8% with both. The speed on short texts is the same: 41.6 tokens per second with NVFP4 and 41.8 with fp16 (6 GB).
 
 ## Pictures (optional)
 
-Pictures need one more file, `vision.bin` (0.46 GB for Qwen4, 1.7 GB for Mistral), in the model folder. It is part of the download. Without it everything else works the same. If you only want text, add `--exclude vision.bin` to the first download.
+Pictures need one more file, `vision.bin` (0.46 GB for Qwen4, 1.7 GB for Mistral), in the model folder. It is part of the download. Without it everything else works the same, so you can delete it if you only want text.
 
 Send a picture the way the OpenAI API does, as base64 data in the message:
 
@@ -171,7 +203,7 @@ echo '{"messages": [{"role": "user", "content": [{"type": "image_url", "image_ur
 ## Measure it yourself
 
 ```bash
-./pes bench models/Qwen4-35B-A3B-HiRound --ram 6GB --texts 16
+pes bench qwen4 --ram 6GB --texts 16
 ```
 
 This measures the speed and the agreement with the original model on 16 web texts. The speed on these texts is a little different from the [results](#results-for-qwen4): about 29, 37 and 45 tokens per second with 6, 7 and 8 GB on the Mac mini. Close other programs while it runs.

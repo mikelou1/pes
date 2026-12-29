@@ -1,0 +1,180 @@
+"""pes pull: downloads a model, continues after an interruption, and checks every file at the end. Needs no other program."""
+import array, concurrent.futures as cf, fcntl, hashlib, json, os, shutil, ssl, sys, threading, time, urllib.error, urllib.request as u
+import models
+from computer import GB, Refuse
+
+PIECE, LINES, TRIES = 32 << 20, 8, 7            # bytes of a request, requests at once, tries per piece
+
+
+def site(): return (os.environ.get('HF_ENDPOINT') or 'https://huggingface.co').rstrip('/')
+
+
+def opened(url, head=None):
+    c = ssl.create_default_context()
+    if not c.cert_store_stats()['x509_ca'] and os.path.exists('/etc/ssl/cert.pem'): c.load_verify_locations('/etc/ssl/cert.pem')      # some versions of Python for the Mac come without certificates
+    return u.urlopen(u.Request(url, headers=head or {}), timeout=30, context=c)
+
+
+def listing(repo):
+    """The published version, and its files: path -> (bytes, checksum)"""
+    try:
+        with opened(f'{site()}/api/models/{repo}/revision/main') as r: rev = json.load(r)['sha']
+        url, F = f'{site()}/api/models/{repo}/tree/{rev}?recursive=1', {}
+        while url:
+            with opened(url) as r: L = json.load(r); n = r.headers.get('Link') or ''
+            for x in L:
+                p = x['path']
+                if x['type'] != 'file' or p.startswith('.git'): continue
+                if p.startswith('/') or '..' in p.split('/'): raise Refuse(f'the list of files has a strange name: {p}')
+                F[p] = (x['size'], x['lfs']['oid'] if x.get('lfs') else 'git ' + x['oid'])
+            url = n[n.index('<') + 1:n.index('>')] if 'rel="next"' in n else None
+    except (OSError, ValueError, KeyError) as e: raise Refuse(f'{site()} cannot be reached ({getattr(e, "reason", e)}). If it is blocked where you are, set HF_ENDPOINT to a copy of it.')
+    if 'pes.json' not in F: raise Refuse(f'{repo} is not a model for pes.')
+    return rev, F
+
+
+def same(path, want, stop, seen=lambda n: None):
+    """Is this file the published one?"""
+    size, sum_ = want; h = hashlib.sha1(b'blob %d\0' % size) if sum_[:4] == 'git ' else hashlib.sha256()
+    with open(path, 'rb') as f:
+        while not stop.is_set():
+            b = f.read(4 << 20)
+            if not b: return h.hexdigest() == sum_[-40 if sum_[:4] == 'git ' else 0:]
+            h.update(b); seen(len(b))
+
+
+class Bar:
+    """One line that is written over in a terminal, a line every 10% elsewhere"""
+    def __init__(s, what, all_, done=0): s.what, s.all, s.done, s.first, s.t0, s.last, s.tty, s.lock = what, max(all_, 1), done, done, time.time(), 0, sys.stdout.isatty(), threading.Lock(); s.step = int(10 * done / s.all)
+    def add(s, n):
+        with s.lock:
+            s.done += n; t = time.time()
+            if s.tty and (t - s.last > .5 or s.done >= s.all) or not s.tty and int(10 * s.done / s.all) > s.step:
+                s.last, s.step = t, int(10 * s.done / s.all); v = (s.done - s.first) / max(t - s.t0, .1); left = (s.all - s.done) / max(v, 1)
+                print(('\r' if s.tty else '') + f'{s.what} {s.done / GB:.1f} of {s.all / GB:.1f} GB   {v / 1e6:.0f} MB/s' + (f'   {left / 3600:.1f} hours left' if left > 5400 else f'   {left / 60:.0f} minutes left' if left > 90 else f'   {left:.0f} seconds left' if s.done < s.all else '') + '      ' * s.tty, end='' if s.tty else '\n', flush=True)
+    def end(s): print() if s.tty else None
+
+
+def load(repo, rev, files, tmp, stop):
+    """Downloads into tmp, in pieces. Next to every file, .map says how many bytes of each piece are there, so an interrupted download goes on where it stopped."""
+    J, P, have = [], {}, 0
+    for i, (p, (size, sum_)) in enumerate(sorted(files.items(), key=lambda x: x[1])):
+        f = os.path.join(tmp, sum_.split()[-1] + '-' + hashlib.sha1(p.encode()).hexdigest()[:8]); P[p] = f; n = (size + PIECE - 1) // PIECE; done = array.array('I', bytes(4 * n))
+        try:
+            if os.path.getsize(f) == size: m = open(f + '.map', 'rb').read(); done = array.array('I', m) if len(m) == 4 * n else done
+        except OSError: pass
+        with open(f, 'ab') as h: h.truncate(size)
+        with open(f + '.map', 'wb') as h: h.write(done.tobytes())
+        for j in range(n):
+            have += done[j]
+            if done[j] < min(size, (j + 1) * PIECE) - j * PIECE: J.append((p, f, j, size, done[j]))
+    bar = Bar('Downloading', sum(s for s, _ in files.values()), have)
+    def piece(x):
+        p, f, j, size, old = x; a, e = j * PIECE, min(size, (j + 1) * PIECE); at = a + old
+        for k in range(TRIES):
+            if stop.is_set(): return
+            try:
+                with opened(f'{site()}/{repo}/resolve/{rev}/{u.quote(p)}', {'Range': f'bytes={at}-{e - 1}'} if e - at < size else None) as r, open(f, 'r+b') as h:
+                    if e - at < size and r.status != 206: raise OSError('the server sent the wrong part')
+                    h.seek(at)
+                    while at < e and not stop.is_set():
+                        b = r.read(min(1 << 20, e - at))
+                        if not b: raise OSError('the connection ended early')
+                        h.write(b); at += len(b); bar.add(len(b))
+                return
+            except urllib.error.HTTPError as q:
+                if q.code in (401, 403, 404, 410) and k: raise Refuse(f'{site()} does not give out {p} (error {q.code}).')
+                w = q
+            except OSError as q: w = q
+            finally:
+                with open(f + '.map', 'r+b') as h: h.seek(4 * j); h.write(array.array('I', [at - a]).tobytes())
+            stop.wait(min(2 ** k, 20))
+        if not stop.is_set(): raise Refuse(f'the connection failed ({getattr(w, "reason", w)}).')
+    run(piece, J, LINES, stop); bar.end(); return P
+
+
+def run(f, jobs, n, stop):
+    """All jobs with n threads. The first error, or Ctrl+C, stops the others."""
+    with cf.ThreadPoolExecutor(n) as X:
+        try:
+            for q in cf.as_completed([X.submit(f, j) for j in jobs]): q.result()
+        except BaseException: stop.set(); X.shutdown(wait=False, cancel_futures=True); print(); raise
+
+
+def yes(q):
+    """A clear yes. Enter alone means no."""
+    try: return input(q + ' [y/N] ').strip().lower() in ('y', 'yes')
+    except EOFError: print(); return False
+
+
+def talk(): return sys.stdin.isatty() and sys.stdout.isatty()
+
+
+def look(k):
+    """What is published and what is missing here, by size -> (version, all files, those to download)"""
+    M, d = models.MODELS[k], models.folder(k); rev, F = listing(M['repo']); at = lambda p: os.path.join(d, p); return rev, F, {p: v for p, v in F.items() if not os.path.isfile(at(p)) or os.path.getsize(at(p)) != v[0]}
+
+
+def ask(k, asked, accept, need, left):
+    """Says what would be downloaded, checks the room, and asks what has to be asked. asked: the command itself was the yes"""
+    M, d = models.MODELS[k], models.folder(k); q = d
+    if models.chip(k): raise Refuse(f'{M["name"]} {models.chip(k)}. This Mac could download it but not run it.')
+    while not os.path.isdir(q): q = os.path.dirname(q)
+    free = shutil.disk_usage(q).free; print(f'\n{M["name"]}, {need / GB:.1f} GB' + (f' (still {left / GB:.1f} GB to download)' if left < .99 * need else '') + f'\n  from  {site()}/{M["repo"]}\n  to    {d}\n  free  {free / GB:.0f} GB on this disk')
+    if left + 2 * GB > free: raise Refuse(f'the download needs {(left + 2 * GB) / GB:.0f} GB of free space, and there are {free / GB:.0f} GB.')
+    if M['license'] and not accept and not models.state(k):
+        print(f'  This model has a license of its own: {M["license"][0]}\n  {site()}/{M["repo"]}/blob/main/{M["license"][1]}')
+        if not talk(): raise Refuse('read the license first, then add --accept-license.')
+        if not yes('Do you accept this license?'): raise Refuse('without that, the model cannot be downloaded.')
+    if not asked and not yes('Download it now?'): raise Refuse(f'the model is not here yet. To get it later: pes pull {k}')
+
+
+def pull(k, asked=True, accept=False, found=None):
+    """Downloads what is missing and checks all files. Afterwards the model is complete, or this raises."""
+    M, d = models.MODELS[k], models.folder(k); rev, F, need = found or look(k); every = sum(s for s, _ in F.values()); tmp, stop = os.path.join(d, '.pull'), threading.Event()
+    if not found and need: ask(k, asked, accept, every, sum(s for s, _ in need.values()) - parts(tmp))
+    os.makedirs(tmp if need else d, exist_ok=True); lock = open(os.path.join(d, '.lock'), 'w')
+    try: fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError: raise Refuse(f'{M["name"]} is being downloaded by another pes right now.')
+    try:
+        for again in range(3):
+            P = load(M['repo'], rev, need, tmp, stop) if need else {}; bar, bad = Bar('Checking   ', sum(s for s, _ in F.values())), []
+            def check(p):
+                f = P.get(p, os.path.join(d, p))
+                if same(f, F[p], stop, bar.add) is False: bad.append(p)
+            run(check, sorted(F, key=F.get, reverse=True), 4, stop); bar.end()
+            for p in sorted((p for p in P if p not in bad), key=lambda p: p == 'pes.json'):      # pes.json last: a folder with it is complete
+                if p == 'pes.json' and bad: continue
+                os.makedirs(os.path.dirname(os.path.join(d, p)), exist_ok=True); os.replace(P[p], os.path.join(d, p)); os.remove(P[p] + '.map')
+            if not bad: break
+            for p in bad:
+                if p in P: os.remove(P[p]); os.remove(P[p] + '.map')
+            print(f'Not as published, so downloaded again: {", ".join(bad)}'); need = {p: F[p] for p in {*bad, *(p for p in P if p == 'pes.json')}}; os.makedirs(tmp, exist_ok=True)
+        else: raise Refuse('some files arrive damaged again and again: ' + ', '.join(bad))
+        if os.path.isdir(tmp): shutil.rmtree(tmp)
+    except (Refuse, KeyboardInterrupt) as e:
+        if need: raise Refuse((str(e) if isinstance(e, Refuse) else 'stopped.') + f' What is there is kept, `pes pull {k}` continues.')
+        raise
+    finally: lock.close(); os.path.exists(lock.name) and os.remove(lock.name)
+    print(f'{M["name"]} is complete: {d}')
+
+
+def parts(tmp):
+    """Bytes that an interrupted download left behind"""
+    n = 0
+    for f in os.listdir(tmp) if os.path.isdir(tmp) else []:
+        if f.endswith('.map'): n += sum(array.array('I', open(os.path.join(tmp, f), 'rb').read()))
+    return n
+
+
+def table():
+    print(f'{"":2}{"Name":11}{"Model":17}{"Download":11}{"Memory":13}')
+    for k, M in models.MODELS.items(): s = models.state(k); print(f'  {k:11}{M["name"]:17}{M["gb"]:>2} GB      {M["ram"][0]} to {M["ram"][1]} GB'.ljust(54) + {'ready': 'ready, ' + models.folder(k), 'part': f'not complete, `pes pull {k}` continues'}.get(s, models.chip(k) and 'this Mac cannot run it, it ' + models.chip(k) or f'pes pull {k}'))
+
+
+def main(args):
+    import argparse
+    a = argparse.ArgumentParser(prog='pes pull', description='Downloads a model and checks it. Without a name: lists the models.'); a.add_argument('model', nargs='?', help=models.names()); a.add_argument('--accept-license', action='store_true', help='you have read and accept the license of the model'); o = a.parse_args(args)
+    if not o.model: return table()
+    if o.model not in models.MODELS: raise Refuse(f'there is no model "{o.model}" to download. Write {models.names()}.')
+    pull(o.model, accept=o.accept_license); print(f'Start it with: pes serve {o.model}')

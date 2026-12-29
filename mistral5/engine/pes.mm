@@ -126,7 +126,7 @@ struct Model {
         need = std::min(need, ctx); int c = room4; if (need > room4) c = std::max(need, room4 + std::max(4096, room4 / 4)); else if (fresh && need < room4 / 2) c = std::max(room0, need); c = std::min((c + 1023) & ~1023, ctx); if (c == room4) return;
         release(); g.wait(g.send()); const bool sp = spare; spare = false; while (rd.live) { collect(); usleep(50); } spare = sp; const bool more = c > room4; int a, b; slots(room - (c - room0) * (double)(2 * kvB + ixB) * K.size() / 1e9, a, b); if (a < 1 || b < 1) die("not enough memory for a text of %d tokens", need);
         auto pools = [&] { vector<Policy::Move> mv; pol.resize(0, a, mv); pol.resize(1, b, mv); for (auto &m : mv) memcpy(slot(m.p, m.to).p(), slot(m.p, m.from).p(), m.p ? BB : BA); resize(0, a); resize(1, b); }; if (more) pools();
-        for (size_t i = 0; i < K.size(); i++) for (auto *v : {&K, &V, &I}) { const size_t z = v == &I ? ixB : kvB; const Ref r = g.mem(c * z); if (!fresh) memcpy(r.p(), (*v)[i].p(), std::min(len, room4) * z); g.drop((*v)[i]); (*v)[i] = r; } room4 = c; if (!more) pools(); setPrice(); }
+        for (size_t i = 0; i < K.size(); i++) for (auto *v : {&K, &V, &I}) { const size_t z = v == &I ? ixB : kvB; const Ref r = g.mem(c * z); memcpy(r.p(), (*v)[i].p(), std::min({len, room4, c}) * z); g.drop((*v)[i]); (*v)[i] = r; } room4 = c; if (!more) pools(); setPrice(); }
     void fill(double gb, double share) {                             // room for expert parts, and the ones that ordinary text uses most
         const string &dir = folder; if (gb < .2) die("too little memory: %.2f GB are needed without experts", g.used / 1e9); room = gb; part1 = share; int a, b; slots(gb, a, b); const double all = (g.used + (double)a * BA + (double)b * BB) / 1e9, most = g.d.recommendedMaxWorkingSetSize / 1e9; if (all > most) die("%.1f GB is more than the graphics part may use on this computer (%.1f GB)", all, most); perA = 16; perB = 36; resize(0, a); resize(1, b); setPrice();
         have.assign(NM, false); for (int i = 0; i < NM; i++) { char f[300]; snprintf(f, sizeof f, "%s/experts/E%02d.bin", dir.c_str(), i); const int fd = ::open(f, O_RDONLY); if (fd >= 0) { fcntl(fd, F_NOCACHE, 1); have[i] = true; } else if (!getenv("PES_PARTIAL")) die("%s is missing", f); fx.push_back(fd); }
@@ -181,4 +181,5 @@ struct Model {
 };
 static Model M;
 #include "draft.h"
+#include "../../engine/keep.h"
 #include "answer.h"

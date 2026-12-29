@@ -16,6 +16,7 @@
 #include <thread>
 #include <vector>
 #include <map>
+#include <fcntl.h>
 #include <sys/mman.h>
 #include <pthread.h>
 #include <time.h>
@@ -116,7 +117,11 @@ template <class G> static void each(int n, G &&g) { if (n <= 0) return; if (n ==
 // ---------------------------------------------------------------- files
 struct Store { std::map<std::string, Mat> m; std::map<std::string, std::pair<const uint8_t *, int>> v; size_t bytes = 0; struct Part { uint8_t *b; size_t n; }; std::vector<Part> parts;
     void load(const std::string &p) {
-        FILE *f = fopen((p + ".bin").c_str(), "rb"); if (!f) { perror(p.c_str()); exit(1); } fseek(f, 0, SEEK_END); const size_t n = ftell(f); rewind(f); uint8_t *b = huge(n + 4096); if (fread(b, 1, n, f) != n) exit(1); fclose(f); bytes += n; parts.push_back({b, n}); f = fopen((p + ".idx").c_str(), "r"); char k[4], nm[64]; long R, C, bt, S, o1, o2, o3;
+        FILE *f = fopen((p + ".bin").c_str(), "rb"); if (!f) { perror(p.c_str()); exit(1); }
+#ifdef __APPLE__
+        fcntl(fileno(f), F_NOCACHE, 1);         // it stays in memory from here on, so the system need not keep a second copy
+#endif
+        fseek(f, 0, SEEK_END); const size_t n = ftell(f); rewind(f); uint8_t *b = huge(n + 4096); if (fread(b, 1, n, f) != n) exit(1); fclose(f); bytes += n; parts.push_back({b, n}); f = fopen((p + ".idx").c_str(), "r"); char k[4], nm[64]; long R, C, bt, S, o1, o2, o3;
         while (fscanf(f, "%3s %63s %ld %ld %ld %ld %ld %ld %ld", k, nm, &R, &C, &bt, &S, &o1, &o2, &o3) == 9) { if (*k == 'V' || *k == 'H' || *k == 'I') { v[nm] = {b + o1, (int)R}; continue; } Mat &A = m[nm]; A.R = R; A.C = C; A.b = bt; A.S = S; A.c = b + o3; A.sc = (const float *)(b + o1);
             if (*k == 'G') A.z = (const float *)(b + o2); else { const float *lv = (const float *)(b + o2); const int nl = 1 << bt; float mx = 0; for (int i = 0; i < nl; i++) mx = std::max(mx, std::fabs(lv[i])); A.unit = mx / 127; for (int i = 0; i < 64; i++) A.lut[i] = 128 + (int)std::lround(lv[i % nl] / A.unit); } }
 #ifdef __aarch64__

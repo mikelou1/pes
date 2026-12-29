@@ -1,0 +1,44 @@
+"""The options of the commands, the same for all models"""
+import argparse, re
+from models import MODELS, QUALITY
+
+PORT, KV = 8000, 'nvfp4'
+FLAGS = ('--dry-run', '--no-gpu', '--no-draft', '--help', '-h')      # options without a value
+
+
+def size(s):                                    # "10GB", "512MB", "10GiB" or plain bytes
+    m = re.fullmatch(r'([\d.]+)\s*(?:([kmgt])(i?)b?)?', s.strip().lower())
+    try: n = int(float(m[1]) * (1024 if m[3] else 1000) ** ' kmgt'.index(m[2] or ' '))
+    except (TypeError, ValueError): raise argparse.ArgumentTypeError(f'"{s}" is not a size, write for example 6GB')
+    if 0 < n < 10 ** 6: raise argparse.ArgumentTypeError(f'"{s}" has no unit, write for example 6GB')
+    return n
+
+
+def percent(s):
+    try: x = float(s)
+    except ValueError: x = -1
+    if not 0 < x <= 100: raise argparse.ArgumentTypeError(f'"{s}" is not a percentage, write for example 90')
+    return x
+
+
+def tokens(s):
+    m = re.fullmatch(r'(\d+)(k?)', s.strip().lower().replace(',', ''))
+    if not m or not int(m[1]): raise argparse.ArgumentTypeError(f'"{s}" is not a number of tokens, write for example 32k')
+    return int(m[1]) * (1024 if m[2] else 1)
+
+
+def port(s):
+    if not re.fullmatch(r'\d{1,5}', s.strip()) or not 0 < int(s) < 65536: raise argparse.ArgumentTypeError(f'"{s}" is not a port, write for example {PORT}')
+    return int(s)
+
+
+def parsers(k, doc, context):
+    """The parser, and those of `bench` and `serve`, with everything that is the same for all models. context: the longest text of `bench`"""
+    M = MODELS[k]; lo, hi = M['quality']; less = ', '.join(f'{q} with {g} GB' for g, q in M.get('small', ())[:1]); a = argparse.ArgumentParser(prog='pes', description=doc, formatter_class=argparse.RawDescriptionHelpFormatter); s = a.add_subparsers(dest='cmd', required=True); s.add_parser('pull', help='download a model, or list the models'); b, v = s.add_parser('bench', help='measure speed and top-1 on fixed texts'), s.add_parser('serve', help='answer requests (OpenAI API)')
+    for p in (b, v):
+        p.add_argument('model', help=' or '.join(MODELS) + ', or the path of a model folder'); p.add_argument('--ram', type=size, help='memory for everything together, for example 6GB (default: what is free, minus a reserve)')
+        p.add_argument('--context', type=tokens, default=context if p is b else None, help='longest text in tokens, for example 32k' + (f' (default {context // 1024}k)' if p is b else ' (default: as long as the memory allows)')); p.add_argument('--kv', choices=tuple(M['kv']), default=KV, help=f'numbers of the KV cache: nvfp4 (default) needs {M["kv"]["fp16"] / M["kv"]["nvfp4"]:.1f} times less memory than fp16')
+        p.add_argument('--quality', type=percent, help=f'how many percent of the tokens should be the same as in the original model; lower is faster (default {QUALITY}' + (f', {less}' if less else '') + f'; about {lo} to {hi} is possible)'); p.add_argument('--dry-run', action='store_true', help='only show what would go where')
+    b.add_argument('--json', help='write the results to this file')
+    v.add_argument('--host', default='127.0.0.1'); v.add_argument('--port', type=port, default=PORT); v.add_argument('--think', choices=M['think'], default=M['think'][-1], help=f'how long it thinks before the answer, if a request does not say (default {M["think"][-1]})')
+    return a, b, v

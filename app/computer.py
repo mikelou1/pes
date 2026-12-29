@@ -4,6 +4,10 @@ import concurrent.futures as cf, ctypes, ctypes.util, mmap, os, platform, random
 GB, GIB = 10 ** 9, 1024 ** 3
 
 
+class Refuse(Exception):
+    """Something that is not possible, in words for the user."""
+
+
 def out(*cmd):
     try: return subprocess.run(cmd, capture_output=True, text=True, timeout=10).stdout
     except (OSError, subprocess.TimeoutExpired): return ''
@@ -16,17 +20,20 @@ def mac():
     used = v['Anonymous pages'] - v['Pages purgeable'] + v['Pages wired down'] + v['Pages occupied by compressor']    # files in the cache count as free
     m = dict(system='macOS', cpu=s('machdep.cpu.brand_string'), ram_total=total, ram_free=max(0, total - used), pressure=int(s('kern.memorystatus_vm_pressure_level') or 1) > 1)
     sw = re.search(r'used = ([\d.]+)M', s('vm.swapusage')); m['swap_used'] = int(float(sw[1]) * 1024 ** 2) if sw else 0
-    if platform.machine() == 'arm64': m.update(unified=True, gpu=dict(name=m['cpu'], kind='metal', limit=metal_limit() or total * 2 // 3))
+    if platform.machine() == 'arm64': m.update(unified=True, gpu=dict(name=m['cpu'], kind='metal', limit=metal('recommendedMaxWorkingSetSize') or total * 2 // 3, piece=metal('maxBufferLength') or total // 2))
     return m
 
 
-def metal_limit():                              # how much memory Metal lets the GPU use
+def i8mm(): return sys.platform != 'darwin' or out('sysctl', '-n', 'hw.optional.arm.FEAT_I8MM').strip() == '1'      # instructions for 8-bit sums, from the M2 on
+
+
+def metal(what):                                # how much memory Metal lets the GPU use, in all or in one piece
     try:
         ctypes.CDLL('/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics')
         M, O = ctypes.CDLL('/System/Library/Frameworks/Metal.framework/Metal'), ctypes.CDLL(ctypes.util.find_library('objc'))
         M.MTLCreateSystemDefaultDevice.restype = O.sel_registerName.restype = ctypes.c_void_p; O.sel_registerName.argtypes = [ctypes.c_char_p]
         dev = M.MTLCreateSystemDefaultDevice(); O.objc_msgSend.restype, O.objc_msgSend.argtypes = ctypes.c_uint64, [ctypes.c_void_p, ctypes.c_void_p]
-        return O.objc_msgSend(dev, O.sel_registerName(b'recommendedMaxWorkingSetSize')) if dev else 0
+        return O.objc_msgSend(dev, O.sel_registerName(what.encode())) if dev else 0
     except (OSError, AttributeError): return 0
 
 

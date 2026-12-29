@@ -79,16 +79,124 @@ def picture(x):
     return most, ''.join(u[u.index(';base64,') + 8:].split())
 
 
-def chat(tok, messages, effort='off', pics=None):
-    """The token ids of a conversation, up to the place where the answer starts. A picture is one token here, the program knows how many it needs."""
+WORDS, FAMILY, LONGEST = 'tokenizer.json', 'qwen4', 1 << 20        # file with the tokens, name of the architecture, longest text of the model
+EFFORT = {'none': 'off', 'minimal': 'off', 'medium': 'high', 'max': 'xhigh'}      # other names for how long it thinks
+TOOLS = ('# Tools\n\nYou may call one or more functions to assist with the user query.\n\nYou are provided with function signatures within <tools></tools> XML tags:\n<tools>\n',
+         '</tools>\n\nIf you choose to call a function, use exactly this format:\n', '<function={function-name}>\n<parameter={parameter-name}>\n{parameter-value}\n</parameter>\n</function>\n')
+
+
+def key(text, thoughts, calls):
+    """By this an answer is found again when a client sends it back as part of a conversation."""
+    return json.dumps([text.strip(), thoughts.strip(), [[n, a] for n, a in calls]], sort_keys=True)
+
+
+def arguments(f):
+    """The arguments of an earlier call: a JSON text, as in the OpenAI API, or an object"""
+    a = f.get('arguments'); a = json.loads(a) if isinstance(a, str) and a.strip() else a or {}
+    if not isinstance(a, dict): raise ValueError('the arguments of a tool call must be a JSON object')
+    return a
+
+
+def in_order(messages):
+    """Tool results in the order of the calls they belong to. If one belongs to no call, they stay as they are."""
+    out, place, i = [], {}, 0
+    while i < len(messages):
+        m = messages[i]
+        if m.get('role') != 'tool':
+            if m.get('role') == 'assistant': place = {c.get('id'): k for k, c in reversed([*enumerate(m.get('tool_calls') or [])])}
+            out.append(m); i += 1; continue
+        j = i
+        while j < len(messages) and messages[j].get('role') == 'tool': j += 1
+        run = messages[i:j]; out += sorted(run, key=lambda x: place[x['tool_call_id']]) if all(x.get('tool_call_id') in place for x in run) else run; i = j
+    return out
+
+
+def chat(tok, messages, effort='off', pics=None, tools=(), call='', said=None):
+    """The token ids of a conversation, up to the place where the answer starts. A picture is one token here, the program knows how many it needs.
+    call: '' as the model likes, None it must call a tool, else the name of the one it must call. said: finds the tokens of an earlier answer. The format is that of encoding_qwen4.py, which comes with the model."""
     if effort not in ('off', 'low', 'high', 'xhigh'): raise ValueError('reasoning effort: off, low, high or xhigh')
-    S = tok.special; a, z, t0, t1 = S['<|im_start|>'], S['<|im_end|>'], S['<think>'], S['</think>']; o = [a] + tok.encode(f'system\nReasoning effort is set to {effort}.') + [z]; nl = tok.encode('\n'); o += nl
-    for m in messages:
+    S = tok.special; a, z, t0, t1, c0, c1 = (S[x] for x in ('<|im_start|>', '<|im_end|>', '<think>', '</think>', '<tool_call>', '</tool_call>')); e = tok.encode; nl = e('\n'); o = [a] + e(f'system\nReasoning effort is set to {effort}.')
+    if tools: o += e('\n\n') + e(TOOLS[0]) + [i for t in tools for i in e(json.dumps(t, ensure_ascii=False)) + nl] + e(TOOLS[1]) + [c0] + nl + e(TOOLS[2]) + [c1]
+    o += [z] + nl
+    for m in in_order(messages):
         r = 'system' if m.get('role') == 'developer' else m.get('role')
-        if r in ('system', 'user'):
-            w = words(m.get('content'), pics if r == 'user' else None); w[0] = f'{r}\n' + w[0]; o += [a]
-            for x in w: o += tok.encode(x) if x is not None else [S['<|vision_start|>'], S['<|image_pad|>'], S['<|vision_end|>']]
+        if r in ('system', 'user', 'tool'):
+            o += [a] + e(f'{r}\n')
+            for x in words(m.get('content'), pics if r != 'system' else None): o += e(x) if x is not None else [S['<|vision_start|>'], S['<|image_pad|>'], S['<|vision_end|>']]
+            o += nl * (r == 'tool') + [z] + nl
+        elif r == 'assistant':
+            t, x, C = ''.join(words(m.get('reasoning_content') or m.get('reasoning'))).strip(), ''.join(words(m.get('content'))).strip(), [((c.get('function') or {}).get('name'), arguments(c.get('function') or {})) for c in m.get('tool_calls') or []]; o += [a] + e('assistant\n'); same = said and said(key(x, t, C))
+            if same: o += same
+            else:
+                o += [t0] + e(t) + [t1] + e(x)
+                for n, A in C: o += [c0] + nl + e(f'<function={n}>\n' + ''.join(f'<parameter={k}>\n{v if isinstance(v, str) else json.dumps(v, ensure_ascii=False)}\n</parameter>\n' for k, v in A.items()) + '</function>\n') + [c1]
             o += [z] + nl
-        elif r == 'assistant': o += [a] + tok.encode('assistant\n') + [t0] + tok.encode(''.join(words(m.get('reasoning_content') or m.get('reasoning'))).strip()) + [t1] + tok.encode(''.join(words(m.get('content'))).strip()) + [z] + nl
         else: raise ValueError(f'unknown role {r}')
-    return o + [a] + tok.encode('assistant\n') + [t0] + ([t1] if effort == 'off' else [])
+    o += [a] + e('assistant\n') + [t0]
+    if call != '': return o + [t1, c0] + nl + e('<function' if call is None else f'<function={call}>\n')
+    return o + ([t1] if effort == 'off' else [])
+
+
+def marks(tok, ids):
+    """Places where many conversations are still the same: after the tools, and after the system prompt"""
+    a, s = tok.special['<|im_start|>'], tok.encode('system\n')[0]; m = [i for i in range(1, len(ids) - 1) if ids[i] == a and ids[i + 1] != s][:1]; return sorted({*[i for i in range(1, m[0]) if ids[i] == a][:1], *m}) if m else []
+
+
+def kind(schema):
+    """The type a JSON schema asks for, as in qwen4_detector.py, which comes with the model"""
+    if not isinstance(schema, dict): return None
+    t = schema.get('type')
+    if isinstance(t, str): return t.lower()
+    if isinstance(t, list): return next((str(x).lower() for x in t if x != 'null'), 'null')
+    for k in ('anyOf', 'oneOf'):
+        if isinstance(schema.get(k), list): return next((x for x in map(kind, schema[k]) if x and x != 'null'), None)
+    if 'properties' in schema: return 'object'
+    if 'items' in schema: return 'array'
+    v = [x for x in schema.get('enum') or [] if x is not None]; return 'string' if v and all(isinstance(x, str) for x in v) else None
+
+
+def value(text, schema):
+    """An argument as the model wrote it -> what the tool gets"""
+    k = kind(schema)
+    if k == 'string': return text
+    try: v = json.loads(text)
+    except ValueError: return text
+    n = isinstance(v, (int, float)) and not isinstance(v, bool)
+    if k == 'integer': return int(v) if n and v == int(v) else text
+    ok = dict(number=n, boolean=isinstance(v, bool), object=isinstance(v, dict), array=isinstance(v, list), null=v is None); return v if ok.get(k, True) else text
+
+
+class Reply:
+    """Reads the tokens of an answer: thoughts, text, and calls such as <tool_call>\\n<function=read>\\n<parameter=path>\\na.txt\\n</parameter>\\n</function>\\n</tool_call>. A call goes out piece by piece: its name, then every argument as soon as it is complete."""
+    NAME, ARG = re.compile(r'\s*<function=(.*?)>\r?\n', re.S), re.compile(r'<parameter=(.*?)>\r?\n(?:(.*?)\r?\n)??</parameter>', re.S)
+
+    def __init__(s, tok, ids, tools, single=False):
+        s.t, s.S, s.single, s.over, s.calls = Stream(tok), tok.special, single, False, 0; s.types = {t['function']['name']: (t['function'].get('parameters') or {}).get('properties') or {} for t in tools}; s.at, s.b, s.name, s.n = 'text', '', None, 0; S = s.S
+        s.head = ids[len(ids) - ids[::-1].index(S['<|im_start|>']) + len(tok.encode('assistant\n')):] if S['<|im_start|>'] in ids else []      # the tokens of the whole answer: these, which stand in the question, and the new ones
+        if ids and ids[-1] == S['<think>']: s.at = 'think'
+        else:                                       # when a tool must be called, the call starts in the question
+            i = next((i for i in range(len(ids) - 1, max(-1, len(ids) - 99), -1) if ids[i] in (S['<tool_call>'], S['<|im_end|>'])), -1)
+            if tools and i >= 0 and ids[i] == S['<tool_call>']: s.at = 'call'; s.b = tok.decode(ids[i + 1:])
+
+    def add(s, t):
+        S = s.S
+        if s.at == 'think': r = ('reasoning_content', s.t.rest() if t == S['</think>'] else s.t.add(t)); s.at = 'text' if t == S['</think>'] else 'think'; return [r]
+        if s.at == 'text':
+            if t == S['<tool_call>'] and s.types: r = [('content', s.t.rest())]; s.at, s.b, s.name, s.n = 'call', '', None, 0; return r
+            x = s.t.add(t); return [('content', x)] if not s.calls or x.strip() else []
+        if t != S['</tool_call>']: s.b += s.t.add(t); return s.read()
+        s.b += s.t.rest(); r = s.read(); s.at = 'text'
+        if s.name is None: return [('content', f'<tool_call>{s.b}</tool_call>')]      # not a call in the right format: show it as it is
+        s.calls += 1; s.over = s.single; return r + [('arguments', '}' if s.n else '{}')]
+
+    def read(s):
+        """What is complete so far"""
+        r = []
+        if s.name is None:
+            m = s.NAME.match(s.b)
+            if not m: return r
+            s.name = m[1].strip(); s.b = s.b[m.end():]; r.append(('call', s.name))
+        while m := s.ARG.search(s.b): s.b = s.b[m.end():]; r.append(('arguments', ('{' if not s.n else ', ') + json.dumps(m[1]) + ': ' + json.dumps(value(m[2] or '', s.types.get(s.name, {}).get(m[1])), ensure_ascii=False))); s.n += 1
+        return r
+
+    def rest(s): x = s.t.rest(); return [('content' if s.at == 'text' else 'reasoning_content', x)] if s.at != 'call' else [('content', '<tool_call>' + s.b + x)] if s.name is None else []

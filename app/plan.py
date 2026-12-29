@@ -1,9 +1,7 @@
 """How much memory we may take, what goes where, and the settings that follow from it. Nothing here depends on a model: its sizes come from pes.json."""
 import math
-from computer import GB, GIB
-
-
-class Refuse(Exception): pass
+from computer import GB, GIB, Refuse
+from models import LONGEST, MODELS
 
 
 def keep_free(total): return min(max(total // 4, 2 * GIB), 16 * GIB)             # always left to the system and other programs
@@ -27,7 +25,7 @@ def vram_budget(g, want):
 
 # ---------------------------------------------------------------- what goes where
 
-KV, LONGEST, START = {'nvfp4': 6759, 'fp16': 24576}, 1 << 20, 8192               # bytes of the KV cache per token, longest text of the model, tokens the cache has room for at the start
+KV, START = MODELS['qwen4']['kv'], 8192               # bytes of the KV cache per token, tokens the cache has room for at the start
 
 
 def plan(m, d, ram=None, vram=None, context=None, cpu=False, helper=None, kv='nvfp4'):
@@ -44,6 +42,8 @@ def plan(m, d, ram=None, vram=None, context=None, cpu=False, helper=None, kv='nv
     else: levels = [('Unified memory' if m.get('unified') else 'RAM', r)]
     P['by'] = {'metal': 'GPU (Metal). CPU and GPU share one copy.', 'cuda': 'GPU, and the CPU for experts in RAM when that is faster than copying them'}[g['kind']] if g else f'CPU ({m.get("isa", "ARM")})' + (f', long prompts by the {"GPU" if helper["kind"] == "metal" else helper["name"]} when that is faster' if helper else '')
     if levels[0][1] < must: raise Refuse(f'{d["model"]} needs at least {must / GB:.2f} GB' + (f' for texts of {context:,} tokens' if context else '') + f', and only {levels[0][1] / GB:.2f} GB can be used' + (' now. Close other programs' + (', or take a shorter --context.' if context else '.') if hard >= must and ram is None else '.'))
+    if helper and levels[0][1] - need > helper.get('piece', 1 << 60):          # the GPU reads the experts where they lie, and Metal limits how long one piece of memory may be
+        b = need + helper['piece'] // 65536 * 65536 - 65536; notes.append(f'{b / GB:.1f} GB of the {levels[0][1] / GB:.1f} GB are used, because the GPU of this computer takes at most {helper["piece"] / GB:.1f} GB in one piece. --no-gpu uses all of it, but reads prompts more slowly.'); levels[0] = (levels[0][0], b)
     room = levels[0][1] - need; C = context or min(LONGEST, int((room - least) // each) // 1024 * 1024); P['levels'], left = [], whole; P.update(context=C, base=need, least=least, long=min(whole, room - C * each)); fixed.append((f'KV cache, {"NVFP4" if kv == "nvfp4" else kv}', first)); need += first
     P['pool'] = min(room, whole + C * each); P['grows'] = f'   at the start, {C * each / GB:.1f} GB for the longest text ({C:,} tokens)' if C * each > first else f'   for {C:,} tokens'      # pool: experts and KV cache together
     for i, (name, b) in enumerate(levels):
@@ -76,9 +76,9 @@ def price(d, ram, want, ssd=1):
     mu, q = price1(d, ram, want); return mu * min(max(ssd, .25), 4), q
 
 
-def price1(d, ram, want):
+def price1(d, ram, want, beyond=(1, 2)):       # beyond: how many GB below the smallest and above the largest measured size the lines go on
     """Never beyond what was measured: each size of memory has a lowest and a highest price, and in between sizes these are in between, too"""
-    Q = {float(k): sorted(v) for k, v in d['quality'].items()}; G = sorted(Q); g = min(max(ram / GB, G[0] - 1), G[-1] + 2); i = min(max(sum(k <= g for k in G) - 1, 0), len(G) - 2); L, H = Q[G[i]], Q[G[i + 1]]; w = (g - G[i]) / (G[i + 1] - G[i])
+    Q = {float(k): sorted(v) for k, v in d['quality'].items()}; G = sorted(Q); g = min(max(ram / GB, G[0] - beyond[0]), G[-1] + beyond[1]); i = min(max(sum(k <= g for k in G) - 1, 0), len(G) - 2); L, H = Q[G[i]], Q[G[i + 1]]; w = (g - G[i]) / (G[i + 1] - G[i])
     def top1(mu, v): x = math.log(min(max(mu, v[0][0]), v[-1][0])); k = min(max(sum(math.log(p[0]) <= x for p in v) - 1, 0), len(v) - 2); (a, p), (b, q) = v[k], v[k + 1]; return p + (q - p) * (x - math.log(a)) / (math.log(b) - math.log(a))
     def at(mu): p, q = top1(mu, L), top1(mu, H); return p + (q - p) * w
     a, b = (math.exp(math.log(L[k][0]) + min(max(w, 0), 1) * math.log(H[k][0] / L[k][0])) for k in (0, -1)); most, least = at(a), at(b)
@@ -89,11 +89,6 @@ def price1(d, ram, want):
         if at(m) >= want: a = m
         else: b = m
     return a, at(a)
-
-
-USUAL, SMALL = 90, ((4, 86), (5, 90))           # --quality if nothing is given. With 4 GB, 90 would be half as fast. In between a straight line
-
-def usual(ram): (a, p), (b, q) = SMALL; return round(p + (q - p) * min(max((ram / GB - a) / (b - a), 0), 1))
 
 
 def aim(q, want): return f'aim {q:.1f}% top-1' + (f' ({want:g}% cannot be reached with this memory)' if q < want - .05 else f' ({want:g}% is lower than anything measured, so this is the lowest)' if q > want + .05 else '')

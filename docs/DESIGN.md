@@ -53,7 +53,7 @@ The original allows up to 16,384 tokens for one picture. `pes` allows 1,792, bec
 ## How much memory it takes
 
 - **Always left free:** a quarter of the memory, at least 2 GiB and at most 16 GiB. That is 4 of 16 and 12 of 48. Asking for more with `--ram` is refused.
-- **Without `--ram`** it takes only what is free now, minus a reserve.
+- **Without `--ram`** it takes only what is free now, minus a reserve. The experts get at most as much as Metal allows in one buffer (8.6 GB on a Mac with 16 GB), because the GPU reads them where they lie. `--no-gpu` lifts this limit.
 - **Never more than Metal allows the GPU.**
 - The experts are read past the file cache of the system, so nothing is in memory twice.
 - It does not give memory back while it runs.
@@ -92,13 +92,16 @@ The parts of an expert lie next to each other, so any run of parts is a single r
 
 | Place | What is there | Depends on |
 |---|---|---|
-| `app/pes.py` | the two commands: builds and starts the engine | nothing |
+| `app/pes.py` | the commands: builds and starts the engine | nothing |
 | `app/computer.py` | processor, memory, graphics card and SSD speed of this computer | the system |
 | `app/plan.py` | how much memory may be used and what goes where | nothing |
-| `app/server.py`, `tokens.py` | the OpenAI-compatible addresses, tokenizer and chat format | nothing, the tokenizer |
+| `app/models.py`, `options.py` | names, sizes and defaults of all models, the options of the commands | nothing |
+| `app/pull.py`, `ask.py`, `install.sh` | download, the questions of `pes serve`, the command `pes` | nothing |
+| `app/web.py`, `tokens.py` | the OpenAI-compatible addresses and tool calls, tokenizer and chat format | nothing, the tokenizer |
 | `engine/pes.cpp`, `policy.h` | loading and the decisions about the experts | nothing |
 | `engine/answer.h`, `prompt.h`, `prompt_gpu.h` | writing an answer, reading a prompt on the processor and with the GPU | the network |
 | `engine/pictures.h` | puts pictures into a prompt | the network |
+| `engine/keep.h` | saves conversations on the SSD, so only what is new is read | nothing |
 | `engine/networks/qwen4.h` | the network of Qwen4-35B-A3B | the network |
 | `engine/kernels/matrix.h` | threads, formats of core and experts, lists of work | nothing |
 | `engine/kernels/matrix_arm.h`, `neon.h` | the loops for ARM processors (Apple M2 and newer) | the processor |
@@ -118,7 +121,7 @@ Fill the functions in `gpu/gpu.h` as `metal.mm` does. The steps in `gpu/steps.h`
 
 ### Adding a model
 
-1. Round it into parts and write `models/<name>/pes.json`.
+1. Round it into parts, write `models/<name>/pes.json`, and add one entry to `app/models.py`. Its name, size and settings come from there everywhere.
 2. If its network is different, add `networks/<network>.h` and set `"network": "<network>"` in `pes.json`. Without that entry, `qwen4` is used.
 3. `answer.h` and the prompt files still contain steps of the Qwen4 network. A model with other steps needs its own version of them.
 
@@ -129,6 +132,9 @@ A new system needs its own function in `app/computer.py` that returns the same f
 - `tests/test_api.py`: 18 checks of a running server
 - `tests/test_picture.py`: 13 checks with pictures that it draws itself
 - `tests/test_prompt.py`: long prompts, follow-up questions, hanging up
+- `tests/test_web.py`, `test_tools.py`: the addresses and tool calls, without a model in memory
+- `tests/test_keep.cpp`, `test_keep.py`: saved conversations, with a toy model and with a running server
+- `tests/test_pull.py`, `test_ask.py`, `test_install.sh`: download, questions and installation, nothing outside a temporary folder changes
 - `tests/test_pes.py`: the memory plan on 20,000 made-up computers
 - `tests/test_kernels.cpp`: every matrix loop against a slow version
 - `tests/test_cache.cpp`: the KV cache in both formats, processor against GPU, up to 40,000 tokens

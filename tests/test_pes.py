@@ -3,7 +3,7 @@ import json, os, random, sys; H = os.path.dirname(os.path.dirname(os.path.abspat
 from plan import *; GB = GIB      # sizes of memory modules
 Q = json.load(open(f'{H}/models/Qwen4-35B-A3B-HiRound/pes.json'))
 M = lambda total, free, **k: dict(cpu='test', ram_total=int(total * GB), ram_free=int(free * GB), **k)
-mac_ = lambda total, free, lim: M(total, free, unified=True, gpu=dict(name='M', kind='metal', limit=int(lim * GB)))
+mac_ = lambda total, free, lim: M(total, free, unified=True, gpu=dict(name='M', kind='metal', limit=int(lim * GB), piece=int(.75 * lim * GB)))
 def refused(*a, **k):
     try: plan(*a, **k)
     except Refuse as e: return str(e)
@@ -18,6 +18,9 @@ for t in (8, 16, 24, 32, 48, 64, 128):          # without --context, the longest
     for kv, each in KV.items():
         P = plan(mac_(t, t * .9, t * .75), Q, kv=kv); C = P['context']; assert 8192 <= C <= LONGEST and P['base'] + C * each + P['least'] <= P['levels'][0]['limit'] and (C == LONGEST or P['base'] + (C + 1024) * each + P['least'] > P['levels'][0]['limit'])
 assert plan(mac_(16, 14, 12), Q, ram=6 * GB)['context'] > 3 * plan(mac_(16, 14, 12), Q, ram=6 * GB, kv='fp16')['context']; assert 'texts of 1,000,000 tokens' in refused(mac_(16, 14, 12), Q, ram=6 * GB, context=1000000)
+for t in (8, 16, 24, 32, 48):                   # the GPU reads the experts in one piece, which may not be longer than Metal allows
+    m = mac_(t, t * .95, t * .7); g = m['gpu']; P = plan(m, Q, cpu=True, helper=g); assert P['pool'] < g['piece'] and P['levels'][0]['limit'] <= plan(m, Q, cpu=True)['levels'][0]['limit']
+    assert any('--no-gpu' in x for x in P['notes']) == (plan(m, Q, cpu=True)['pool'] >= g['piece'])
 random.seed(1); ok = no = 0
 for _ in range(20000):                          # random computers
     t = random.choice([8, 16, 24, 32, 48, 64, 128, 256]); f = random.uniform(0, t); d = Q; c = random.choice([4096, 32768, 262144])
