@@ -13,11 +13,11 @@ The models do not fit into that memory. `pes` keeps the most useful parts of its
 
 Mac mini M4 with 16 GB, macOS 15.3.1, its own SSD (about 2 GB/s):
 
-![Three charts for 6, 7 and 8 GB: tokens per second against the share of next tokens that are the same as in the original model. Near 90%, pes writes 42.0, 47.2 and 50.1 tokens per second, Strata 0.2.44 writes 7.9, 10.2 and 11.8, llama.cpp 6.6, 7.5 and 8.5. oMLX writes 8.1, 8.8 and 10.0 at 86.4%.](docs/results.png)
+![Five charts for 4 to 8 GB: tokens per second against the share of next tokens that are the same as in the original model. Near 90%, pes writes 24.2, 36.4, 42.0, 47.2 and 50.1 tokens per second. With 6, 7 and 8 GB, Strata 0.2.44 writes 7.9, 10.2 and 11.8, llama.cpp 6.6, 7.5 and 8.5. oMLX writes 8.1, 8.8 and 10.0 at 86.4%.](docs/results.png)
 
-Further up is faster, further right is closer to the original model. Every point of `pes` is one setting.
+Further up is faster, further right is closer to the original model. Every point of `pes` is one setting. With 4 and 5 GB, only `pes` was tested.
 
-Speed is measured on **mostly text**: six questions about text and two about code, with answers of 256 tokens. The dashed lines are the two code questions alone. There `pes` is 18 to 28% faster than on text.
+Speed is measured on **mostly text**: six questions about text and two about code, with answers of 256 tokens. The dashed lines are the two code questions alone. There `pes` is 18 to 29% faster than on text.
 
 All programs guess tokens ahead (MTP) and ran unchanged on the same Mac. Same next token: four web texts of 1,024 tokens in the chart. Strata and llama.cpp used the GSQ-RCO file Q3_K_XL, oMLX its own file oQ3e-mtp.
 
@@ -26,26 +26,26 @@ PLE table (the n-gram table on the SSD): `pes` was measured with the original on
 <details>
 <summary>The numbers as a table</summary>
 
-| Memory for the model | 6 GB | 7 GB | 8 GB |
-|---|---|---|---|
-| *Tokens per second* | | | |
-| **pes** | **42.0** | **47.2** | **50.1** |
-| **pes**, on code only | 48.4 | 55.0 | 59.0 |
-| [Strata](https://github.com/Niko1221/Strata) 0.2.44 | 7.9 | 10.2 | 11.8 |
-| [llama.cpp](https://github.com/ggml-org/llama.cpp) b13759 | 6.6 | 7.5 | 8.5 |
-| [oMLX](https://github.com/jundot/omlx) 0.8.9 | 8.1 | 8.8 | 10.0 |
-| *Same next token as the original model* | | | |
-| **pes** | **90.3%** | **90.4%** | **90.4%** |
-| Strata 0.2.44 | 89.8% | 89.8% | 89.8% |
-| llama.cpp b13759 (4 texts) | 89.6% | 89.6% | 89.6% |
-| oMLX 0.8.9 (4 texts) | 86.4% | 86.4% | 86.4% |
-| *GB really used* | | | |
-| **pes** | 5.7 | 6.7 | 7.7 |
-| Strata 0.2.44 | 6.0 | 7.0 | 8.1 |
-| llama.cpp b13759 | 6.4 | 7.1 | 8.8 |
-| oMLX 0.8.9 | 6.1 | 7.1 | 8.1 |
+| Memory for the model | 4 GB | 5 GB | 6 GB | 7 GB | 8 GB |
+|---|---|---|---|---|---|
+| *Tokens per second* | | | | | |
+| **pes** | **24.2** | **36.4** | **42.0** | **47.2** | **50.1** |
+| **pes**, on code only | 28.8 | 42.2 | 48.4 | 55.0 | 59.0 |
+| [Strata](https://github.com/Niko1221/Strata) 0.2.44 | – | – | 7.9 | 10.2 | 11.8 |
+| [llama.cpp](https://github.com/ggml-org/llama.cpp) b13759 | – | – | 6.6 | 7.5 | 8.5 |
+| [oMLX](https://github.com/jundot/omlx) 0.8.9 | – | – | 8.1 | 8.8 | 10.0 |
+| *Same next token as the original model* | | | | | |
+| **pes** | **89.9%** | **90.2%** | **90.3%** | **90.4%** | **90.4%** |
+| Strata 0.2.44 | – | – | 89.8% | 89.8% | 89.8% |
+| llama.cpp b13759 (4 texts) | – | – | 89.6% | 89.6% | 89.6% |
+| oMLX 0.8.9 (4 texts) | – | – | 86.4% | 86.4% | 86.4% |
+| *GB really used* | | | | | |
+| **pes** | 3.7 | 4.7 | 5.7 | 6.7 | 7.7 |
+| Strata 0.2.44 | – | – | 6.0 | 7.0 | 8.1 |
+| llama.cpp b13759 | – | – | 6.4 | 7.1 | 8.8 |
+| oMLX 0.8.9 | – | – | 6.1 | 7.1 | 8.1 |
 
-The agreement of `pes` and Strata is from 16 texts. macOS kept another 4 to 5.5 GB of oMLX's files in free RAM, which is not counted.
+With 6 to 8 GB, the agreement of `pes` and Strata is from 16 texts, all other values are from four. "–" was not tested. macOS kept another 4 to 5.5 GB of oMLX's files in free RAM, which is not counted.
 
 </details>
 
@@ -96,15 +96,6 @@ For Qwen4:
 | **Intel** | No | No | No |
 
 "/" means that this Mac is not sold with this much RAM. 4 to 8 GB is the memory for the model, which you set with `--ram`. A quarter of the RAM always stays free for macOS and other programs.
-
-With less memory, `pes` is slower:
-
-![Two charts for 4 and 5 GB: tokens per second against the share of next tokens that are the same as in the original model. With 4 GB, pes writes 24.2 tokens per second at 89.9%, 31.5 at 89.1% and 45.9 at 85.8%. With 5 GB, 36.4 at 90.2% and 49.2 at 87.7%.](docs/results_small.png)
-
-| Memory for the model | 4 GB | 4 GB, `--quality 89` | 5 GB |
-|---|---|---|---|
-| Tokens per second | 24.2 | 31.5 | 36.4 |
-| Same next token as the original model (four web texts) | 89.9% | 89.1% | 90.2% |
 
 All sizes were measured on the Mac mini M4 with 16 GB, where `pes` was limited to that much memory. The other entries follow from the chip and the RAM. A MacBook Neo has fewer cores than the Mac mini, so it will be slower. The M1 and Intel Macs lack an instruction (I8MM) that `pes` needs.
 
