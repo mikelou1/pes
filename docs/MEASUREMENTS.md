@@ -50,12 +50,21 @@ Seconds for about 1,000 tokens on the same Mac mini:
 
 | Memory for the model | 6 GB | 8 GB |
 |---|---|---|
-| **pes** | 3.5 | 2.9 |
+| **pes** | 3.0 | 2.9 |
 | oMLX 0.8.9 | 9.0 | 8.3 |
 | llama.cpp b13759 | 12.7 | 11.4 |
 | Strata 0.2.44 | 97.5 | 60.5 |
 
 Strata reads faster on macOS 26, which was not tested. On macOS 15 it takes only eight tokens at a time.
+
+`pes` read four web texts, the others one to three. Tokens that `pes` reads per second, by the length of the text:
+
+| Memory for the model | 4 GB | 5 GB | 6 GB | 7 GB | 8 GB |
+|---|---|---|---|---|---|
+| 1,000 tokens | 343 | 326 | 335 | 339 | 341 |
+| 8,000 tokens | 321 | 322 | 328 | 325 | 329 |
+| 32,000 tokens | 307 | 305 | 309 | 306 | 310 |
+| 128,000 tokens | 265 (106,000) | 271 | 275 | 273 | 277 |
 
 ### Missing experts come from the SSD
 
@@ -73,6 +82,17 @@ So all requested data was read from the SSD. It is a little more than 100%, beca
 ### Long texts
 
 For every length a new conversation starts with the text, then come the eight questions, with answers of 256 tokens. The speeds are for the default quality, without thinking. The 4.5 bpw PLE table in these runs was rounded by Unsloth, not by us. It has the same size and format. The table is on the [page of the model](../Qwen4-35B.md#long-texts).
+
+**Why the answers get slower.** The time per token was split with the five memory sizes: every MB from the SSD costs 0.61 to 0.64 ms at every length, and the rest is calculation.
+
+| Text before the question | short | 8,000 | 32,000 | 128,000 |
+|---|---|---|---|---|
+| MB from the SSD per token, with 6 GB | 31 | 35 | 38 | 47 |
+| Calculation per token | 5.1 ms | 5.9 ms | 6.6 ms | 9.4 ms |
+
+- **More from the SSD.** The KV cache takes 0.9 GB from the experts at 128,000 tokens. That explains about a quarter of the additional MB, because with 5 instead of 6 GB a short question needs 36 instead of 31 MB per token. The rest comes with the text itself: with it, the answers need more experts that are not in memory.
+- **More calculation.** For every new token, the model searches the index of the whole text.
+- **Nothing stays behind.** After a text of 8,000 or 32,000 tokens, the same questions in a new conversation were answered with 41.7 and 41.9 tokens per second, and with 42.1 without a text before them (6 GB).
 
 ### The KV cache and quality
 

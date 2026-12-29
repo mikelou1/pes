@@ -87,6 +87,17 @@ Bold is the default. "/" means that this memory does not reach this quality. The
 
 Below about 88 the answers get worse much faster than the speed grows. The exception is 4 GB, where 86 writes almost twice as fast as 90. That is why it is the default there. Between 4 and 5 GB, the default lies in between.
 
+### Reading speed (prefill)
+
+Before the answer starts, `pes` reads your question and any text that comes with it:
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/prefill_qwen4_dark.png">
+  <img src="docs/prefill_qwen4.png" alt="Tokens read per second on a Mac mini M4 with 8 GB for the model. pes reads 341 tokens per second in a text of 1,000 tokens, 329 with 8,000, 310 with 32,000 and 277 with 128,000. With 1,000 tokens, oMLX 0.8.9 reads 126, llama.cpp b13759 87 and Strata 0.2.44 17 tokens per second.">
+</picture>
+
+This is with 8 GB for the model. With 4 to 7 GB, `pes` is at most 5% slower. A text of 8,000 tokens takes about 25 seconds, one of 128,000 about 8 minutes. The other programs were measured only with 1,000 tokens. Strata reads faster on macOS 26, which was not tested.
+
 **With OpenCode** 2.6.3 and 6 GB, for one small task with a file:
 
 | | First action | Whole answer |
@@ -117,7 +128,7 @@ The longer the text, the slower `pes` writes:
 
 The KV cache is what the model remembers of the text. It grows with the text and takes its room from the experts, so `pes` stays within `--ram`. Without `--context`, a text can be as long as this memory allows: about 110,000 tokens with 4 GB, 259,000 with 5 GB, 406,000 with 6 GB, 555,000 with 7 GB and 702,000 with 8 GB.
 
-Reading 8,000 tokens takes about 25 seconds, 128,000 about 8 minutes, with every memory size.
+**Why it gets slower:** after a long text, an answer needs more from the SSD. With 6 GB, it is 47 instead of 31 MB per token after 128,000 tokens, which is about two thirds of the extra time. The rest is calculation, because the model searches the whole text for every new token. A new conversation is as fast as before. More in [Measurements](docs/MEASUREMENTS.md#long-texts).
 
 **These speeds are for the default quality: 90%, and about 86% with 4 GB.** A lower `--quality` is faster. With 6 GB and a short question, `pes` writes 51 tokens per second at 88% and 42 at 90%. With long texts, only the default was measured. These are runs of their own on the Mac mini, without thinking, so the first points differ a little from the [chart above](#what-speed-to-expect).
 
