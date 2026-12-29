@@ -64,9 +64,24 @@ Strata reads faster on macOS 26, which was not tested. On macOS 15 it takes only
 
 ## Results for Mistral 5 Nano
 
-MacBook Pro M5 Max with 48 GB, macOS 26.5, **in Low Power Mode**, where `pes` was limited to that much memory:
+MacBook Pro M5 Max with 48 GB, macOS 26.5, where `pes` was limited to that much memory.
 
-![Tokens per second and agreement with the original model, with 8, 10, 11 and 17 GB](docs/mistral5.png)
+### High Power
+
+![High Power: tokens per second against the share of next tokens that are the same as in the original model. With 8, 10, 11 and 17 GB, pes writes 82.7, 91.5, 97.8 and 98.6 tokens per second near 90%.](docs/mistral5.png)
+
+| Memory for the model | 8 GB | 10 GB | 11 GB | 17 GB |
+|---|---|---|---|---|
+| Tokens per second | **82.7** | **91.5** | **97.8** | **98.6** |
+| Same next token as the original model | **90.7%** | **90.2%** | **90.0%** | **90.1%** |
+| Seconds to read 1,000 tokens | 1.6 | 1.8 | 1.6 | 0.9 |
+| GB really used | 7.9 | 9.9 | 10.9 | 16.9 |
+
+### Low Power Mode
+
+**This chart is for Low Power Mode.** It shows what you still get when you save battery:
+
+![Low Power Mode: tokens per second against the share of next tokens that are the same as in the original model. With 8, 10, 11 and 17 GB, pes writes 46.7, 49.2, 51.7 and 55.6 tokens per second near 90%.](docs/mistral5_low_power.png)
 
 | Memory for the model | 8 GB | 10 GB | 11 GB | 17 GB |
 |---|---|---|---|---|
@@ -75,9 +90,15 @@ MacBook Pro M5 Max with 48 GB, macOS 26.5, **in Low Power Mode**, where `pes` wa
 | Seconds to read 1,000 tokens | 2.6 | 2.6 | 2.5 | 2.3 |
 | GB really used | 7.9 | 9.9 | 10.9 | 16.9 |
 
-Without Low Power Mode, this Mac should be faster, but that is not measured yet. Its SSD reads 13 GB/s, several times faster than in most Macs. With a slower SSD, `pes` is slower and more memory helps more. **It has not run on a Mac with 16 GB yet.**
+Low Power Mode was measured a few hours earlier, while other programs used about two processor cores, so it may be slightly faster than shown.
 
-Speed is measured on **mostly text**: six questions about text and two about code, with answers of 256 tokens. `pes` guesses tokens ahead with the draft model DFlash2. Same next token: eight web texts of 1,024 tokens. The points of the chart are different settings of `--quality`. With `--quality 88` and 8 GB it writes 52.1 tokens per second (88.1% the same).
+### How it was measured
+
+The SSD of this Mac reads 13 GB/s, several times faster than in most Macs. With a slower SSD, `pes` is slower and more memory helps more. **It has not run on a Mac with 16 GB yet.**
+
+The speeds for High Power are the average of two runs, which differed by up to 9%. Low Power Mode was measured once.
+
+Speed is measured on **mostly text**: six questions about text and two about code, with answers of 256 tokens. `pes` guesses tokens ahead with the draft model DFlash2. Same next token: eight web texts of 1,024 tokens. The points of the charts are different settings of `--quality`. With `--quality 88` and 8 GB, High Power writes 94.1 tokens per second (88.4% the same).
 
 ## What you need
 
