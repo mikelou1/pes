@@ -198,6 +198,8 @@ Mac mini M4 with 16 GB, macOS 15.3.1, its own SSD (about 2 GB/s):
 
 Further up is faster, further right is closer to the original model. Every point of `pes` is one setting of `--quality`, and the large one is the default: 90%, and about 86% with 4 GB. With 4 and 5 GB, only `pes` was tested.
 
+**Missing experts really come from the SSD.** `pes` switches off the macOS file cache for them, so recently read experts are not kept in RAM outside the limit. We checked it with the counter of macOS, with 6, 7 and 8 GB: all requested data was read from the SSD, and none of the expert file was in the cache.
+
 Speed is measured on **mostly text**: six questions about text and two about code, with answers of 256 tokens. The dashed lines are the two code questions alone. There `pes` is mostly 18 to 31% faster than on text.
 
 All programs guess tokens ahead (MTP) and ran unchanged on the same Mac. Same next token: four web texts of 1,024 tokens in the chart. Strata and llama.cpp used the GSQ-RCO file Q3_K_XL, oMLX its own file oQ3e-mtp.
