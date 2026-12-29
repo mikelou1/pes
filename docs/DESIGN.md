@@ -1,5 +1,12 @@
 # How `pes` works inside
 
+This is for Qwen4. What is different for Mistral is in [MISTRAL5.md](MISTRAL5.md). How it was measured is in [MEASUREMENTS.md](MEASUREMENTS.md).
+
+1. **Cut.** HiRound (hierarchical rounding) stores every expert in four parts, and each part splits the sizes of the one before into finer ones. The first alone is rough (2.125 bits per weight), and each further part makes it more exact, up to 5.125.
+2. **Keep.** The memory holds the parts that avoid the most error per megabyte.
+3. **First look.** A token uses what is in memory and never waits for the SSD.
+4. **Second look.** If the missing parts matter for this token, they are read and the token is corrected before it is sent.
+
 ## Every expert in four parts
 
 | Parts used | bpw | Size of one expert | Top-1 if every expert had this precision |
