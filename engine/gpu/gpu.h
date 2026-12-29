@@ -1,8 +1,8 @@
 // What a graphics card part offers to the program (libpes_gpu.so or .dylib, loaded at the start if it is there; without it everything runs on the processor)
 #pragma once
 #include <cstddef>
-#define GPU_KERNELS(X) X(k_rows) X(k_back) X(k_ngin) X(k_copy) X(k_add) X(k_gin) X(k_rot) X(k_gout) X(k_unq) X(k_un8) X(k_une) X(k_ng1) X(k_ng2) X(k_conv) X(k_qk) X(k_decay) X(k_delta) X(k_dout) X(k_keys) X(k_query) X(k_group) X(k_pick) X(k_soft) X(k_aout) X(k_mo) X(k_gather) X(k_adde)
-#define GPU_APPLE(X) X(k_xmul)                                                                 // only there: Apple's own matrix product is slow for small matrices
+#define GPU_KERNELS(X) X(k_rows) X(k_back) X(k_ngin) X(k_copy) X(k_add) X(k_gin) X(k_rot) X(k_gout) X(k_unq) X(k_un8) X(k_une) X(k_ng1) X(k_ng2) X(k_conv) X(k_qk) X(k_decay) X(k_delta) X(k_dout) X(k_keys) X(k_query) X(k_group) X(k_pack) X(k_open) X(k_soft) X(k_aout) X(k_mo) X(k_gather) X(k_adde)
+#define GPU_APPLE(X) X(k_xmul) X(k_rank) X(k_pick) X(k_read)                                                                 // only there: Apple's own matrix product is slow for small matrices
 struct Arg { void *b; size_t o; };                                                               // a buffer and a place in it, in bytes
 struct GpuApi {
     int unified;                                                                                 // 1: processor and graphics card share one memory

@@ -167,27 +167,32 @@ Only the same computer can reach the address, unless you change `--host`.
 | Option | Meaning | Default |
 |---|---|---|
 | `--ram 6GB` | memory for everything together | what is free now, minus a reserve |
-| `--context 8k` | longest text in tokens | 8k |
+| `--context 32k` | longest text in tokens, see [Long texts](#long-texts) | as long as `--ram` allows |
+| `--kv nvfp4` | numbers of the KV cache: `nvfp4` (4.5 bpw) or `fp16` (3.6 times larger) | nvfp4 |
 | `--quality 90` | percent of next tokens that should be the same as in the original, from about 80 to 92; lower is faster | 90 |
-| `--think off` | thinking before the answer: `off`, `low`, `high` or `xhigh` | off |
+| `--think xhigh` | thinking before the answer: `off`, `low`, `high` or `xhigh`. More thinking gives better answers, but you wait longer | xhigh |
 | `--port 8000`, `--host 127.0.0.1` | the address | |
 | `--ple 4.5bpw` | which PLE table to use: `4.5bpw` or `BF16` | 4.5bpw if it is there |
 | `--cores 8` | processor cores to use | all but 2 |
 | `--no-gpu` | read prompts without the GPU, which frees 0.37 GB for the experts | |
 | `--dry-run` | only show what would go into memory | |
 
-`--quality` can be any number. These are the speeds to expect on the Mac mini. Between two measured settings they are calculated as a straight line:
+`--ram` and `--quality` do not conflict: `--ram` says how much memory there is, and `--quality` how much of the SSD is used to make up for the rest. If the quality cannot be reached with this memory, `pes` takes the best it can and says so. If you ask for less than was ever measured, for example 3, it takes the lowest one it knows (77 to 81%).
 
-| Tokens per second | 6 GB | 7 GB | 8 GB |
-|---|---|---|---|
-| `--quality 91` | 31 | 40 | 46 |
-| `--quality 90` | **42** | **47** | **50** |
-| `--quality 89` | 46 | 54 | 54 |
-| `--quality 88` | 51 | 57 | 55 |
-| `--quality 85` | 56 | 59 | 58 |
-| `--quality 80` | 63 | 63 | 62 |
+These are the speeds to expect on the Mac mini, for answers without thinking. Between two measured settings they are calculated as a straight line. With thinking, the thoughts are written first, so you wait longer for the answer:
 
-Below about 88 the answers get worse much faster than the speed grows.
+| Tokens per second | 4 GB | 5 GB | 6 GB | 7 GB | 8 GB |
+|---|---|---|---|---|---|
+| `--quality 91` | / | / | 31 | 40 | 46 |
+| `--quality 90` | **24** | **37** | **42** | **47** | **50** |
+| `--quality 89` | 32 | 42 | 46 | 54 | 54 |
+| `--quality 88` | 36 | 48 | 51 | 57 | 55 |
+| `--quality 85` | 46 | – | 56 | 59 | 58 |
+| `--quality 80` | – | – | 63 | 63 | 62 |
+
+"/" means that this memory does not reach this quality, "–" that it is not measured yet. There `pes` estimates the setting. The lowest measured one is 85.8% with 4 GB and 87.7% with 5 GB.
+
+Below about 88 the answers get worse much faster than the speed grows. The exception is 4 GB, where `--quality 85` writes almost twice as fast as 90.
 
 A quarter of the memory always stays free. If you ask for more, `pes` refuses. Close large programs first, because a Mac that has to swap becomes slow.
 
@@ -199,7 +204,28 @@ A quarter of the memory always stays free. If you ask for more, `pes` refuses. C
 ./pes serve models/NemoChonk-Nano-95B-A7B-Preview-HiRound --ram 11GB
 ```
 
-It always thinks before it answers. `--think` can be `low` (default), `high` or `max`. `--quality` goes from about 85 to 93. `--no-draft` runs it without the draft model. `--ple`, `--cores` and `--no-gpu` are only for Qwen4, because Mistral has no PLE table and calculates everything on the GPU.
+It always thinks before it answers. `--think` can be `low`, `high` or `max` (default). `--quality` goes from about 85 to 93. `--no-draft` runs it without the draft model. `--ple`, `--cores` and `--no-gpu` are only for Qwen4, because Mistral has no PLE table and calculates everything on the GPU.
+
+## Long texts
+
+The KV cache is what the model remembers of the text. It grows with the text and takes its room from the experts, so `pes` stays within `--ram`. Without `--context`, a text can be as long as this memory allows, up to 1,048,576 tokens.
+
+| Tokens in the text | 8,000 | 32,000 | 128,000 | 1,000,000 |
+|---|---|---|---|---|
+| Qwen4, `--kv nvfp4` (default) | 0.05 GB | 0.22 GB | 0.87 GB | 6.8 GB |
+| Qwen4, `--kv fp16` | 0.20 GB | 0.79 GB | 3.1 GB | 24.6 GB |
+| Mistral 5 Nano, `--kv nvfp4` (default) | 0.02 GB | 0.09 GB | 0.37 GB | 2.9 GB |
+| Mistral 5 Nano, `--kv fp16` | 0.08 GB | 0.33 GB | 1.3 GB | 10.2 GB |
+
+Qwen4 on the Mac mini:
+
+The longest text: 110,592 tokens with 4 GB, 259,072 tokens with 5 GB, 406,528 tokens with 6 GB, 555,008 tokens with 7 GB, 702,464 tokens with 8 GB. The speed with long texts is being measured.
+
+The speed with long texts is not measured yet for Mistral. With 8 GB, a text can have up to 704,512 tokens, with 10 GB or more 1,048,576.
+
+**Follow-up questions:** while thinking is on, every new question reads the whole conversation again, because the earlier thoughts are left out of it. With `--think off` (only Qwen4), only the new part is read.
+
+**Quality:** with the default settings (cache in NVFP4, PLE table in 4.5 bpw) and 4 to 8 GB, 89.1 to 90.6% of the next tokens are the same as in the original model, 90.0% on average (four web texts of 1,024 tokens). The results at the top of this page had an fp16 cache and the original PLE table. With those it is 90.4% on the same texts. The speed on short texts is the same: 41.6 tokens per second with NVFP4 and 41.8 with fp16 (6 GB).
 
 ## Pictures (optional)
 
@@ -215,7 +241,7 @@ echo '{"messages": [{"role": "user", "content": [{"type": "image_url", "image_ur
 - A picture becomes up to 1,024 tokens. Add `"detail": "low"` next to `"url"` for up to 256 (faster) or `"detail": "high"` for up to 1,792 (small print, only Qwen4). They count towards `--context`.
 - The file is read only when a message has a new picture, layer by layer, and does not stay in memory. Text is read and written exactly as without it.
 - Pictures need the GPU, so they do not work with `--no-gpu`.
-- On the Mac mini M4 with 6 GB, Qwen4 starts to answer after 1.5 to 2 seconds for a small picture and after 7 to 8 seconds for a photo (about 1,000 tokens). At most 5.8 GB are in use.
+- On the Mac mini M4 with 6 GB, Qwen4 starts to answer after 1.5 to 2 seconds for a small picture and after 7 to 8 seconds for a photo (about 1,000 tokens). At most 5.9 GB are in use.
 - In 12 answers of Qwen4 to pictures, 93.4% of the 1,633 tokens are what the original model would have picked too.
 
 ## Measure it yourself

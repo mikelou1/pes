@@ -14,6 +14,10 @@ for n, m, d in CASES:
     print(f'{n:36}{d["model"]:26}{L:44}{P["ssd"] / GB:.1f}')
 assert 'too much' in refused(mac_(48, 43, 37.4), Q, ram=48 * GB); assert refused(mac_(48, 43, 37.4), Q, ram=int(36.1 * GB)); assert refused(M(8, 7.5), Q, ram=7 * GB); assert plan(M(8, 7.5), Q, ram=6 * GB)['ssd'] > 0
 assert refused(mac_(48, 43, 37.4), Q, vram=8 * GB); assert 'at least' in refused(mac_(4, 3, 2.7), Q); assert 'Close other' in refused(mac_(8, 3, 5.3), Q)
+for t in (8, 16, 24, 32, 48, 64, 128):          # without --context, the longest text is what the memory allows, and the experts keep their least room
+    for kv, each in KV.items():
+        P = plan(mac_(t, t * .9, t * .75), Q, kv=kv); C = P['context']; assert 8192 <= C <= LONGEST and P['base'] + C * each + P['least'] <= P['levels'][0]['limit'] and (C == LONGEST or P['base'] + (C + 1024) * each + P['least'] > P['levels'][0]['limit'])
+assert plan(mac_(16, 14, 12), Q, ram=6 * GB)['context'] > 3 * plan(mac_(16, 14, 12), Q, ram=6 * GB, kv='fp16')['context']; assert 'texts of 1,000,000 tokens' in refused(mac_(16, 14, 12), Q, ram=6 * GB, context=1000000)
 random.seed(1); ok = no = 0
 for _ in range(20000):                          # random computers
     t = random.choice([8, 16, 24, 32, 48, 64, 128, 256]); f = random.uniform(0, t); d = Q; c = random.choice([4096, 32768, 262144])

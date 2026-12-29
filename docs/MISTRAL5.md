@@ -20,6 +20,10 @@ There are 28 layers with 512 experts each, and every token uses 10 of them per l
 - **Reading ahead.** The state of the model already tells most of what the next layer will want, so its experts are read while the GPU still works on the current one.
 - **The draft model** (DFlash2) guesses up to 7 tokens, and the model checks them in one step.
 
+## The KV cache
+
+8 of the layers remember earlier tokens in a KV cache. In NVFP4 (4.5 bpw) it takes 2,880 bytes per token, with `--kv fp16` 10,240. It grows with the text and takes its room from the experts, as for Qwen4. In texts of more than 2,048 tokens, every token looks at the 2,048 best places.
+
 ## The kernels
 
 `steps.metal` is compiled when the program starts. The weights stay packed in memory and are unpacked while they are used. Three kernels share the work of the experts:

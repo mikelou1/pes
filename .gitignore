@@ -4,6 +4,7 @@ engine/pes-engine*
 mistral5/engine/pes-engine*
 engine/gpu/*.dylib
 tests/test_kernels
+tests/test_cache
 *.new
 models/*
 !models/Qwen4-35B-A3B-HiRound/

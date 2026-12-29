@@ -120,25 +120,46 @@ kernel void keep(device const half *raw [[buffer(0)]], device const half *now [[
 }
 
 // ---------------------------------------------------------------- sparse attention: 16 query heads, one key and one value per position, no positions
-kernel void norm(device const half *x [[buffer(0)]], device const float *w [[buffer(1)]], device const float *b [[buffer(2)]], device half *y [[buffer(3)]], constant Par &p [[buffer(4)]], POS) {      // LayerNorm of a0 numbers, step a1
-    const int D = p.a[0]; device const half *v = x + (size_t)G.x * p.a[1]; float a = 0, q = 0; for (int k = l; k < D; k += 32) a += v[k]; a = simd_sum(a) / D; for (int k = l; k < D; k += 32) { const float z = v[k] - a; q += z * z; } const float r = rsqrt(simd_sum(q) / D + p.f[0]); for (int k = l; k < D; k += 32) y[(size_t)G.x * D + k] = half((v[k] - a) * r * w[k] + b[k]);
+kernel void norm(device const half *x [[buffer(0)]], device const float *w [[buffer(1)]], device const float *b [[buffer(2)]], device half *y [[buffer(3)]], constant Par &p [[buffer(4)]], POS) {      // LayerNorm of a0 numbers, steps a1 and a2
+    const int D = p.a[0]; device const half *v = x + (size_t)G.x * p.a[1]; float a = 0, q = 0; for (int k = l; k < D; k += 32) a += v[k]; a = simd_sum(a) / D; for (int k = l; k < D; k += 32) { const float z = v[k] - a; q += z * z; } const float r = rsqrt(simd_sum(q) / D + p.f[0]); for (int k = l; k < D; k += 32) y[(size_t)G.x * p.a[2] + k] = half((v[k] - a) * r * w[k] + b[k]);
 }
-// index: value of every earlier position for every new token.  a: position of the first token, places per row
-kernel void rank(device const half *q [[buffer(0)]], device const half *K [[buffer(1)]], device const float *w [[buffer(2)]], device float *s [[buffer(3)]], constant Par &p [[buffer(4)]], POS) {
-    const int t = G.y, P = p.a[0] + t, i = G.x * 4 + sg; if (i > P) return; const float4 k = float4(((device const half4 *)(K + (size_t)i * 128))[l]); float4 d; ALL for (int h = 0; h < 4; h++) d[h] = dot(float4(((device const half4 *)(q + t * 512 + h * 128))[l]), k); d = max(simd_sum(d), 0.f); if (l == 0) s[(size_t)t * p.a[1] + i] = dot(d, float4(w[t * 4], w[t * 4 + 1], w[t * 4 + 2], w[t * 4 + 3])) * 0.04419417382415922f;
+// Numbers in NVFP4: 4 bits each (0, .5, 1, 1.5, 2, 3, 4, 6 and a sign), 16 of them share one scale of 8 bits (5 for the power of two, 3 for the digits after the point).
+static inline float4 fp4(uint c) { const uint4 n = uint4(c) >> uint4(0, 4, 8, 12); const float4 v = float4((uint4(0xc8643210u) >> ((n & 7u) << 2)) & 15u); return select(v, -v, (n & 8u) != 0u); }      // twice the number
+static inline float scale8(uint b) { return as_type<float>((b << 20) + (106u << 23)); }      // half the scale
+static inline uint code8(float s) { return uint(clamp(int((as_type<uint>(s) + (1u << 19)) >> 20) - (107 << 3), 0, 255)); }
+static inline uint4 code4(float4 x) { const float4 a = fabs(x); const uint4 m = uint4(a >= .25f) + uint4(a >= .75f) + uint4(a >= 1.25f) + uint4(a >= 1.75f) + uint4(a >= 2.5f) + uint4(a >= 3.5f) + uint4(a >= 5.f); return m | (uint4(x < 0.f) << 3); }
+// a0 numbers (128 or 256) per token -> a2 bytes: first the numbers, then the scales. One thread holds 4 numbers, and 4 more from the second half if there are 256
+kernel void pack(device const half *X [[buffer(0)]], device uchar *Y [[buffer(1)]], constant Par &p [[buffer(2)]], POS, uint qd [[thread_index_in_quadgroup]]) {
+    device const half *x = X + (size_t)G.x * p.a[1]; device uchar *y = Y + (size_t)G.x * p.a[2]; uint c = 0, s2 = 0;
+    for (int two = 0; two < p.a[0] / 128; two++) {
+        const float4 v = float4(((device const half4 *)x)[l + 32 * two]), a = fabs(v); const uint bs = code8(quad_max(max(max(a.x, a.y), max(a.z, a.w))) / 6); const uint4 bc = code4(v / (2 * scale8(bs)));
+        c |= (bc.x | bc.y << 4 | bc.z << 8 | bc.w << 12) << (16 * two); s2 |= bs << (8 * two); }
+    if (p.a[0] == 256) { ((device uint *)y)[l] = c; if (qd == 0) ((device ushort *)(y + 128))[l / 4] = s2; } else { ((device ushort *)y)[l] = c; if (qd == 0) y[64 + l / 4] = s2; }
+}
+// index: value of every earlier position for every new token.  a: position of the first token, places per row, bytes per position, first token of this round
+kernel void rank(device const half *q [[buffer(0)]], device const uchar *K [[buffer(1)]], device const float *w [[buffer(2)]], device float *s [[buffer(3)]], constant Par &p [[buffer(4)]], POS) {
+    const int t = G.y + p.a[3], P = p.a[0] + t, i = G.x * 4 + sg; if (i > P) return; device const uchar *b = K + (size_t)i * p.a[2]; const float4 k = O_ ? fp4(((device const ushort *)b)[l]) * scale8(b[64 + l / 4]) : float4(((device const half4 *)b)[l]);
+    float4 d; ALL for (int h = 0; h < 4; h++) d[h] = dot(float4(((device const half4 *)(q + t * 512 + h * 128))[l]), k); d = max(simd_sum(d), 0.f); if (l == 0) s[(size_t)G.y * p.a[1] + i] = dot(d, float4(w[t * 4], w[t * 4 + 1], w[t * 4 + 2], w[t * 4 + 3])) * 0.04419417382415922f;
 }
 static inline uint key(float x) { const uint u = as_type<uint>(x); return u & 0x80000000u ? ~u : u | 0x80000000u; }
-// the 2,048th largest value of every token, found by halving the range of the numbers
-kernel void limit(device const float *s [[buffer(0)]], device uint *o [[buffer(1)]], constant Par &p [[buffer(2)]], threadgroup atomic_uint &c [[threadgroup(0)]], POS) {      // 256 threads
+#define MOST 2304
+// the positions with the 2,048 largest values, for every token: their limit is found by halving the range of the numbers.  o: number of positions, then the positions
+kernel void limit(device const float *s [[buffer(0)]], device int *o [[buffer(1)]], constant Par &p [[buffer(2)]], threadgroup atomic_uint &c [[threadgroup(0)]], POS) {      // 256 threads
     const uint n = 256;
-    const int t = G.x, P = p.a[0] + t + 1; device const float *v = s + (size_t)t * p.a[1]; uint lo = 0, hi = 0xffffffffu;      // the largest m with at least 2,048 values >= m
+    const int t = G.x + p.a[3], P = p.a[0] + t + 1; device const float *v = s + (size_t)G.x * p.a[1]; uint lo = 0, hi = 0xffffffffu;      // the largest m with at least 2,048 values >= m
     for (int i = 0; i < 32; i++) { const uint m = lo + (hi - lo) / 2 + 1; if (T == 0) atomic_store_explicit(&c, 0, memory_order_relaxed); threadgroup_barrier(mem_flags::mem_threadgroup); uint a = 0; for (int k = T; k < P; k += n) a += key(v[k]) >= m; a = simd_sum(a); if (l == 0) atomic_fetch_add_explicit(&c, a, memory_order_relaxed); threadgroup_barrier(mem_flags::mem_threadgroup); if (atomic_load_explicit(&c, memory_order_relaxed) >= 2048) lo = m; else hi = m - 1; threadgroup_barrier(mem_flags::mem_threadgroup); }
-    if (T == 0) o[t] = lo;
+    device int *L = o + (size_t)t * (MOST + 1); if (T == 0) atomic_store_explicit(&c, 0, memory_order_relaxed); threadgroup_barrier(mem_flags::mem_threadgroup);
+    for (int k = T; k < P; k += n) if (key(v[k]) >= lo) { const uint a = atomic_fetch_add_explicit(&c, 1, memory_order_relaxed); if (a < MOST) L[1 + a] = k; }
+    threadgroup_barrier(mem_flags::mem_threadgroup); if (T == 0) L[0] = min(atomic_load_explicit(&c, memory_order_relaxed), (uint)MOST);
 }
-// a: position of the first token, places per row of s, 1: only the chosen places
-kernel void attend(device const half *Q [[buffer(0)]], device const half *K [[buffer(1)]], device const half *V [[buffer(2)]], device const float *s [[buffer(3)]], device const uint *lim [[buffer(4)]], device half *O [[buffer(5)]], constant Par &p [[buffer(6)]], POS, uint ns [[simdgroups_per_threadgroup]]) {
-    const int h = G.x, t = G.y, P = p.a[0] + t + 1; device const half4 *qq = (device const half4 *)(Q + (size_t)t * 4096 + h * 256) + l; const float4 q0 = float4(qq[0]) / 16.f, q1 = float4(qq[32]) / 16.f; float4 a = 0, b = 0; float m = -INFINITY, z = 0; device const float *v = s + (size_t)t * p.a[1]; const uint L = p.a[2] ? lim[t] : 0;
-    for (int i = sg; i < P; i += ns) { if (p.a[2] && key(v[i]) < L) continue; device const half4 *k = (device const half4 *)(K + (size_t)i * 256) + l, *u = (device const half4 *)(V + (size_t)i * 256) + l; const float e = simd_sum(dot(q0, float4(k[0])) + dot(q1, float4(k[32]))); const float w = max(m, e), f = exp(m - w), g = exp(e - w); a = a * f + g * float4(u[0]); b = b * f + g * float4(u[32]); z = z * f + g; m = w; }
+// a: position of the first token, bytes per position, 1: only the chosen positions
+kernel void attend(device const half *Q [[buffer(0)]], device const uchar *K [[buffer(1)]], device const uchar *V [[buffer(2)]], device const int *chosen [[buffer(3)]], device half *O [[buffer(4)]], constant Par &p [[buffer(5)]], POS, uint ns [[simdgroups_per_threadgroup]]) {
+    const int h = G.x, t = G.y; device const int *L = chosen + (size_t)t * (MOST + 1); const int P = p.a[2] ? L[0] : p.a[0] + t + 1; device const half4 *qq = (device const half4 *)(Q + (size_t)t * 4096 + h * 256) + l; const float4 q0 = float4(qq[0]) / 16.f, q1 = float4(qq[32]) / 16.f; float4 a = 0, b = 0; float m = -INFINITY, z = 0;
+    for (int j = sg; j < P; j += ns) { const size_t i = (size_t)(p.a[2] ? L[1 + j] : j) * p.a[1]; float4 k0, k1, u0, u1;
+        if (O_) { const uint c = ((device const uint *)(K + i))[l], s = ((device const ushort *)(K + i + 128))[l / 4]; k0 = fp4(c) * scale8(s & 255); k1 = fp4(c >> 16) * scale8(s >> 8); } else { device const half4 *k = (device const half4 *)(K + i) + l; k0 = float4(k[0]); k1 = float4(k[32]); }
+        const float e = simd_sum(dot(q0, k0) + dot(q1, k1));
+        if (O_) { const uint c = ((device const uint *)(V + i))[l], s = ((device const ushort *)(V + i + 128))[l / 4]; u0 = fp4(c) * scale8(s & 255); u1 = fp4(c >> 16) * scale8(s >> 8); } else { device const half4 *u = (device const half4 *)(V + i) + l; u0 = float4(u[0]); u1 = float4(u[32]); }
+        const float w = max(m, e), f = exp(m - w), g = exp(e - w); a = a * f + g * u0; b = b * f + g * u1; z = z * f + g; m = w; }
     threadgroup float M[16], Z[16]; threadgroup float4 C[16][32]; if (l == 0) { M[sg] = m; Z[sg] = z; }
     threadgroup_barrier(mem_flags::mem_threadgroup); float w = -INFINITY; for (uint i = 0; i < ns; i++) w = max(w, M[i]); const float f = exp(m - w); a *= f; b *= f; float zz = 0; for (uint i = 0; i < ns; i++) zz += Z[i] * exp(M[i] - w);
     device half4 *out = (device half4 *)(O + (size_t)t * 4096 + h * 256);

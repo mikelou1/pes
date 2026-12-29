@@ -4,7 +4,7 @@ Both first decide what goes into memory and what stays on the SSD, show it, and 
 Needs only Python and the Command Line Tools of Xcode. 1 GB = 1,000,000,000 bytes."""
 import argparse, array, json, os, platform, re, shutil, subprocess, sys, tempfile
 from computer import GB, GIB, disk_speed, mac, out
-from plan import Refuse, plan, price, settings, show
+from plan import Refuse, aim, plan, price, settings, show
 
 HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
@@ -15,6 +15,13 @@ def size(s):                                    # "10GB", "512MB", "10GiB" or pl
     n = int(float(m[1]) * (1024 if m[3] else 1000) ** ' kmgt'.index(m[2] or ' '))
     if 0 < n < 10 ** 6: raise argparse.ArgumentTypeError(f'"{s}" has no unit, write for example 6GB')
     return n
+
+
+def percent(s):
+    try: x = float(s)
+    except ValueError: x = -1
+    if not 0 < x <= 100: raise argparse.ArgumentTypeError(f'"{s}" is not a percentage, write for example 90')
+    return x
 
 
 def tokens(s): m = re.fullmatch(r'(\d+)(k?)', s.strip().lower()); return int(m[1]) * (1024 if m[2] else 1) if m else size('?')
@@ -72,12 +79,12 @@ def prepare(o):
     d = json.load(open(os.path.join(o.model, 'pes.json'))); m = mac() if sys.platform == 'darwin' and platform.machine() == 'arm64' else sys.exit('This release runs only on Macs with Apple silicon.')
     ready = 'needs' in d
     if ready and o.vram and m.get('unified'): raise Refuse('This computer has no separate VRAM. Use --ram.')
-    g, note = helper(m, o) if ready else (None, ''); P = plan(m, d, o.ram, None if ready else o.vram, o.context, ready, g); P['notes'] += [note] * bool(note); P['card'] = g; missing = [f for f in d.get('needs', []) if not os.path.exists(os.path.join(o.model, f))]
+    g, note = helper(m, o) if ready else (None, ''); P = plan(m, d, o.ram, None if ready else o.vram, o.context, ready, g, o.kv); o.context = P['context']; P['notes'] += [note] * bool(note); P['card'] = g; missing = [f for f in d.get('needs', []) if not os.path.exists(os.path.join(o.model, f))]
     have = ple(o); P['ple'] = have or 'missing'
     if not o.dry_run and ready and not have: missing.append('the PLE table' + (f' in {o.ple}' if o.ple else '') + ' (see "Install" in the README)')
     if o.dry_run: missing = []
     real = disk_speed(o.model, d['parts'][0]['bytes']) if not o.ssd_limit and P['ssd'] > 0 and not missing else None; ssd = o.ssd_limit / 1e9 if o.ssd_limit else max(.05, min((real or 1e9) / 1e9, 20)); show(m, d, P, f'held to {ssd:g} GB/s' if o.ssd_limit else f'measured {real / 1e9:.1f} GB/s' if real else '')
-    if o.dry_run: sys.exit()
+    if o.dry_run: print('With this memory: ' + aim(price(d, P['base'] + P['levels'][0]['experts'], o.quality)[1], o.quality)); sys.exit()
     if not ready: raise Refuse(f'the program for {d["model"]} is not ready yet. --dry-run shows what would go where.')
     if missing: raise Refuse(f'the model folder is not complete: {", ".join(missing)}')
     n = o.cores or max(1, min(16, (os.cpu_count() or 4) - 2)); return d, m, P, ssd, n, build(m, d)
@@ -92,8 +99,8 @@ def write_settings(s): f = tempfile.NamedTemporaryFile('w', suffix='.txt', prefi
 # ---------------------------------------------------------------- pes bench
 
 def bench(o):
-    d, m, P, ssd, n, exe = prepare(o); used = sum(b for _, b in P['levels'][0]['fixed']) + P['levels'][0]['experts']; mu, q = price(d, used, o.quality, ssd); T = sorted(int(re.search(r'txt_(\d+)', f)[1]) for f in os.listdir(os.path.join(o.model, 'bench')) if f.startswith('txt_')); step = max(1, len(T) // o.texts); T = T[::step][:o.texts]; R = []
-    print(f'{n} cores, {len(T)} texts of {o.tokens} tokens, aim {q:.1f}% top-1' + (f' ({o.quality:g}% cannot be reached with this memory)' if q < o.quality - .05 else ''), flush=True)
+    d, m, P, ssd, n, exe = prepare(o); used = sum(b for _, b in P['levels'][0]['fixed']) + P['levels'][0]['experts']; sets, mu, q = settings(d, P, o.quality, ssd, bool(o.ssd_limit), True); T = sorted(int(re.search(r'txt_(\d+)', f)[1]) for f in os.listdir(os.path.join(o.model, 'bench')) if f.startswith('txt_')); step = max(1, len(T) // o.texts); T = T[::step][:o.texts]; R = []
+    print(f'{n} cores, {len(T)} texts of {o.tokens} tokens, {aim(q, o.quality)}', flush=True)
     def go(f, T, tokens, say=True):
         R, log, mem, j = [], [], 0, f + '.json'; p = subprocess.Popen([exe, 'run', o.model, ','.join(map(str, T)), f, str(tokens), j], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, env=env(o, P, o.model, n))
         try:
@@ -107,8 +114,8 @@ def bench(o):
         finally: p.kill() if p.poll() is None and sys.exc_info()[0] else p.wait(); os.path.exists(j) and os.remove(j)
         if p.returncode or not R: os.remove(f); raise Refuse('the program stopped:\n' + ''.join(log[-8:]))
         return R, mem
-    f = write_settings(settings(d, P, mu, ssd, bool(o.ssd_limit), True)); R, mem = go(f, T, o.tokens)
-    a = lambda k: sum(r[k] for r in R) / len(R); t = 1000 / a('ms'); res = dict(model=d['model'], computer=f'{m["cpu"]}, {m["ram_total"] / GIB:.0f} GB', price=mu, ram=used, context=o.context, ple=P['ple'], cores=n, ssd_gbs=ssd, ssd_limited=bool(o.ssd_limit), tokens_per_second=t, top1=a('top1') if 'top1' in R[0] else None, memory_peak=mem, mb_read_per_token=a('mb'), texts=R)
+    f = write_settings(sets); R, mem = go(f, T, o.tokens)
+    a = lambda k: sum(r[k] for r in R) / len(R); t = 1000 / a('ms'); res = dict(model=d['model'], computer=f'{m["cpu"]}, {m["ram_total"] / GIB:.0f} GB', price=mu, ram=used, context=o.context, kv=o.kv, ple=P['ple'], cores=n, ssd_gbs=ssd, ssd_limited=bool(o.ssd_limit), tokens_per_second=t, top1=a('top1') if 'top1' in R[0] else None, memory_peak=mem, mb_read_per_token=a('mb'), texts=R)
     print(f'\n{t:.1f} tokens/s' + (f' at {res["top1"]:.1f}% top-1' if res['top1'] else '') + f'   memory {mem / GB:.2f} GB   {a("mb"):.0f} MB read per token\nper token: {a("core") + a("head") + a("rows") + a("policy"):.1f} ms core, {a("experts"):.1f} ms experts, {a("guess"):.1f} ms guesses, {a("wait"):.1f} ms waiting for the SSD')
     res['prompt'] = []
     for card in [1, 0] if P['card'] else [0]:
@@ -143,10 +150,10 @@ def main():
     other(sys.argv[1:]); a = argparse.ArgumentParser(prog='pes', description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter); s = a.add_subparsers(dest='cmd', required=True); b, v = s.add_parser('bench', help='measure speed and top-1 on fixed texts'), s.add_parser('serve', help='answer questions over HTTP')
     for p in (b, v):
         p.add_argument('model', help='model folder (with pes.json)'); p.add_argument('--ram', type=size, help='RAM or unified memory to use, for example 6GB (default: what is free, minus a reserve)'); p.add_argument('--no-gpu', dest='vram', action='store_const', const=0, help='read prompts without the GPU, which frees 0.37 GB for the experts')
-        p.add_argument('--context', type=tokens, default=1024 if p is b else 8192, help='longest text in tokens, for example 8k'); p.add_argument('--quality', type=float, default=90, help='how many percent of the tokens should be the same as in the original model; lower is faster (default 90; about 80 to 92 is possible)')
+        p.add_argument('--context', type=tokens, default=1024 if p is b else None, help='longest text in tokens, for example 32k' + (' (default 1k)' if p is b else ' (default: as long as the memory allows)')); p.add_argument('--kv', choices=('nvfp4', 'fp16'), default='nvfp4', help='numbers of the KV cache: nvfp4 (default) needs 3.6 times less memory than fp16'); p.add_argument('--quality', type=percent, default=90, help='how many percent of the tokens should be the same as in the original model; lower is faster (default 90; about 80 to 92 is possible)')
         p.add_argument('--ple', choices=('4.5bpw', 'BF16'), help='which PLE table to use (default: 4.5bpw if it is there, else BF16)'); p.add_argument('--cores', type=int, help='processor cores to use'); p.add_argument('--ssd-limit', type=size, help='slow the SSD down to this many bytes per second, for example 1GB'); p.add_argument('--dry-run', action='store_true', help='only show what would go where')
     b.add_argument('--texts', type=int, default=4, help='number of texts, at most 16'); b.add_argument('--tokens', type=int, default=1024, help='tokens per text, at most 1024'); b.add_argument('--json', help='write the results to this file')
-    v.add_argument('--host', default='127.0.0.1'); v.add_argument('--port', type=int, default=8000); v.add_argument('--think', choices=('off', 'low', 'high', 'xhigh'), default='off', help='thinking before the answer, if a request does not say'); o = a.parse_args()
+    v.add_argument('--host', default='127.0.0.1'); v.add_argument('--port', type=int, default=8000); v.add_argument('--think', choices=('off', 'low', 'high', 'xhigh'), default='xhigh', help='how long it thinks before the answer, if a request does not say (default xhigh)'); o = a.parse_args()
     try:
         if o.cmd == 'bench': bench(o)
         else: import server; server.serve(o, *prepare(o))

@@ -1,7 +1,7 @@
 """The web part of `pes serve`: the same addresses and fields as the OpenAI API (chat/completions, completions, models), one answer at a time."""
 import http.server, json, os, random, select, signal, socket, subprocess, sys, threading, time, uuid
 from tokens import Stream, Tokenizer, chat
-from pes import Refuse, write_settings
+from pes import Refuse, aim, write_settings
 
 
 class Engine:
@@ -162,7 +162,7 @@ def serve(o, d, sets, q, exe):
     except OSError as e: raise Refuse(f'port {o.port} cannot be used: {e.strerror}. Choose another one with --port.')
     signal.signal(signal.SIGTERM, signal.default_int_handler)
     engine = Engine(exe, o.model, sets, ends, o.context)
-    print(f'Ready at http://{o.host}:{o.port}/v1' + (f'   (aim {q:.1f}% top-1)' if q else ''), flush=True)
+    print(f'Ready at http://{o.host}:{o.port}/v1' + (f'   ({aim(q, o.quality)})' if q else ''), flush=True)
     if o.host not in ('127.0.0.1', 'localhost', '::1'): print('Everyone who can reach this address can use it: there is no password.', flush=True)
     try: web.serve_forever()
     except KeyboardInterrupt: print('\nstopped')

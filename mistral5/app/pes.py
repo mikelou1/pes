@@ -18,6 +18,13 @@ def size(s):                                    # "10GB", "512MB", "10GiB" or pl
     return n
 
 
+def percent(s):
+    try: x = float(s)
+    except ValueError: x = -1
+    if not 0 < x <= 100: raise argparse.ArgumentTypeError(f'"{s}" is not a percentage, write for example 90')
+    return x
+
+
 def tokens(s): m = re.fullmatch(r'(\d+)(k?)', s.strip().lower()); return int(m[1]) * (1024 if m[2] else 1) if m else size('?')
 
 
@@ -26,18 +33,25 @@ def tokens(s): m = re.fullmatch(r'(\d+)(k?)', s.strip().lower()); return int(m[1
 def keep_free(total): return min(max(total // 4, 2 * GIB), 16 * GIB)             # always left to the system and other programs
 
 
-def budget(m, d, want, context):
-    """How much this program may use in all. Two limits: never the part kept free or more than Metal allows, and by default only what is free at the moment."""
+KV, LONGEST, START = {'nvfp4': 2880, 'fp16': 10240}, 1 << 20, 8192               # bytes of the KV cache per token, longest text of the model, tokens the cache has room for at the start
+
+
+def budget(m, d, want, context, kv):
+    """How much this program may use in all, and the longest text. Two limits: never the part kept free or more than Metal allows, and by default only what is free at the moment."""
     total, free = m['ram_total'], keep_free(m['ram_total']); hard, why = total - free, f'{free / GB:.0f} GB always stay free for the system'
     if m['gpu']['limit'] < hard: hard, why = m['gpu']['limit'], 'the GPU may not use more on this computer'
-    fixed = d['fixed_bytes'] + context * d['context_bytes_per_token']; least = fixed + d['least_expert_bytes']; whole = d['blocks'] * d['experts_per_block'] * sum(p['bytes'] for p in d['parts'])
+    each = KV[kv]; fixed = d['fixed_bytes']; first = min(START, context or START) * each; least = fixed + (context or START) * each + d['least_expert_bytes']; whole = d['blocks'] * d['experts_per_block'] * sum(p['bytes'] for p in d['parts'])
     if want and want > hard: raise Refuse(f'{want / GB:.1f} GB is too much for this computer with {total / GIB:.0f} GB. The most is {hard / GB:.1f} GB: {why}.')
-    now = m['ram_free'] - max(GB, total // 20); r = min(want or max(0, min(hard, now)), fixed + whole)
-    if r < least: raise Refuse(f'{d["model"]} needs at least {least / GB:.2f} GB with this context, and only {r / GB:.2f} GB can be used' + (' now. Close other programs, or take a shorter --context.' if hard >= least and not want else '.'))
+    now = m['ram_free'] - max(GB, total // 20); r = min(want or max(0, min(hard, now)), fixed + (context or LONGEST) * each + whole)
+    if r < least: raise Refuse(f'{d["model"]} needs at least {least / GB:.2f} GB' + (f' for texts of {context:,} tokens' if context else '') + f', and only {r / GB:.2f} GB can be used' + (' now. Close other programs' + (', or take a shorter --context.' if context else '.') if hard >= least and not want else '.'))
+    context = context or min(LONGEST, int((r - fixed - d['least_expert_bytes']) // each) // 1024 * 1024); e = min(r - fixed - first, whole); f = min(r - fixed - context * each, whole)
     print(f'\nComputer   {m["cpu"]}, {total / GIB:.0f} GB, {m["ram_free"] / GB:.1f} GB free\nModel      {d["model"]}, experts in {len(d["parts"])} parts, up to {d["parts"][-1]["bpw"]} bpw\n\nMemory {r / GB:21.1f} GB   (limit {hard / GB:.1f} GB)')
-    for n, b in (('Core', d['core_bytes']), ('Draft model', d['draft_bytes']), (f'Context, {context:,} tokens', context * d['context_bytes_per_token']), ('Working memory', d['fixed_bytes'] - d['core_bytes'] - d['draft_bytes']), ('Experts', r - fixed)): print(f'  {n:24}{b / GB:4.1f} GB' + (f'   {(r - fixed) / whole:.0%} of all experts' if n == 'Experts' else ''))
+    for n, b, x in (('Core', d['core_bytes'], ''), ('Draft model', d['draft_bytes'], ''), ('Working memory', fixed - d['core_bytes'] - d['draft_bytes'], ''), (f'KV cache, {kv.upper() if kv == "nvfp4" else kv}', first, f'   at the start, {context * each / GB:.1f} GB for the longest text ({context:,} tokens)' if context > START else f'   for {context:,} tokens'), ('Experts', e, f'   {e / whole:.0%} of all experts' + (f', {f / whole:.0%} with the longest text' if round(100 * f / whole) < round(100 * e / whole) else ''))): print(f'  {n:24}{b / GB:4.1f} GB{x}')
     if r > now: print(f'\nNote: only {m["ram_free"] / GB:.1f} GB are free right now. With {r / GB:.1f} GB the system will swap out other programs, which makes everything slow.')
-    return r
+    return r, context, e
+
+
+def aim(q, want): return f'aim {q:.1f}% top-1' + (f' ({want:g}% cannot be reached with this memory)' if q < want - .05 else f' ({want:g}% is lower than anything measured, so this is the lowest)' if q > want + .05 else '')
 
 
 def price(d, experts, want):
@@ -72,12 +86,15 @@ def build():
 
 def prepare(o):
     if sys.platform != 'darwin' or platform.machine() != 'arm64': raise Refuse('this program runs only on Macs with Apple silicon.')
-    d = json.load(open(os.path.join(o.model, 'pes.json'))); m = mac(); r = budget(m, d, o.ram, o.context); missing = [f for f in d['needs'] if not os.path.exists(os.path.join(o.model, f))]
-    if o.dry_run: sys.exit()
+    d = json.load(open(os.path.join(o.model, 'pes.json'))); m = mac(); r, o.context, experts = budget(m, d, o.ram, o.context, o.kv); missing = [f for f in d['needs'] if not os.path.exists(os.path.join(o.model, f))]
+    q = price(d, experts, o.quality)[1]
+    if o.dry_run: print(f'\nWith this memory: {aim(q, o.quality)}' if q else ''); sys.exit()
     if missing: raise Refuse(f'the model folder is not complete: {", ".join(missing[:6])}')
-    ssd = min(max(disk_speed(o.model, d['parts'][0]['bytes']) or 1e9, 2e8), 2e10) / 1e9; experts = r - d['fixed_bytes'] - o.context * d['context_bytes_per_token']; mu, q = price(d, experts, o.quality); mu *= min(max(ssd / d.get('price_ssd', 2.2), .2), 6);      # the prices were found for one speed of the SSD; a faster one brings more in a millisecond
-    print(f'SSD        {ssd:.1f} GB/s, read when needed\n' + (f'Aim        {q:.1f}% top-1\n' if q else ''), flush=True)
-    return d, dict(ram_gb=r / GB, price=mu, mbms=ssd * 1000, draft=int(not o.no_draft), chunk=1024 if ssd < 6 or experts < 5 * GB else 512), q, build()      # chunk: tokens of a prompt that are read at once. More of them share what comes from the SSD, but need 0.2 GB
+    ssd = min(max(disk_speed(o.model, d['parts'][0]['bytes']) or 1e9, 2e8), 2e10) / 1e9; faster = min(max(ssd / d.get('price_ssd', 2.2), .2), 6)      # the prices were found for one speed of the SSD; a faster one brings more in a millisecond
+    low = min(experts, d['least_expert_bytes']); table = {}                   # a long text takes memory from the experts, and with less memory the same quality has another price
+    for i in range(9): e = low + (experts - low) * i / 8; table[f'gb{i}'], table[f'price{i}'] = e / GB, price(d, e, o.quality)[0] * faster
+    print(f'SSD        {ssd:.1f} GB/s, read when needed\n' + (f'With this memory: {aim(q, o.quality)}\n' if q else ''), flush=True)
+    return d, dict(ram_gb=r / GB, price=table['price8'], mbms=ssd * 1000, draft=int(not o.no_draft), kv4=int(o.kv == 'nvfp4'), chunk=1024 if ssd < 6 or experts < 5 * GB else 512, **table), q, build()      # chunk: tokens of a prompt that are read at once. More of them share what comes from the SSD, but need 0.2 GB
 
 
 def write_settings(s): f = tempfile.NamedTemporaryFile('w', suffix='.txt', prefix='pes_', delete=False); f.write(''.join(f'{k} {v!r}\n' for k, v in s.items())); f.close(); return f.name
@@ -108,10 +125,10 @@ def bench(o):
 def main():
     a = argparse.ArgumentParser(prog='pes', description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter); s = a.add_subparsers(dest='cmd', required=True); b, v = s.add_parser('bench', help='measure speed and top-1 on fixed texts'), s.add_parser('serve', help='answer requests (OpenAI API)')
     for p in (b, v):
-        p.add_argument('model', help='model folder (with pes.json)'); p.add_argument('--ram', type=size, help='memory to use in all, for example 10GB (default: what is free, minus a reserve)'); p.add_argument('--context', type=tokens, default=4096 if p is b else 8192, help='longest text in tokens, for example 8k')
-        p.add_argument('--quality', type=float, default=90, help='how many percent of the tokens should be the same as in the original model (default 90)'); p.add_argument('--no-draft', action='store_true', help='without the draft model'); p.add_argument('--dry-run', action='store_true', help='only show where everything goes')
+        p.add_argument('model', help='model folder (with pes.json)'); p.add_argument('--ram', type=size, help='memory to use in all, for example 10GB (default: what is free, minus a reserve)'); p.add_argument('--context', type=tokens, default=4096 if p is b else None, help='longest text in tokens, for example 32k' + (' (default 4k)' if p is b else ' (default: as long as the memory allows)')); p.add_argument('--kv', choices=('nvfp4', 'fp16'), default='nvfp4', help='numbers of the KV cache: nvfp4 (default) needs 3.6 times less memory than fp16')
+        p.add_argument('--quality', type=percent, default=90, help='how many percent of the tokens should be the same as in the original model (default 90)'); p.add_argument('--no-draft', action='store_true', help='without the draft model'); p.add_argument('--dry-run', action='store_true', help='only show where everything goes')
     b.add_argument('--texts', type=int, default=8, help='number of questions'); b.add_argument('--tokens', type=int, default=256, help='tokens per answer'); b.add_argument('--top1', type=int, default=4, help='number of texts for top-1'); b.add_argument('--json', help='write the results to this file')
-    v.add_argument('--host', default='127.0.0.1'); v.add_argument('--port', type=int, default=8000); v.add_argument('--think', choices=('low', 'high', 'max'), default='low', help='reasoning effort, if a request does not say'); o = a.parse_args()
+    v.add_argument('--host', default='127.0.0.1'); v.add_argument('--port', type=int, default=8000); v.add_argument('--think', choices=('low', 'high', 'max'), default='max', help='how long it thinks before the answer, if a request does not say (default max)'); o = a.parse_args()
     try:
         if o.cmd == 'bench': bench(o)
         else: import server; server.serve(o, *prepare(o))

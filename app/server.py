@@ -1,7 +1,7 @@
 """The web part of `pes serve`: the same addresses and fields as the OpenAI API (chat/completions, completions, models), one answer at a time."""
 import http.server, json, os, random, select, signal, socket, subprocess, sys, threading, time, uuid
 from tokens import Stream, Tokenizer, chat
-from pes import GB, Refuse, env, price, settings, write_settings
+from pes import GB, Refuse, aim, env, settings, write_settings
 
 
 class Engine:
@@ -97,7 +97,7 @@ def answer(engine, tok, ends, ids, g, stop, thinking):
 
 
 def serve(o, d, m, P, ssd, cores, exe):
-    used = sum(b for _, b in P['levels'][0]['fixed']) + P['levels'][0]['experts']; mu, q = price(d, used, o.quality, ssd); sets = settings(d, P, mu, ssd, bool(o.ssd_limit)); ends = set(d['end_tokens'])
+    sets, _, q = settings(d, P, o.quality, ssd, bool(o.ssd_limit)); ends = set(d['end_tokens'])
     tok = Tokenizer(os.path.join(o.model, 'tokenizer.json')); print('Loading ...', flush=True)
 
     class H(http.server.BaseHTTPRequestHandler):
@@ -165,7 +165,7 @@ def serve(o, d, m, P, ssd, cores, exe):
     except OSError as e: raise Refuse(f'port {o.port} cannot be used: {e.strerror}. Choose another one with --port.')
     signal.signal(signal.SIGTERM, signal.default_int_handler)
     engine = Engine(exe, o.model, sets, ends, o.context, env(o, P, o.model, cores)); print(f'Prompts are read by {engine.reads}')
-    print(f'Ready at http://{o.host}:{o.port}/v1' + (f'   ({cores} cores, aim {q:.1f}% top-1' + (f', {o.quality:g}% cannot be reached with this memory' if q < o.quality - .05 else '') + ')' if q else ''), flush=True)
+    print(f'Ready at http://{o.host}:{o.port}/v1' + f'   ({cores} cores, {aim(q, o.quality)})', flush=True)
     if o.host not in ('127.0.0.1', 'localhost', '::1'): print('Everyone who can reach this address can use it: there is no password.', flush=True)
     try: web.serve_forever()
     except KeyboardInterrupt: print('\nstopped')

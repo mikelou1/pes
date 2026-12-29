@@ -46,6 +46,8 @@ FN void _mm_storeu_si128(__m128i *p, __m128i a) { memcpy(p, &a, 16); }
 FN __m256i _mm256_loadu_si256(const __m256i *p) { __m256i r; memcpy(&r, p, 32); return r; }
 FN void _mm256_storeu_si256(__m256i *p, __m256i a) { memcpy(p, &a, 32); }
 FN F _mm512_cvtph_ps(__m256i a) { F r; for (int j = 0; j < 2; j++) { const float16x8_t h = vreinterpretq_f16_u8(a.v[j]); r.v[2 * j] = vcvt_f32_f16(vget_low_f16(h)); r.v[2 * j + 1] = vcvt_high_f32_f16(h); } return r; }
+// 16 numbers in NVFP4 (4 bits: 0, .5, 1, 1.5, 2, 3, 4, 6 and a sign), without their scale. In half precision they differ only in the upper byte, so one table gives them
+FN F nib16(const uint8_t *p) { static const uint8_t t[16] = {0, 0x38, 0x3c, 0x3e, 0x40, 0x42, 0x44, 0x46, 0x80, 0xb8, 0xbc, 0xbe, 0xc0, 0xc2, 0xc4, 0xc6}; const uint8x8_t b = vld1_u8(p), l = vand_u8(b, vdup_n_u8(15)), u = vshr_n_u8(b, 4); const uint8x16_t h = vqtbl1q_u8(vld1q_u8(t), vcombine_u8(vzip1_u8(l, u), vzip2_u8(l, u))), z = vdupq_n_u8(0); return _mm512_cvtph_ps(__m256i{{vzip1q_u8(z, h), vzip2q_u8(z, h)}}); }
 FN __m256i to_half(F a) { __m256i r; for (int j = 0; j < 2; j++) r.v[j] = vreinterpretq_u8_f16(vcvt_high_f16_f32(vcvt_f16_f32(a.v[2 * j]), a.v[2 * j + 1])); return r; }
 #define _mm512_cvtps_ph(a, how) to_half(a)
 FN I _mm512_cvtepu16_epi32(__m256i a) { I r; for (int j = 0; j < 2; j++) { const uint16x8_t h = vreinterpretq_u16_u8(a.v[j]); r.v[2 * j] = vreinterpretq_u8_u32(vmovl_u16(vget_low_u16(h))); r.v[2 * j + 1] = vreinterpretq_u8_u32(vmovl_high_u16(h)); } return r; }

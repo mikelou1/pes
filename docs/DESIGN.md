@@ -28,6 +28,16 @@ A prompt is known from the start, so it needs no guesses and no second look. It 
 
 The GPU and the processor share the work. The GPU part takes 0.37 GB, which counts towards `--ram`. At the start `serve` times both ways and prints from how many tokens on the GPU helps.
 
+## The KV cache
+
+10 of the 40 layers and the MTP head remember earlier tokens in a KV cache. The other layers keep a state of fixed size.
+
+- **Numbers:** NVFP4 (4.5 bpw). A number has 16 possible values: 0, 0.5, 1, 1.5, 2, 3, 4 and 6 with both signs. 16 numbers share one scale of 8 bits. That is 6,759 bytes per token, and 24,576 with `--kv fp16`. On a text of 32,000 tokens, the original weights with this cache pick the same next token as without rounding in 93.0% of the places, and with a cache in 8.5 bpw in 94.5%. Two runs without any rounding agree in 94.2 to 94.9%.
+- **Place:** the cache lies in the memory of the experts and grows with the text. When it needs more room, the experts that help least are given up. When a new text starts, they get the room back.
+- **Length:** without `--context`, a text can grow until the experts have only their least room left (0.86 GB), or up to 1,048,576 tokens, the limit of the model.
+- **Price:** with less room for the experts, the same `--quality` has another price. `pes` works out nine prices at the start and changes between them while the text grows.
+- **Reading it:** up to 2,048 tokens, every token looks at the whole cache. In longer texts, the model first ranks groups of four tokens with a small index and looks only at the best 512 groups. So a longer text costs hardly more time per token. The GPU does this for prompts, the processor for answers.
+
 ## How a picture is read
 
 Only when a message has a new picture:
@@ -121,3 +131,4 @@ A new system needs its own function in `app/computer.py` that returns the same f
 - `tests/test_prompt.py`: long prompts, follow-up questions, hanging up
 - `tests/test_pes.py`: the memory plan on 20,000 made-up computers
 - `tests/test_kernels.cpp`: every matrix loop against a slow version
+- `tests/test_cache.cpp`: the KV cache in both formats, processor against GPU, up to 40,000 tokens

@@ -51,6 +51,13 @@ struct Policy {
             if (wish.empty()) return false; const int k = wish[bi], l = got(k); wish[bi] = wish.back(); wish.pop_back(); if (bv * tau * 1e3f * mbms < spare * price) { wish.clear(); return false; }      // damage avoided over the next words, per ms of reading
             x[k].lock++; const int s = put(k, l, bv); x[k].lock--; if (s < 0) continue; x[k].way |= 1 << l; o = {k / NE, k % NE, l, s}; read += size(l); bSpare += size(l); loads++; return true; }
         return false; }
+    // another number of slots for a pool, between two steps: the least useful parts go, the others move into the slots that stay
+    struct Move { int p, from, to; };
+    void resize(int p, int n, std::vector<Move> &mv) {
+        Pool &q = pool[p]; const int old = q.own.size(); int used = old - (int)q.freeS.size();
+        if (used > n) { std::vector<std::pair<float, int>> v; for (int o : q.own) if (o >= 0) { const int k = o / 3, part = o % 3; v.push_back({part == 1 && x[k].slot[2] >= 0 ? value(k, 1) + value(k, 2) : value(k, part), o}); } std::sort(v.begin(), v.end()); for (auto &a : v) { if (old - (int)q.freeS.size() <= n) break; for (int part = 2; part >= a.second % 3; part--) drop(a.second / 3, part); } }
+        int to = 0; for (int s = n; s < old; s++) if (const int o = q.own[s]; o >= 0) { while (q.own[to] >= 0) to++; q.own[to] = o; x[o / 3].slot[o % 3] = to; mv.push_back({p, s, to}); }
+        q.own.resize(n, -1); q.freeS.clear(); for (int s = n - 1; s >= 0; s--) if (q.own[s] < 0) q.freeS.push_back(s); wish.clear(); }
     void arrived(const Load &o) { x[o.m * NE + o.e].way &= ~(1 << o.part); }
     void cancel(const Load &o) { X &a = x[o.m * NE + o.e]; a.way &= ~(1 << o.part); read -= size(o.part); bDropped += size(o.part); drop(o.m * NE + o.e, o.part); }      // a read that never started
     void everything(int m, std::vector<Job> &jobs, std::vector<Load> &out, int cap) {      // all parts of every expert, for checks
