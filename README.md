@@ -2,6 +2,8 @@
 
 Runs models on a Mac that are larger than its memory. It answers at a local address that works like the OpenAI API.
 
+**Supported models:** [Qwen4-35B](Qwen4-35B.md) in 4 to 8 GB of memory, and [NemoChonk-Nano](NemoChonk-Nano.md) (Mistral 5 Nano) in 8 to 17 GB
+
 - [Supported models and computers](#supported-models-and-computers)
 - [What you need](#what-you-need)
 - [Install](#install)
@@ -9,10 +11,8 @@ Runs models on a Mac that are larger than its memory. It answers at a local addr
 - [OpenCode and other programs](#opencode-and-other-programs)
 - [Pictures (optional)](#pictures-optional)
 - [Measure it yourself](#measure-it-yourself)
-- [More](#more)
+- [Technical details](#technical-details)
 - [License and credits](#license-and-credits)
-
-**One page per model**, with its commands, options and speeds: [Qwen4-35B](Qwen4-35B.md) and [NemoChonk-Nano](NemoChonk-Nano.md)
 
 ## Supported models and computers
 
@@ -84,7 +84,7 @@ curl http://127.0.0.1:8000/v1/chat/completions -H "Content-Type: application/jso
 
 Only the same computer can reach the address, unless you change `--host`. Several requests at once are answered one after the other.
 
-These options work for every model. The page of a model has its values for `--quality` and `--think`, and the options that only this model has.
+These options work for every model. For the values of `--quality` and `--think` and a few more options, see [Qwen4-35B](Qwen4-35B.md#start-it) or [NemoChonk-Nano](NemoChonk-Nano.md#start-it).
 
 | Option | Meaning | Default |
 |---|---|---|
@@ -122,9 +122,8 @@ PNG, JPEG, WebP, HEIC and GIF (first image) work. Addresses on the web are refus
 
 `pes bench qwen4 --ram 6GB` measures the speed and the agreement with the original model on your Mac. Close other programs while it runs.
 
-## More
+## Technical details
 
-- [Qwen4-35B.md](Qwen4-35B.md) and [NemoChonk-Nano.md](NemoChonk-Nano.md): running each model, and what speed to expect
 - [docs/MEASUREMENTS.md](docs/MEASUREMENTS.md): how everything was measured, all numbers, and the comparison with Strata, llama.cpp and oMLX
 - [docs/DESIGN.md](docs/DESIGN.md): how it works, and how to add another model, processor or graphics card
 - [docs/MISTRAL5.md](docs/MISTRAL5.md): what is different for Mistral
