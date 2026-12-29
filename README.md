@@ -99,6 +99,8 @@ For Qwen4:
 
 With less memory, `pes` is slower:
 
+![Two charts for 4 and 5 GB: tokens per second against the share of next tokens that are the same as in the original model. With 4 GB, pes writes 24.2 tokens per second at 89.9%, 31.5 at 89.1% and 45.9 at 85.8%. With 5 GB, 36.4 at 90.2% and 49.2 at 87.7%.](docs/results_small.png)
+
 | Memory for the model | 4 GB | 4 GB, `--quality 89` | 5 GB |
 |---|---|---|---|
 | Tokens per second | 24.2 | 31.5 | 36.4 |
