@@ -77,17 +77,23 @@ def price(d, ram, want, ssd=1):
 
 
 def price1(d, ram, want):
-    Q = {float(k): sorted(v) for k, v in d['quality'].items()}; G = sorted(Q); lo, hi = min(v[0][0] for v in Q.values()), max(v[-1][0] for v in Q.values())
-    def top1(mu, g): v = Q[g]; x = math.log(mu); i = min(max(sum(p[0] <= mu for p in v) - 1, 0), len(v) - 2); (a, p), (b, q) = v[i], v[i + 1]; return p + (q - p) * (x - math.log(a)) / (math.log(b) - math.log(a))
-    def at(mu): g = min(max(ram / GB, G[0] - 1), G[-1] + 2); i = min(max(sum(k <= g for k in G) - 1, 0), len(G) - 2); p, q = top1(mu, G[i]), top1(mu, G[i + 1]); return p + (q - p) * (g - G[i]) / (G[i + 1] - G[i])
-    a, b = lo, hi
-    if at(a) < want: return a, at(a)
-    if at(b) > want: return b, at(b)
+    """Never beyond what was measured: each size of memory has a lowest and a highest price, and in between sizes these are in between, too"""
+    Q = {float(k): sorted(v) for k, v in d['quality'].items()}; G = sorted(Q); g = min(max(ram / GB, G[0] - 1), G[-1] + 2); i = min(max(sum(k <= g for k in G) - 1, 0), len(G) - 2); L, H = Q[G[i]], Q[G[i + 1]]; w = (g - G[i]) / (G[i + 1] - G[i])
+    def top1(mu, v): x = math.log(min(max(mu, v[0][0]), v[-1][0])); k = min(max(sum(math.log(p[0]) <= x for p in v) - 1, 0), len(v) - 2); (a, p), (b, q) = v[k], v[k + 1]; return p + (q - p) * (x - math.log(a)) / (math.log(b) - math.log(a))
+    def at(mu): p, q = top1(mu, L), top1(mu, H); return p + (q - p) * w
+    a, b = (math.exp(math.log(L[k][0]) + min(max(w, 0), 1) * math.log(H[k][0] / L[k][0])) for k in (0, -1)); most, least = at(a), at(b)
+    if most < want: return a, most
+    if least > want: return b, least
     for _ in range(50):
         m = math.sqrt(a * b)
         if at(m) >= want: a = m
         else: b = m
-    return a, want
+    return a, at(a)
+
+
+USUAL, SMALL = 90, ((4, 86), (5, 90))           # --quality if nothing is given. With 4 GB, 90 would be half as fast. In between a straight line
+
+def usual(ram): (a, p), (b, q) = SMALL; return round(p + (q - p) * min(max((ram / GB - a) / (b - a), 0), 1))
 
 
 def aim(q, want): return f'aim {q:.1f}% top-1' + (f' ({want:g}% cannot be reached with this memory)' if q < want - .05 else f' ({want:g}% is lower than anything measured, so this is the lowest)' if q > want + .05 else '')

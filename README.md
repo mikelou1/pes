@@ -88,7 +88,7 @@ Only the same computer can reach the address, unless you change `--host`.
 | `--ram 6GB` | memory for everything together | what is free now, minus a reserve |
 | `--context 32k` | longest text in tokens, see [Long texts](#long-texts) | as long as `--ram` allows |
 | `--kv nvfp4` | numbers of the KV cache: `nvfp4` (4.5 bpw) or `fp16` (3.6 times larger) | nvfp4 |
-| `--quality 90` | percent of next tokens that should be the same as in the original, from about 80 to 92; lower is faster | 90 |
+| `--quality 90` | percent of next tokens that should be the same as in the original, from about 80 to 92; lower is faster | 90, with 4 GB 86 |
 | `--think xhigh` | thinking before the answer: `off`, `low`, `high` or `xhigh`. More thinking gives better answers, but you wait longer | xhigh |
 | `--port 8000`, `--host 127.0.0.1` | the address | |
 | `--ple 4.5bpw` | which PLE table to use: `4.5bpw` or `BF16` | 4.5bpw if it is there |
@@ -96,22 +96,22 @@ Only the same computer can reach the address, unless you change `--host`.
 | `--no-gpu` | read prompts without the GPU, which frees 0.37 GB for the experts | |
 | `--dry-run` | only show what would go into memory | |
 
-`--ram` and `--quality` do not conflict: `--ram` says how much memory there is, and `--quality` how much of the SSD is used to make up for the rest. If the quality cannot be reached with this memory, `pes` takes the best it can and says so. If you ask for less than was ever measured, for example 3, it takes the lowest one it knows (77 to 81%).
+`--ram` and `--quality` do not conflict: `--ram` says how much memory there is, and `--quality` how much of the SSD is used to make up for the rest. If the quality cannot be reached with this memory, `pes` takes the best it can and says so. If you ask for less than was ever measured, for example 3, it takes the lowest one that was measured (76 to 81%).
 
 These are the speeds to expect on a Mac mini M4 with 16 GB, for answers without thinking. Between two measured settings they are calculated as a straight line. With thinking, the thoughts are written first, so you wait longer for the answer:
 
 | Tokens per second | 4 GB | 5 GB | 6 GB | 7 GB | 8 GB |
 |---|---|---|---|---|---|
 | `--quality 91` | / | / | 31 | 40 | 46 |
-| `--quality 90` | **24** | **37** | **42** | **47** | **50** |
+| `--quality 90` | 24 | **37** | **42** | **47** | **50** |
 | `--quality 89` | 32 | 42 | 46 | 54 | 54 |
 | `--quality 88` | 36 | 48 | 51 | 57 | 55 |
-| `--quality 85` | 46 | – | 56 | 59 | 58 |
-| `--quality 80` | – | – | 63 | 63 | 62 |
+| `--quality 86` | **45** | 53 | 55 | 58 | 58 |
+| `--quality 80` | 59 | 65 | 63 | 63 | 62 |
 
-"/" means that this memory does not reach this quality, "–" that it is not measured yet. There `pes` estimates the setting. The lowest measured one is 85.8% with 4 GB and 87.7% with 5 GB.
+Bold is the default. "/" means that this memory does not reach this quality.
 
-Below about 88 the answers get worse much faster than the speed grows. The exception is 4 GB, where `--quality 85` writes almost twice as fast as 90.
+Below about 88 the answers get worse much faster than the speed grows. The exception is 4 GB, where 86 writes almost twice as fast as 90. That is why it is the default there. Between 4 and 5 GB, the default lies in between.
 
 A quarter of the memory always stays free. If you ask for more, `pes` refuses. Close large programs first, because a Mac that has to swap becomes slow.
 
@@ -144,7 +144,7 @@ The speed with long texts is not measured yet for Mistral. With 8 GB, a text can
 
 **Follow-up questions:** while thinking is on, every new question reads the whole conversation again, because the earlier thoughts are left out of it. With `--think off` (only Qwen4), only the new part is read.
 
-**Quality:** with the default settings (cache in NVFP4, PLE table in 4.5 bpw) and 4 to 8 GB, 89.1 to 90.6% of the next tokens are the same as in the original model, 90.0% on average (four web texts of 1,024 tokens). The [results for Qwen4](#results-for-qwen4) had an fp16 cache and the original PLE table. With those it is 90.4% on the same texts. The speed on short texts is the same: 41.6 tokens per second with NVFP4 and 41.8 with fp16 (6 GB).
+**Quality:** with the cache in NVFP4 and the PLE table in 4.5 bpw (both are the default), `--quality 90` and 4 to 8 GB, 89.1 to 90.6% of the next tokens are the same as in the original model, 90.0% on average (four web texts of 1,024 tokens). The [results for Qwen4](#results-for-qwen4) had an fp16 cache and the original PLE table. With those it is 90.4% on the same texts. At the default of 4 GB it is 85.8% with both. The speed on short texts is the same: 41.6 tokens per second with NVFP4 and 41.8 with fp16 (6 GB).
 
 ## Pictures (optional)
 
@@ -186,37 +186,37 @@ More in [docs/DESIGN.md](docs/DESIGN.md), also how to add another model, process
 
 Mac mini M4 with 16 GB, macOS 15.3.1, its own SSD (about 2 GB/s):
 
-![Five charts for 4 to 8 GB: tokens per second against the share of next tokens that are the same as in the original model. Near 90%, pes writes 24.2, 36.4, 42.0, 47.2 and 50.1 tokens per second. With 6, 7 and 8 GB, Strata 0.2.44 writes 7.9, 10.2 and 11.8, llama.cpp 6.6, 7.5 and 8.5. oMLX writes 8.1, 8.8 and 10.0 at 86.4%.](docs/results.png)
+![Five charts for 4 to 8 GB: tokens per second against the share of next tokens that are the same as in the original model, from about 76% to 92%. At the default setting, pes writes 45.9 tokens per second with 4 GB at 85.8%, and 36.4, 42.0, 47.2 and 50.1 with 5 to 8 GB near 90%. With 6, 7 and 8 GB, Strata 0.2.44 writes 7.9, 10.2 and 11.8, llama.cpp 6.6, 7.5 and 8.5. oMLX writes 8.1, 8.8 and 10.0 at 86.4%.](docs/results.png)
 
-Further up is faster, further right is closer to the original model. Every point of `pes` is one setting. With 4 and 5 GB, only `pes` was tested.
+Further up is faster, further right is closer to the original model. Every point of `pes` is one setting of `--quality`, and the number stands at the default: 90%, and about 86% with 4 GB. With 4 and 5 GB, only `pes` was tested.
 
-Speed is measured on **mostly text**: six questions about text and two about code, with answers of 256 tokens. The dashed lines are the two code questions alone. There `pes` is 18 to 29% faster than on text.
+Speed is measured on **mostly text**: six questions about text and two about code, with answers of 256 tokens. The dashed lines are the two code questions alone. There `pes` is mostly 18 to 31% faster than on text.
 
 All programs guess tokens ahead (MTP) and ran unchanged on the same Mac. Same next token: four web texts of 1,024 tokens in the chart. Strata and llama.cpp used the GSQ-RCO file Q3_K_XL, oMLX its own file oQ3e-mtp.
 
-PLE table (the n-gram table on the SSD): `pes` was measured with the original one in BF16, the others with a smaller one. The download comes with the 4.5 bpw one for `pes`. With it and 6 GB, 90.2% of the next tokens are the same on the 16 texts (BF16: 90.3%), and the speed stays the same.
+PLE table (the n-gram table on the SSD): `pes` was measured with the original one in BF16, the others with a smaller one. The download comes with the 4.5 bpw one for `pes`. With it and 6 GB, 90.2% of the next tokens are the same on the 16 texts (BF16: 90.3%), and the speed stays the same. The points below 85% with 4 and 5 GB were measured with the 4.5 bpw table and the KV cache in NVFP4.
 
 <details>
 <summary>The numbers as a table</summary>
 
-| Memory for the model | 4 GB | 5 GB | 6 GB | 7 GB | 8 GB |
-|---|---|---|---|---|---|
-| *Tokens per second* | | | | | |
-| **pes** | **24.2** | **36.4** | **42.0** | **47.2** | **50.1** |
-| **pes**, on code only | 28.8 | 42.2 | 48.4 | 55.0 | 59.0 |
-| [Strata](https://github.com/Niko1221/Strata) 0.2.44 | – | – | 7.9 | 10.2 | 11.8 |
-| [llama.cpp](https://github.com/ggml-org/llama.cpp) b13759 | – | – | 6.6 | 7.5 | 8.5 |
-| [oMLX](https://github.com/jundot/omlx) 0.8.9 | – | – | 8.1 | 8.8 | 10.0 |
-| *Same next token as the original model* | | | | | |
-| **pes** | **89.9%** | **90.2%** | **90.3%** | **90.4%** | **90.4%** |
-| Strata 0.2.44 | – | – | 89.8% | 89.8% | 89.8% |
-| llama.cpp b13759 (4 texts) | – | – | 89.6% | 89.6% | 89.6% |
-| oMLX 0.8.9 (4 texts) | – | – | 86.4% | 86.4% | 86.4% |
-| *GB really used* | | | | | |
-| **pes** | 3.7 | 4.7 | 5.7 | 6.7 | 7.7 |
-| Strata 0.2.44 | – | – | 6.0 | 7.0 | 8.1 |
-| llama.cpp b13759 | – | – | 6.4 | 7.1 | 8.8 |
-| oMLX 0.8.9 | – | – | 6.1 | 7.1 | 8.1 |
+| Memory for the model | 4 GB | 4 GB, `--quality 90` | 5 GB | 6 GB | 7 GB | 8 GB |
+|---|---|---|---|---|---|---|
+| *Tokens per second* | | | | | | |
+| **pes** | **45.9** | 24.2 | **36.4** | **42.0** | **47.2** | **50.1** |
+| **pes**, on code only | 55.9 | 28.8 | 42.2 | 48.4 | 55.0 | 59.0 |
+| [Strata](https://github.com/Niko1221/Strata) 0.2.44 | – | – | – | 7.9 | 10.2 | 11.8 |
+| [llama.cpp](https://github.com/ggml-org/llama.cpp) b13759 | – | – | – | 6.6 | 7.5 | 8.5 |
+| [oMLX](https://github.com/jundot/omlx) 0.8.9 | – | – | – | 8.1 | 8.8 | 10.0 |
+| *Same next token as the original model* | | | | | | |
+| **pes** | **85.8%** | 89.9% | **90.2%** | **90.3%** | **90.4%** | **90.4%** |
+| Strata 0.2.44 | – | – | – | 89.8% | 89.8% | 89.8% |
+| llama.cpp b13759 (4 texts) | – | – | – | 89.6% | 89.6% | 89.6% |
+| oMLX 0.8.9 (4 texts) | – | – | – | 86.4% | 86.4% | 86.4% |
+| *GB really used* | | | | | | |
+| **pes** | 3.7 | 3.7 | 4.7 | 5.7 | 6.7 | 7.7 |
+| Strata 0.2.44 | – | – | – | 6.0 | 7.0 | 8.1 |
+| llama.cpp b13759 | – | – | – | 6.4 | 7.1 | 8.8 |
+| oMLX 0.8.9 | – | – | – | 6.1 | 7.1 | 8.1 |
 
 With 6 to 8 GB, the agreement of `pes` and Strata is from 16 texts, all other values are from four. "–" was not tested. macOS kept another 4 to 5.5 GB of oMLX's files in free RAM, which is not counted.
 

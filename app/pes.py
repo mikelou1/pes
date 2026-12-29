@@ -4,7 +4,7 @@ Both first decide what goes into memory and what stays on the SSD, show it, and 
 Needs only Python and the Command Line Tools of Xcode. 1 GB = 1,000,000,000 bytes."""
 import argparse, array, json, os, platform, re, shutil, subprocess, sys, tempfile
 from computer import GB, GIB, disk_speed, mac, out
-from plan import Refuse, aim, plan, price, settings, show
+from plan import aim, plan, price, Refuse, settings, show, usual, USUAL
 
 HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
@@ -80,7 +80,10 @@ def prepare(o):
     ready = 'needs' in d
     if ready and o.vram and m.get('unified'): raise Refuse('This computer has no separate VRAM. Use --ram.')
     g, note = helper(m, o) if ready else (None, ''); P = plan(m, d, o.ram, None if ready else o.vram, o.context, ready, g, o.kv); o.context = P['context']; P['notes'] += [note] * bool(note); P['card'] = g; missing = [f for f in d.get('needs', []) if not os.path.exists(os.path.join(o.model, f))]
-    have = ple(o); P['ple'] = have or 'missing'
+    have = ple(o); P['ple'] = have or 'missing'; ram = P['base'] + P['pool']
+    if o.quality is None:
+        o.quality = usual(ram)
+        if o.quality < USUAL: P['notes'].append(f'With {ram / GB:.1f} GB the aim is {o.quality}% top-1. --quality {USUAL} is slower and closer to the original model.')
     if not o.dry_run and ready and not have: missing.append('the PLE table' + (f' in {o.ple}' if o.ple else '') + ' (see "Install" in the README)')
     if o.dry_run: missing = []
     real = disk_speed(o.model, d['parts'][0]['bytes']) if not o.ssd_limit and P['ssd'] > 0 and not missing else None; ssd = o.ssd_limit / 1e9 if o.ssd_limit else max(.05, min((real or 1e9) / 1e9, 20)); show(m, d, P, f'held to {ssd:g} GB/s' if o.ssd_limit else f'measured {real / 1e9:.1f} GB/s' if real else '')
@@ -150,7 +153,7 @@ def main():
     other(sys.argv[1:]); a = argparse.ArgumentParser(prog='pes', description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter); s = a.add_subparsers(dest='cmd', required=True); b, v = s.add_parser('bench', help='measure speed and top-1 on fixed texts'), s.add_parser('serve', help='answer questions over HTTP')
     for p in (b, v):
         p.add_argument('model', help='model folder (with pes.json)'); p.add_argument('--ram', type=size, help='RAM or unified memory to use, for example 6GB (default: what is free, minus a reserve)'); p.add_argument('--no-gpu', dest='vram', action='store_const', const=0, help='read prompts without the GPU, which frees 0.37 GB for the experts')
-        p.add_argument('--context', type=tokens, default=1024 if p is b else None, help='longest text in tokens, for example 32k' + (' (default 1k)' if p is b else ' (default: as long as the memory allows)')); p.add_argument('--kv', choices=('nvfp4', 'fp16'), default='nvfp4', help='numbers of the KV cache: nvfp4 (default) needs 3.6 times less memory than fp16'); p.add_argument('--quality', type=percent, default=90, help='how many percent of the tokens should be the same as in the original model; lower is faster (default 90; about 80 to 92 is possible)')
+        p.add_argument('--context', type=tokens, default=1024 if p is b else None, help='longest text in tokens, for example 32k' + (' (default 1k)' if p is b else ' (default: as long as the memory allows)')); p.add_argument('--kv', choices=('nvfp4', 'fp16'), default='nvfp4', help='numbers of the KV cache: nvfp4 (default) needs 3.6 times less memory than fp16'); p.add_argument('--quality', type=percent, help='how many percent of the tokens should be the same as in the original model; lower is faster (default 90, with 4 GB 86; about 80 to 92 is possible)')
         p.add_argument('--ple', choices=('4.5bpw', 'BF16'), help='which PLE table to use (default: 4.5bpw if it is there, else BF16)'); p.add_argument('--cores', type=int, help='processor cores to use'); p.add_argument('--ssd-limit', type=size, help='slow the SSD down to this many bytes per second, for example 1GB'); p.add_argument('--dry-run', action='store_true', help='only show what would go where')
     b.add_argument('--texts', type=int, default=4, help='number of texts, at most 16'); b.add_argument('--tokens', type=int, default=1024, help='tokens per text, at most 1024'); b.add_argument('--json', help='write the results to this file')
     v.add_argument('--host', default='127.0.0.1'); v.add_argument('--port', type=int, default=8000); v.add_argument('--think', choices=('off', 'low', 'high', 'xhigh'), default='xhigh', help='how long it thinks before the answer, if a request does not say (default xhigh)'); o = a.parse_args()
