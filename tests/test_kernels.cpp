@@ -1,5 +1,5 @@
 // Every matrix loop against a plain slow version, on random weights. Then the speed of each loop on one core.   ./test_kernels
-#include "../engine/kernels/matrix.h"
+#include "../engine/qwen4/kernels/matrix.h"
 #include <random>
 static std::mt19937 R(1); static float nrm() { static std::normal_distribution<float> d; return d(R); } static double worst = 0; static int bad = 0;
 static void cmp(const char *what, const float *a, const std::vector<double> &b, double tol = 2e-5) { double e = 0, n = 1e-30; for (size_t i = 0; i < b.size(); i++) { e = std::max(e, std::fabs(a[i] - b[i])); n = std::max(n, std::fabs(b[i])); } worst = std::max(worst, e / n); if (!(e / n < tol)) { bad++; printf("WRONG %s: %.2g\n", what, e / n); } }

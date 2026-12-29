@@ -2,11 +2,13 @@
 import json, os, pty, re, select, shutil, socket, subprocess, sys, tempfile, time
 R = os.path.dirname(os.path.dirname(os.path.abspath(__file__))); T = tempfile.mkdtemp(); bad = n = 0
 def model(name, engine): d = os.path.join(T, name); os.makedirs(d, exist_ok=True); json.dump(dict(engine=engine, needs=['x.bin']), open(d + '/pes.json', 'w')); open(d + '/x.bin', 'w').write('x'); return d
-START = f'''import sys, os; sys.path.insert(0, {R + "/app"!r}); import computer, models, ask, plan
+START = f'''import sys, os; sys.path.insert(0, {R + "/app"!r}); import computer, models, ask
 GB = 10 ** 9; total, free = float(os.environ["TOTAL"]) * 1.073741824, float(os.environ["FREE"]); m = dict(ram_total=int(total * GB), ram_free=int(free * GB), unified=True, gpu=dict(limit=int(total * GB * (2 / 3 if total < 35 else 3 / 4))))      # as on real Macs
 ask.mac = lambda: m
 models.i8mm = lambda: not os.environ.get("M1")
-import runpy; import pes; pes.serve = lambda o: print("STARTED", vars(o)); pes.other = lambda a: a[1].endswith("Preview-HiRound") and (print("STARTED mistral", a), sys.exit(0)); sys.argv[0] = "pes"; pes.main()'''
+import pes; real = pes.engine
+def engine(args): s = real(args); s.serve = lambda o: print("STARTED", os.path.basename(s.HERE), vars(o)); return s
+pes.engine = engine; sys.argv[0] = "pes"; pes.main()'''
 
 
 def run(answers, *args, total=16, free=9, **env):
@@ -47,6 +49,6 @@ o, c, left = run([], 'serve'); ok('Ctrl+D: stops without a trace', c == 1 and 'T
 o, c, left = run([], 'serve', 'qwen4'); ok('with a model it never asks', c == 0 and 'STARTED' in o and ']: ' not in o, o)
 o, c, left = run([], 'serve', '--ram', '6GB', 'qwen4', '--think', 'low'); ok('options before the model', c == 0 and "'think': 'low'" in o and "'ram': 6000000000" in o, o)
 shutil.rmtree(Q); o, c, left = run(['1'] + E, 'serve'); ok('no model there and no connection: one line', c == 1 and 'cannot be reached' in o and 'Traceback' not in o, o)
-M = model('NemoChonk-Nano-95B-A7B-Preview-HiRound', 'mistral5'); o, c, left = run(E, 'serve', total=48, free=30); ok('Mistral, the only one there, is the default, thinking max', c == 0 and re.search(r'^pes serve mistral5 --ram [\d.]+GB --kv nvfp4 --quality 90 --think max --port \d+$', cmd(o)), o)
+M = model('NemoChonk-Nano-95B-A7B-Preview-HiRound', 'mistral5'); o, c, left = run(E, 'serve', total=48, free=30); ok('Mistral, the only one there, is the default, thinking max', c == 0 and re.search(r'^pes serve mistral5 --ram [\d.]+GB --kv nvfp4 --quality 90 --think max --port \d+$', cmd(o)) and 'STARTED mistral5' in o, o)
 o, c, left = run(['qwen4', 'mistral5'] + E[1:], 'serve', total=32, free=20, M1='1'); ok('an M1: Qwen4 says why not, Mistral starts', c == 0 and 'Qwen4-35B-A3B needs an M2 or newer' in o and cmd(o).startswith('pes serve mistral5 '), o)
 shutil.rmtree(T); print(f'{n - bad} of {n} right'); sys.exit(bad > 0)

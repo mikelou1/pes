@@ -23,7 +23,7 @@ struct Rows {                                                                   
 };
 #include "prompt.h"
 #include "pictures.h"
-#include "keep.h"
+#include "../shared/keep.h"
 struct Ask { std::vector<int> ids, marks; std::vector<std::pair<int, std::string>> pics; int fresh = 256, topk = 64; float temp = 0, topp = 1; uint64_t seed = 0; };
 struct Writer {
     static constexpr int RS = 64, GROUPMAX = 18; static constexpr size_t N8 = NL * KT; Sim &S; Rows W; std::vector<int> eos, txt, g; int n = 0, TM = 0; std::vector<uint8_t> AR, LV, ag, fa, raw; std::vector<int16_t> ix, i1; std::vector<float> w, wt, w1; int key[RS][4]; double cx[21] = {0, .1, .2, .3, .4, .5, .6, .7, .8, .85, .9, .95, .97, .98, .99, .995, .998, .999, .9995, .9999, 1.}, cy[21] = {.02, .02, .11, .16, .24, .29, .37, .51, .51, .54, .62, .74, .74, .84, .84, .87, .92, .96, .96, .97, .99};      // how often a guess is right when the MTP head gives it this chance (from the tuning answers)

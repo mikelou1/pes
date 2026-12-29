@@ -1,6 +1,6 @@
 # Mistral 5 Nano in `pes`
 
-NemoChonk-Nano-95B-A7B-Preview has 95 billion weights. It needs other calculations than Qwen4, so it has its own engine in `mistral5/`. The commands are the same: `pes` reads in `pes.json` which engine a model needs.
+NemoChonk-Nano-95B-A7B-Preview has 95 billion weights. It needs other calculations than Qwen4, so it has its own engine in `engine/mistral5/`. The commands are the same: `pes` reads in `pes.json` which engine a model needs.
 
 ## Every expert in three parts
 

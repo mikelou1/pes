@@ -1,7 +1,8 @@
 """`pes serve` without a model: asks for everything, one line each. Enter takes what stands in brackets."""
 import argparse, os, socket
-import models, options, plan, pull
+import models, options, pull
 from computer import GB, Refuse, mac
+from memory import ram_budget
 
 
 def ask(text, default, check):
@@ -30,7 +31,7 @@ def taken(p):
 
 def questions(args):
     """args: options that were given already, they are not asked -> all arguments of the command, with the model"""
-    given = {x.split('=')[0] for x in args if x[:2] == '--'}; m = mac(); free, hard = plan.ram_budget(m, None); K = list(models.MODELS); fits = [k for k in K if models.MODELS[k]['least'] < hard and not models.chip(k)]; ready = [k for k in fits if models.state(k) == 'ready']; bad = argparse.ArgumentTypeError; new = []
+    given = {x.split('=')[0] for x in args if x[:2] == '--'}; m = mac(); free, hard = ram_budget(m, None); K = list(models.MODELS); fits = [k for k in K if models.MODELS[k]['least'] < hard and not models.chip(k)]; ready = [k for k in fits if models.state(k) == 'ready']; bad = argparse.ArgumentTypeError; new = []
     if not fits: raise Refuse(f'no model fits into the {hard / GB:.1f} GB that this computer can give.')
     print()
     for i, k in enumerate(K): M = models.MODELS[k]; print(f'  {i + 1}  {k:10}{M["name"]:16}{M["ram"][0]} to {M["ram"][1]} GB of memory'.ljust(54) + (models.chip(k) or 'too large for this computer' if k not in fits else {'ready': 'ready', 'part': 'download not complete'}.get(models.state(k), f'{M["gb"]} GB to download')))

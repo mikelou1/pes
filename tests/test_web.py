@@ -1,6 +1,6 @@
 """python3 tests/test_web.py MODEL: the addresses of `pes serve`, with a stand-in for the program that writes given answers. Needs no memory; MODEL needs only pes.json and the file with its tokens."""
 import argparse, json, os, socket, stat, sys, tempfile, threading, time, urllib.error, urllib.request as u
-H = os.path.dirname(os.path.dirname(os.path.abspath(__file__))); M = os.path.abspath(sys.argv[1]); mistral = os.path.exists(os.path.join(M, 'tekken.json')); sys.path[:0] = [os.path.join(H, *(['mistral5'] if mistral else []), 'app'), os.path.join(H, 'app')]
+H = os.path.dirname(os.path.dirname(os.path.abspath(__file__))); M = os.path.abspath(sys.argv[1]); mistral = os.path.exists(os.path.join(M, 'tekken.json')); sys.path[:0] = [os.path.join(H, 'engine', 'mistral5' if mistral else 'qwen4'), os.path.join(H, 'app')]
 import tokens, web
 D = tempfile.mkdtemp(); NEXT, SEEN = os.path.join(D, 'next'), os.path.join(D, 'seen'); X = os.path.join(D, 'engine')
 open(X, 'w').write(f'''#!{sys.executable}

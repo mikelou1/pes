@@ -1,16 +1,16 @@
 // The KV cache in the memory of the experts: what is written can be read again, and the graphics part (if there is one) finds and reads the same positions as the processor, on random numbers.   ./test_cache
 #include <random>
 #define main pes_main
-#include "../engine/pes.cpp"
+#include "../engine/qwen4/pes.cpp"
 #undef main
 static std::mt19937 Q(1); static float nrm() { static std::normal_distribution<float> d; return d(Q); } static int bad = 0;
 static void is(bool ok, const char *what, double x = 0) { printf("%s %-90s %.5f\n", ok ? "ok   " : "WRONG", what, x); bad += !ok; }
 int main(int, char **) {
-    const int NF = 3, fi = 1, NT = 40; TP.start(std::max(1, (int)std::thread::hardware_concurrency() - 2)); GpuApi ga; void *lib = dlopen("../engine/gpu/libpes_gpu.dylib", RTLD_NOW); auto o = lib ? (int (*)(GpuApi *, const char *))dlsym(lib, "pes_gpu") : nullptr; const bool gpu = o && o(&ga, "../engine/gpu"); if (!gpu) printf("no graphics part here: only the processor\n");
+    const int NF = 3, fi = 1, NT = 40; TP.start(std::max(1, (int)std::thread::hardware_concurrency() - 2)); GpuApi ga; void *lib = dlopen("../engine/qwen4/gpu/libpes_gpu.dylib", RTLD_NOW); auto o = lib ? (int (*)(GpuApi *, const char *))dlsym(lib, "pes_gpu") : nullptr; const bool gpu = o && o(&ga, "../engine/qwen4/gpu"); if (!gpu) printf("no graphics part here: only the processor\n");
 #define X(k) #k,
     static const char *const nm[] = {PIC_KERNELS(X)};
 #undef X
-    const int k3 = gpu ? ga.more("../engine/gpu/tower.h", nm, 10) + 7 : 0;
+    const int k3 = gpu ? ga.more("../engine/qwen4/gpu/tower.h", nm, 10) + 7 : 0;
     static Net N; for (int i = 0; i < 32; i++) N.inv[i] = std::pow(10000., -i / 32.); for (int i = 0; i < 256; i++) N.S8[i] = Net::scale8(i); N.NF = NF; std::vector<float> qn(256), kn(256); for (float &f : qn) f = 1 + .3 * nrm(); for (float &f : kn) f = 1 + .3 * nrm(); N.ixn.resize(NF * 256); for (float &f : N.ixn) f = 1 + .3 * nrm(); N.ixr.resize((size_t)NF * RG * 128); N.IG = true;
     N.ykv = N.big<float>(NT * 1024); N.yix = N.big<float>((NT + 3) * 640); N.yq = N.big<float>((size_t)NT * H4); N.go = N.big<float>(NT * 4096); Lay &y = N.L[3]; y.fi = fi; y.qn = qn.data(); y.kn = kn.data();
     for (int f = 0; f < 2; f++) for (int P : {30, 2030, 5003, 40001}) {

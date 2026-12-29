@@ -1,7 +1,7 @@
 """python3 tests/test_tools.py MODEL [REFERENCE]: tool calls in the chat format of a model, without starting it. MODEL needs only the file with its tokens.
 REFERENCE: encoding_qwen4.py of the original Qwen4. With it, whole conversations are compared token by token."""
 import importlib.util, json, os, sys
-H = os.path.dirname(os.path.dirname(os.path.abspath(__file__))); M = sys.argv[1]; mistral = os.path.exists(os.path.join(M, 'tekken.json')); sys.path[:0] = [os.path.join(H, *(['mistral5'] if mistral else []), 'app'), os.path.join(H, 'app')]
+H = os.path.dirname(os.path.dirname(os.path.abspath(__file__))); M = sys.argv[1]; mistral = os.path.exists(os.path.join(M, 'tekken.json')); sys.path[:0] = [os.path.join(H, 'engine', 'mistral5' if mistral else 'qwen4'), os.path.join(H, 'app')]
 import tokens, web
 tok = tokens.Tokenizer(os.path.join(M, tokens.WORDS)); S = tok.special; ok = tot = 0
 def check(n, c, x=''):

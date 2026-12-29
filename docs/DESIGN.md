@@ -97,42 +97,60 @@ The parts of an expert lie next to each other, so any run of parts is a single r
 
 ## The program
 
+`app/` is the same for all models. Everything that only one model needs is in `engine/<name>/`, where `<name>` is the name in `pes pull`. Files with the same job have the same name there.
+
 | Place | What is there | Depends on |
 |---|---|---|
-| `app/pes.py` | the commands: builds and starts the engine | nothing |
+| `app/pes.py` | the commands: finds the model and starts its engine | nothing |
 | `app/computer.py` | processor, memory, graphics card and SSD speed of this computer | the system |
-| `app/plan.py` | how much memory may be used and what goes where | nothing |
+| `app/memory.py` | how much memory may be used, and which quality it gives | nothing |
 | `app/models.py`, `options.py` | names, sizes and defaults of all models, the options of the commands | nothing |
 | `app/pull.py`, `ask.py`, `install.sh` | download, the questions of `pes serve`, the command `pes` | nothing |
-| `app/web.py`, `tokens.py` | the OpenAI-compatible addresses and tool calls, tokenizer and chat format | nothing, the tokenizer |
-| `engine/pes.cpp`, `policy.h` | loading and the decisions about the experts | nothing |
-| `engine/answer.h`, `prompt.h`, `prompt_gpu.h` | writing an answer, reading a prompt on the processor and with the GPU | the network |
-| `engine/pictures.h` | puts pictures into a prompt | the network |
-| `engine/keep.h` | saves conversations on the SSD, so only what is new is read | nothing |
-| `engine/networks/qwen4.h` | the network of Qwen4-35B-A3B | the network |
-| `engine/kernels/matrix.h` | threads, formats of core and experts, lists of work | nothing |
-| `engine/kernels/matrix_arm.h`, `neon.h` | the loops for ARM processors (Apple M2 and newer) | the processor |
-| `engine/kernels/matrix_x86.h`, `avx512.h` | the loops for processors with AVX-512 | the processor |
-| `engine/gpu/gpu.h`, `steps.h` | what a graphics card has to offer, and its steps | nothing |
-| `engine/gpu/metal.mm` | the part for Apple GPUs | the graphics card |
-| `engine/gpu/picture.mm`, `picture.h`, `tower.h` | opens a picture and runs the picture part on Apple GPUs | the graphics card, the network |
+| `app/web.py` | the OpenAI-compatible addresses and tool calls | nothing |
+| `engine/shared/keep.h` | saves conversations on the SSD, so only what is new is read | nothing |
 | `models/<name>/pes.json` | sizes, bpw and quality table of a model | the model |
 
-### Adding a processor
+Both models have these files in `engine/qwen4/` and `engine/mistral5/`:
 
-Write `kernels/matrix_<name>.h` with the same functions as `matrix_arm.h` and include it in `matrix.h`. A processor may keep the weights in RAM in its own order. ARM does: the core is put into another order while it is loaded, in the same space. `tests/test_kernels.cpp` compares every loop with a slow version.
+| File | What is there |
+|---|---|
+| `start.py` | `pes serve` and `pes bench`: compiles the engine and starts it |
+| `plan.py` | what goes where in memory, and the settings that follow from it |
+| `tokens.py` | tokenizer and chat format |
+| `pes.cpp` or `pes.mm`, `policy.h` | loading and the decisions about the experts |
+| `answer.h` | writing an answer |
+| `pictures.h` | puts pictures into a prompt |
 
-### Adding a graphics card
+Only Qwen4 calculates on the processor, so `engine/qwen4/` has more:
 
-Fill the functions in `gpu/gpu.h` as `metal.mm` does. The steps in `gpu/steps.h` are shared.
+| Place | What is there | Depends on |
+|---|---|---|
+| `prompt.h`, `prompt_gpu.h` | reading a prompt on the processor and with the GPU | the network |
+| `networks/qwen4.h` | the network of Qwen4-35B-A3B | the network |
+| `kernels/matrix.h` | threads, formats of core and experts, lists of work | nothing |
+| `kernels/matrix_arm.h`, `neon.h` | the loops for ARM processors (Apple M2 and newer) | the processor |
+| `kernels/matrix_x86.h`, `avx512.h` | the loops for processors with AVX-512 | the processor |
+| `gpu/gpu.h`, `steps.h` | what a graphics card has to offer, and its steps | nothing |
+| `gpu/metal.mm` | the part for Apple GPUs | the graphics card |
+| `gpu/picture.mm`, `picture.h`, `tower.h` | opens a picture and runs the picture part on Apple GPUs | the graphics card, the network |
+
+`engine/mistral5/` has `steps.metal` and `pictures.metal` with everything the GPU calculates, and `draft.h` for the draft model. See [MISTRAL5.md](MISTRAL5.md).
 
 ### Adding a model
 
 1. Round it into parts, write `models/<name>/pes.json`, and add one entry to `app/models.py`. Its name, size and settings come from there everywhere.
-2. If its network is different, add `networks/<network>.h` and set `"network": "<network>"` in `pes.json`. Without that entry, `qwen4` is used.
-3. `answer.h` and the prompt files still contain steps of the Qwen4 network. A model with other steps needs its own version of them.
+2. If only its network is different from Qwen4, add `engine/qwen4/networks/<network>.h` and set `"network": "<network>"` in `pes.json`. Without that entry, `qwen4` is used. `answer.h` and the prompt files there still contain steps of the Qwen4 network, so a model with other steps needs its own version of them.
+3. If it needs an engine of its own, make a folder `engine/<name>/` with the files that both models have, and set `"engine": "<name>"` in `pes.json`. `pes` calls `main` in its `start.py`.
+
+### Adding a processor
+
+In `engine/qwen4/`, write `kernels/matrix_<name>.h` with the same functions as `matrix_arm.h` and include it in `matrix.h`. A processor may keep the weights in RAM in its own order. ARM does: the core is put into another order while it is loaded, in the same space. `tests/test_kernels.cpp` compares every loop with a slow version.
 
 A new system needs its own function in `app/computer.py` that returns the same fields as `mac()`.
+
+### Adding a graphics card
+
+In `engine/qwen4/`, fill the functions in `gpu/gpu.h` as `metal.mm` does. The steps in `gpu/steps.h` are shared.
 
 ## Tests
 

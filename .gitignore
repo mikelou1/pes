@@ -1,8 +1,7 @@
 __pycache__/
 .DS_Store
-engine/pes-engine*
-mistral5/engine/pes-engine*
-engine/gpu/*.dylib
+pes-engine*
+*.dylib
 tests/test_kernels
 tests/test_cache
 *.new

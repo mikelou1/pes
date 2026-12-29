@@ -1,7 +1,7 @@
 """python3 tests/test_prompt.py [ADDRESS]: long prompts on a running `pes serve` (start it with --context 8k). A fact is hidden at the start, in the middle or near the end of a long text and must be found."""
 import json, os, socket, sys, time, urllib.request as u
 B = sys.argv[1] if len(sys.argv) > 1 else 'http://127.0.0.1:8000'; H = os.path.dirname(os.path.dirname(os.path.abspath(__file__))); C = '/v1/chat/completions'
-text = ' '.join(open(os.path.join(H, f)).read() for f in ('docs/DESIGN.md', 'README.md', 'app/tokens.py', 'app/web.py')).split(' ')
+text = ' '.join(open(os.path.join(H, f)).read() for f in ('docs/DESIGN.md', 'README.md', 'engine/qwen4/tokens.py', 'app/web.py')).split(' ')
 def ask(m, **k): t = time.time(); r = json.loads(u.urlopen(u.Request(B + C, json.dumps(dict(dict(messages=m, temperature=0, max_tokens=60), **k)).encode(), {'Content-Type': 'application/json'}), timeout=110).read()); return r['choices'][0]['message']['content'], r['usage']['prompt_tokens'], time.time() - t
 for _ in range(200):
     try: u.urlopen(B + '/health'); break
