@@ -175,7 +175,20 @@ The KV cache is what the model remembers of the text. It grows with the text and
 
 Qwen4 on the Mac mini:
 
-The longest text: 110,592 tokens with 4 GB, 259,072 tokens with 5 GB, 406,528 tokens with 6 GB, 555,008 tokens with 7 GB, 702,464 tokens with 8 GB. The speed with long texts is being measured.
+| Memory for the model | 4 GB | 5 GB | 6 GB | 7 GB | 8 GB |
+|---|---|---|---|---|---|
+| Longest text in tokens | 110,592 | 259,072 | 406,528 | 555,008 | 702,464 |
+| *Tokens per second, answer after ...* | | | | | |
+| a short question | **44.5** | **36.9** | **42.6** | **49.4** | **51.6** |
+| 8,000 tokens | **38.9** | **30.9** | **35.3** | **40.2** | **42.5** |
+| 32,000 tokens | **33.0** | **28.4** | **32.9** | **36.1** | **39.4** |
+| 128,000 tokens | / | **19.4** | **25.8** | **27.7** | **29.9** |
+| *Tokens read per second* | | | | | |
+| 8,000 tokens | 321 | 322 | 328 | 325 | 329 |
+| 32,000 tokens | 307 | 305 | 309 | 306 | 310 |
+| 128,000 tokens | / | 271 | 275 | 273 | 277 |
+
+Measured on the Mac mini M4 at the default quality, without thinking. For every length a new conversation starts with the text, then come the eight questions, with answers of 256 tokens. These are runs of their own, so the first line differs a little from the results. Reading 8,000 tokens takes about 25 seconds, 128,000 about 8 minutes. 128,000 tokens do not fit into 4 GB. With 106,000 it writes 24.1 tokens per second. The 4.5 bpw PLE table in these runs was rounded by Unsloth, not by us. It has the same size and format.
 
 The speed with long texts is not measured yet for Mistral. With 8 GB, a text can have up to 704,512 tokens, with 10 GB or more 1,048,576.
 
