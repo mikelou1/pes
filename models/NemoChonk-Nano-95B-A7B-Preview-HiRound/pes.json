@@ -1,0 +1,85 @@
+{
+ "format": "pes",
+ "version": 1,
+ "model": "NemoChonk-Nano-95B-A7B-Preview",
+ "engine": "mistral5",
+ "blocks": 28,
+ "experts_per_block": 512,
+ "experts_per_token": 10,
+ "page": 16384,
+ "parts": [
+  {
+   "bpw": 2.25,
+   "bytes": 1785856,
+   "top1_all_in_memory": 81.5
+  },
+  {
+   "bpw": 3.25,
+   "bytes": 786432,
+   "top1_all_in_memory": 88.2
+  },
+  {
+   "bpw": 4.25,
+   "bytes": 786432,
+   "top1_all_in_memory": 96.4
+  }
+ ],
+ "core_bytes": 2741137920,
+ "draft_bytes": 289042432,
+ "fixed_bytes": 3470000000,
+ "least_expert_bytes": 2500000000,
+ "context_bytes_per_token": 11264,
+ "price": 0.001,
+ "quality": {
+  "4.48": [[0.001, 90.7], [0.0015, 88.8], [0.002, 87.4], [0.003, 84.7]],
+  "6.48": [[0.001, 91.6], [0.0015, 89.6], [0.002, 88.4], [0.003, 86.2]],
+  "7.48": [[0.001, 91.6], [0.0015, 90.5], [0.002, 88.7], [0.003, 86.8]],
+  "13.48": [[0.001, 93.2], [0.0015, 92.1], [0.002, 90.8], [0.003, 89.3]]
+ },
+ "needs": [
+  "core.bin",
+  "core.idx",
+  "words.bin",
+  "draft.bin",
+  "draft.idx",
+  "pairs.bin",
+  "policy.bin",
+  "tekken.json",
+  "experts/E00.bin",
+  "experts/E01.bin",
+  "experts/E02.bin",
+  "experts/E03.bin",
+  "experts/E04.bin",
+  "experts/E05.bin",
+  "experts/E06.bin",
+  "experts/E07.bin",
+  "experts/E08.bin",
+  "experts/E09.bin",
+  "experts/E10.bin",
+  "experts/E11.bin",
+  "experts/E12.bin",
+  "experts/E13.bin",
+  "experts/E14.bin",
+  "experts/E15.bin",
+  "experts/E16.bin",
+  "experts/E17.bin",
+  "experts/E18.bin",
+  "experts/E19.bin",
+  "experts/E20.bin",
+  "experts/E21.bin",
+  "experts/E22.bin",
+  "experts/E23.bin",
+  "experts/E24.bin",
+  "experts/E25.bin",
+  "experts/E26.bin",
+  "experts/E27.bin"
+ ],
+ "end_tokens": [
+  2
+ ],
+ "sampling": {
+  "temperature": 1.0,
+  "top_k": 64,
+  "top_p": 1.0
+ }
+}

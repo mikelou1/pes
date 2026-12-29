@@ -1,10 +1,15 @@
 # pes
 
-Runs Qwen4-35B-A3B on a Mac with 4 to 8 GB of memory for the model. It answers at a local address that works like the OpenAI API.
+Runs models on a Mac that are larger than its memory. It answers at a local address that works like the OpenAI API.
 
-The model has 35 billion weights and does not fit into that memory. `pes` keeps the most useful parts of its experts in memory, reads others from the SSD when that is worth the time, and leaves out what hardly matters.
+| Model | Weights | Memory for the model | Files |
+|---|---|---|---|
+| Qwen4-35B-A3B | 35 billion | 4 to 8 GB | [37 GB](https://huggingface.co/mikelou/Qwen4-35B-A3B-HiRound) |
+| Mistral 5 Nano (NemoChonk-Nano-95B-A7B-Preview) | 95 billion | 8 to 17 GB | [54 GB](https://huggingface.co/mikelou/NemoChonk-Nano-95B-A7B-Preview-HiRound) |
 
-## Results
+The models do not fit into that memory. `pes` keeps the most useful parts of its experts in memory, reads others from the SSD when that is worth the time, and leaves out what hardly matters.
+
+## Results for Qwen4
 
 Mac mini M4 with 16 GB, macOS 15.3.1, its own SSD (about 2 GB/s):
 
@@ -57,11 +62,28 @@ Seconds for about 1,000 tokens on the same Mac mini:
 
 Strata reads faster on macOS 26, which was not tested. On macOS 15 it takes only eight tokens at a time.
 
+## Results for Mistral 5 Nano
+
+MacBook Pro M5 Max with 48 GB, macOS 26.5, where `pes` was limited to that much memory:
+
+| Memory for the model | 8 GB | 10 GB | 11 GB | 17 GB |
+|---|---|---|---|---|
+| Tokens per second | **44.7** | **48.6** | **53.7** | **55.5** |
+| Same next token as the original model | **90.7%** | **90.3%** | **90.0%** | **90.3%** |
+| Seconds to read 1,000 tokens | 3.4 | 2.6 | 2.5 | 2.3 |
+| GB really used | 7.9 | 9.9 | 10.9 | 16.9 |
+
+The SSD of this Mac reads 13 GB/s, several times faster than in most Macs, so others will be slower. **It has not run on a Mac with 16 GB yet.**
+
+Speed is measured on **mostly text**: six questions about text and two about code, with answers of 256 tokens. `pes` guesses tokens ahead with the draft model DFlash2. Same next token: eight web texts of 1,024 tokens. With `--quality 88` and 8 GB it writes 52.8 tokens per second (88.4% the same); with more memory that brings little.
+
 ## What you need
 
-- A Mac with an M2 or newer, or a MacBook Neo. So far it is tested only on an M4 Mac mini with 16 GB.
-- 40 GB of free space on the SSD (80 GB with both PLE tables)
+- A Mac with an M2 or newer, or a MacBook Neo. Tested on an M4 Mac mini with 16 GB (Qwen4) and an M5 Max MacBook Pro (Mistral).
+- Free space on the SSD: 40 GB for Qwen4 (80 GB with both PLE tables), 55 GB for Mistral
 - Python 3.9 or newer and the Command Line Tools of Xcode (`xcode-select --install`)
+
+For Qwen4:
 
 | Mac | 8 GB of RAM | 16 or 18 GB | 24 GB or more |
 |---|---|---|---|
@@ -98,7 +120,13 @@ The model in the format of `pes` (37 GB). The same files serve every memory size
 hf download mikelou/Qwen4-35B-A3B-HiRound --local-dir models/Qwen4-35B-A3B-HiRound
 ```
 
-**Optional: the PLE table in BF16.** The model above already has a PLE table in 4.5 bpw. If you want the original one, `pes` can read it straight from the first 11 files of the original model (42 GB). Keep the two folders next to each other and start `pes` with `--ple BF16`:
+Or Mistral 5 Nano (54 GB). Read its [license](https://huggingface.co/mikelou/NemoChonk-Nano-95B-A7B-Preview-HiRound/blob/main/LICENSE.md) first, it is not a standard one:
+
+```bash
+hf download mikelou/NemoChonk-Nano-95B-A7B-Preview-HiRound --local-dir models/NemoChonk-Nano-95B-A7B-Preview-HiRound
+```
+
+**Optional for Qwen4: the PLE table in BF16.** The model above already has a PLE table in 4.5 bpw. If you want the original one, `pes` can read it straight from the first 11 files of the original model (42 GB). Keep the two folders next to each other and start `pes` with `--ple BF16`:
 
 ```bash
 hf download Qwen/Qwen4-35B-A3B --include "model-0000[1-9]-of-00033.safetensors" "model-0001[01]-of-00033.safetensors" --local-dir models/Qwen4-35B-A3B
@@ -149,9 +177,17 @@ A quarter of the memory always stays free. If you ask for more, `pes` refuses. C
 
 **Not supported yet:** tools, several answers at once.
 
+**Mistral 5 Nano** works the same way:
+
+```bash
+./pes serve models/NemoChonk-Nano-95B-A7B-Preview-HiRound --ram 11GB
+```
+
+It always thinks before it answers. `--think` can be `low` (default), `high` or `max`. `--quality` goes from about 85 to 93. `--no-draft` runs it without the draft model. `--ple`, `--cores` and `--no-gpu` are only for Qwen4, because Mistral has no PLE table and calculates everything on the GPU.
+
 ## Pictures (optional)
 
-Pictures need one more file, `vision.bin` (0.46 GB), in the model folder. It is part of the download. Without it everything else works the same. If you only want text, add `--exclude vision.bin` to the first download.
+Pictures need one more file, `vision.bin` (0.46 GB for Qwen4, 1.7 GB for Mistral), in the model folder. It is part of the download. Without it everything else works the same. If you only want text, add `--exclude vision.bin` to the first download.
 
 Send a picture the way the OpenAI API does, as base64 data in the message:
 
@@ -160,11 +196,11 @@ echo '{"messages": [{"role": "user", "content": [{"type": "image_url", "image_ur
 ```
 
 - PNG, JPEG, WebP, HEIC and GIF (first image) work. Addresses on the web are refused, so `pes` never loads anything from there.
-- A picture becomes up to 1,024 tokens. Add `"detail": "low"` next to `"url"` for up to 256 (faster) or `"detail": "high"` for up to 1,792 (small print). They count towards `--context`.
+- A picture becomes up to 1,024 tokens. Add `"detail": "low"` next to `"url"` for up to 256 (faster) or `"detail": "high"` for up to 1,792 (small print, only Qwen4). They count towards `--context`.
 - The file is read only when a message has a new picture, layer by layer, and does not stay in memory. Text is read and written exactly as without it.
 - Pictures need the GPU, so they do not work with `--no-gpu`.
-- On the Mac mini M4 with 6 GB, the answer starts after 1.5 to 2 seconds for a small picture and after 7 to 8 seconds for a photo (about 1,000 tokens). At most 5.8 GB are in use.
-- In 12 answers to pictures, 93.4% of the 1,633 tokens are what the original model would have picked too.
+- On the Mac mini M4 with 6 GB, Qwen4 starts to answer after 1.5 to 2 seconds for a small picture and after 7 to 8 seconds for a photo (about 1,000 tokens). At most 5.8 GB are in use.
+- In 12 answers of Qwen4 to pictures, 93.4% of the 1,633 tokens are what the original model would have picked too.
 
 ## Measure it yourself
 
@@ -175,6 +211,8 @@ echo '{"messages": [{"role": "user", "content": [{"type": "image_url", "image_ur
 This measures the speed and the agreement with the original model on 16 web texts. The speed on these texts is a little different from the table: about 29, 37 and 45 tokens per second with 6, 7 and 8 GB on the Mac mini. Close other programs while it runs.
 
 ## How it works
+
+This is for Qwen4. What is different for Mistral is in [docs/MISTRAL5.md](docs/MISTRAL5.md).
 
 1. **Cut.** HiRound (hierarchical rounding) stores every expert in four parts, and each part splits the sizes of the one before into finer ones. The first alone is rough (2.125 bits per weight), and each further part makes it more exact, up to 5.125.
 2. **Keep.** The memory holds the parts that avoid the most error per megabyte.
@@ -188,5 +226,6 @@ More in [docs/DESIGN.md](docs/DESIGN.md), also how to add another model, process
 The program is under the MIT license, see [LICENSE](LICENSE).
 
 - The model is [Qwen4-35B-A3B](https://huggingface.co/Qwen/Qwen4-35B-A3B) by the Qwen team (Apache 2.0).
+- [NemoChonk-Nano-95B-A7B-Preview](https://huggingface.co/mistralai/NemoChonk-Nano-95B-A7B-Preview) by Mistral and its draft model [DFlash2](https://huggingface.co/tlwu/NemoChonk-Nano-95B-A7B-DFlash2) by tlwu are under the Mistral 5 Ecosystem Open-Weight License.
 - HiRound builds on [SignRound](https://arxiv.org/abs/2309.05516), which learns how to round every weight.
 - The test texts come from [FineWeb](https://huggingface.co/datasets/HuggingFaceFW/fineweb) (ODC-BY).

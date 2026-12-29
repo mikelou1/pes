@@ -31,7 +31,7 @@ def metal_limit():                              # how much memory Metal lets the
 
 
 def disk_speed(folder, chunk, seconds=.7, threads=8):       # reads pieces as large as an expert part from random places, past the file cache
-    big = max((os.path.join(d, f) for d, _, fs in os.walk(folder) for f in fs), key=os.path.getsize, default=None)
+    big = max((x for d, _, fs in os.walk(folder) for x in (os.path.join(d, f) for f in fs) if os.path.isfile(x)), key=os.path.getsize, default=None)
     if not big or os.path.getsize(big) < 256 * 1024 ** 2: return None
     fd = os.open(big, os.O_RDONLY | getattr(os, 'O_DIRECT', 0)); n = os.path.getsize(big) // chunk - 1
     if sys.platform == 'darwin':                # F_NOCACHE alone still takes what is already in the file cache, so that is dropped first

@@ -127,8 +127,20 @@ def prompt(o, P, exe, sets, text, cores, card):
     got = array.array('i'); got.frombytes(open(q, 'rb').read()); os.remove(q); return dict(by='GPU' if card else 'CPU', ms=float(ms[1]), tokens_per_second=1024e3 / float(ms[1]), top1=100 * sum(x == y for x, y in zip(got, right)) / len(right))
 
 
+def other(args):
+    """Models with an engine of their own: the folder with its name, next to this one"""
+    for x in args[1:]:
+        f = os.path.join(x, 'pes.json')
+        if os.path.isfile(f):
+            e = json.load(open(f)).get('engine', 'qwen4')
+            if e == 'qwen4': return
+            q = os.path.join(HERE, e, 'app', 'pes.py')
+            if not re.fullmatch('[a-z0-9]+', e) or not os.path.exists(q): sys.exit(f'Not possible: this version of pes cannot run "{e}" models. Get the newest one.')
+            os.execv(sys.executable, [sys.executable, q, *args])
+
+
 def main():
-    a = argparse.ArgumentParser(prog='pes', description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter); s = a.add_subparsers(dest='cmd', required=True); b, v = s.add_parser('bench', help='measure speed and top-1 on fixed texts'), s.add_parser('serve', help='answer questions over HTTP')
+    other(sys.argv[1:]); a = argparse.ArgumentParser(prog='pes', description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter); s = a.add_subparsers(dest='cmd', required=True); b, v = s.add_parser('bench', help='measure speed and top-1 on fixed texts'), s.add_parser('serve', help='answer questions over HTTP')
     for p in (b, v):
         p.add_argument('model', help='model folder (with pes.json)'); p.add_argument('--ram', type=size, help='RAM or unified memory to use, for example 6GB (default: what is free, minus a reserve)'); p.add_argument('--no-gpu', dest='vram', action='store_const', const=0, help='read prompts without the GPU, which frees 0.37 GB for the experts')
         p.add_argument('--context', type=tokens, default=1024 if p is b else 8192, help='longest text in tokens, for example 8k'); p.add_argument('--quality', type=float, default=90, help='how many percent of the tokens should be the same as in the original model; lower is faster (default 90; about 80 to 92 is possible)')
