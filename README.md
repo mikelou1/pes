@@ -188,6 +188,8 @@ Qwen4 on the Mac mini:
 | 32,000 tokens | 307 | 305 | 309 | 306 | 310 |
 | 128,000 tokens | / | 271 | 275 | 273 | 277 |
 
+**These speeds are for the default quality: 90%, and about 86% with 4 GB.** A lower `--quality` is faster. With 6 GB and a short question, `pes` writes 51 tokens per second at 88% and 42 at 90%. With long texts, only the default was measured.
+
 Measured on the Mac mini M4 at the default quality, without thinking. For every length a new conversation starts with the text, then come the eight questions, with answers of 256 tokens. These are runs of their own, so the first line differs a little from the results. Reading 8,000 tokens takes about 25 seconds, 128,000 about 8 minutes. 128,000 tokens do not fit into 4 GB. With 106,000 it writes 24.1 tokens per second. The 4.5 bpw PLE table in these runs was rounded by Unsloth, not by us. It has the same size and format.
 
 The speed with long texts is not measured yet for Mistral. With 8 GB, a text can have up to 704,512 tokens, with 10 GB or more 1,048,576.
@@ -241,7 +243,7 @@ Mac mini M4 with 16 GB, macOS 15.3.1, its own SSD (about 2 GB/s):
   <img src="docs/results.png" alt="Five charts for 4 to 8 GB: tokens per second against the share of next tokens that are the same as in the original model, from about 76% to 92%. At the default setting, pes writes 45.9 tokens per second with 4 GB at 85.8%, and 36.4, 42.0, 47.2 and 50.1 with 5 to 8 GB near 90%. With 6, 7 and 8 GB, Strata 0.2.44 writes 7.9, 10.2 and 11.8, llama.cpp 6.6, 7.5 and 8.5. oMLX writes 8.1, 8.8 and 10.0 at 86.4%.">
 </picture>
 
-Further up is faster, further right is closer to the original model. Every point of `pes` is one setting of `--quality`, and the large one is the default: 90%, and about 86% with 4 GB. With 4 and 5 GB, only `pes` was tested.
+Further up is faster, further right is closer to the original model. Every point of `pes` is one setting of `--quality`, and the large one is the default: 90%, and about 86% with 4 GB (see [What 90% means](#what-90-means)). With 4 and 5 GB, only `pes` was tested.
 
 **Missing experts really come from the SSD.** `pes` switches off the macOS file cache for them, so recently read experts are not kept in RAM outside the limit. We checked it with the counter of macOS, with 6, 7 and 8 GB: all requested data was read from the SSD, and none of the expert file was in the cache.
 
@@ -276,6 +278,17 @@ PLE table (the n-gram table on the SSD): `pes` was measured with the original on
 With 6 to 8 GB, the agreement of `pes` and Strata is from 16 texts, all other values are from four. "–" was not tested. macOS kept another 4 to 5.5 GB of oMLX's files in free RAM, which is not counted.
 
 </details>
+
+### What 90% means
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/quants_dark.png">
+  <img src="docs/quants.png" alt="What a share of same next tokens means in normal quantization, against the bits per weight of the whole model. Unsloth Dynamic recipe: 71.5% at 2.10 bpw (IQ1_S), 78.8% at 2.59 (IQ2_XXS), 84.8% at 3.32 (IQ2_M), 89.2% at 4.30 (Q3_K_XL), 91.9% at 5.25 (Q4_K_M), 92.0% at 5.50 (Q4_K_XL). llama-quantize: 62.6% at 2.95 bpw (Q2_K), 72.7% at 3.84 (Q3_K_M), 88.2% at 4.86 (Q4_K_M), 91.1% at 5.69 (Q5_K_M). Lines mark pes with 5 to 8 GB at 90% and with 4 GB at 86%.">
+</picture>
+
+At 90%, `pes` is as close to the original as a normal quantization with about 4.6 bits per weight, between Q3_K_XL and Q4_K_M of Unsloth. That needs about 20 GB of memory, `pes` 5 to 8 GB. 86% is like about 3.6 bits per weight (16 GB).
+
+The normal files were measured on 128 web texts of 1,024 tokens, `pes` on 4 to 16 of them. The Unsloth files were rebuilt from their recipe with the rounding of llama.cpp, and all files got our importance table, so the original files can differ a little. Unsloth's own numbers come from other texts. The PLE table is not counted.
 
 ### Reading a long question
 
