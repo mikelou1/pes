@@ -1,6 +1,6 @@
 # Install pes on a Mac
 
-Steps for an AI agent that installs `pes` for someone. `pes` runs models that are larger than the memory of the Mac and answers at a local address in the format of the OpenAI API. Every command here works without questions in between.
+Steps for an AI agent that installs `pes` for someone. `pes` is an MoE inference engine for Macs. It runs models that are larger than the memory and answers at a local address in the format of the OpenAI API. Every command here works without questions in between.
 
 **Ask the user first:**
 - which model, before you download 37 or 54 GB

@@ -3,7 +3,7 @@ import argparse, importlib.util, json, os, signal, socket, time
 import color, models, options, pull
 from computer import GB, GIB, Refuse, mac
 from memory import ram_budget, usual
-from section import BOLD, CORE, EXPERTS, GREEN, KV, PLAIN, RED, SIDE, Section, bar, names, warn
+from section import BOLD, CORE, EXPERTS, GREEN, KV, PLAIN, RED, SIDE, YELLOW, Section, bar, names, warn
 
 LENGTHS = [1 << i for i in range(13, 21)]       # the steps of the context
 ROWS = ('Model', 'Memory', 'Pictures', 'Context', 'KV cache', 'Quality', 'Effort', 'LM Studio', 'Port')
@@ -219,17 +219,17 @@ class Setup:
         return L + [(3, []), (0, [('  ', PLAIN)] + bar(max(10, min(50, width - len(end) - 6)), s.hard, [(b, c, x) for _, b, c, x in parts], s.now) + [(end, PLAIN)]), (1, [('  ', PLAIN)] + names(parts, '(context full)')), (1, [(f'  {note}', tone)] if note else []), (3, []), (2, [('  Enter takes it   Esc keeps the old value' if typed else f'  up/down row   left/right change   or type a {TYPE.get(ROWS[at], "value")}   Enter start   Esc quit', SIDE)])]
 
     def pace(s, q, top1):
-        """What the quality means for the speed, from the measured speeds: against the default with this memory"""
-        lo, hi = models.MODELS[s.k]['quality']; d = models.quality(s.k, s.ram); base = models.pace(s.k, s.ram, d)
-        def times(x): v = models.pace(s.k, s.ram, x); return v and base and v / base
-        near = lambda f: f'{round(f * 20) / 20:g}x'
-        if top1 is not None and top1 < q - .05: return [(f'{top1:.1f}% is the most with this memory', PLAIN)]
+        """How fast this quality is against the default with this memory, from the measured speeds. Outside of what was measured, the nearest measured value is a limit"""
+        S = models.MODELS[s.k]['speeds']; ram = min(max(s.ram, min(S) * GB), max(S) * GB); d = models.quality(s.k, s.ram); at = lambda x: models.pace(s.k, ram, x) / models.pace(s.k, ram, d); Q = [x for x in range(100) if models.pace(s.k, ram, x)]
+        more = s.ram > ram; most = f'{top1:.1f}% is the most' if top1 is not None and top1 < q - .05 else ''      # more: more memory than measured, there a lower quality gains less
+        def times(f, limit=''): n = round(f * 20) / 20; return f'{n:g}x', GREEN if n > 1 or limit == 'more than' else YELLOW if n < 1 or limit == 'less than' else PLAIN
         if q == d:
-            L = [(x, f) for x in (next((x for x in (86, lo) if x < d and times(x)), None), next((x for x in range(int(hi), int(d), -1) if times(x)), None)) if x and (f := times(x))]
-            return [(', '.join(f'{x}%: ' + 'about ' * (i == 0) + near(f) + ' as fast' * (i == 0) for i, (x, f) in enumerate(L)) or 'lower is faster', PLAIN)]
-        f = times(q)
-        if not f: return (warn if q < 86 and q < d else lambda x: [(x, PLAIN)])('lower is faster' + ', but less exact' * (q < d))
-        t = f'about as fast as {d:g}%' if .96 <= f <= 1.04 else f'about {near(f)} as fast as {d:g}%'; return (warn if f < .8 or q < min(86, d) else lambda x: [(x, PLAIN)])(t + ', less exact' * (q < d))
+            x = 86 if d > 86 else Q[0]; first = [(f'{x}%: {"up to" if more else "about"} ', PLAIN), times(at(x))]
+            return [(most + ', ', PLAIN)] + first if most else first + [(' as fast', PLAIN)] + ([(f', {Q[-1]}%: ', PLAIN), times(at(Q[-1]))] if Q[-1] > d else [])
+        f = at(min(max(q, Q[0]), Q[-1])); word = 'about' if Q[0] <= q <= Q[-1] or more or most and top1 <= Q[-1] + .05 else 'more than' if q < Q[0] else 'less than'; end = f', {most}' if most else ', less exact' * (q < d)
+        if word == 'about' and .96 <= f <= 1.04: return [(f'about as fast as {d:g}%{end}', PLAIN)]
+        if more and f > 1 and q >= Q[0]: word = 'up to'
+        return [(word + ' ', PLAIN), times(f, word), (' as fast' + f' as {d:g}%' * (not most) + end, PLAIN)]
 
     def host(s): return next((s.args[i + 1] for i, x in enumerate(s.args[:-1]) if x == '--host'), next((x.split('=', 1)[1] for x in s.args if x.startswith('--host=')), '127.0.0.1'))
 

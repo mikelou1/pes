@@ -1,6 +1,6 @@
 # pes
 
-Runs models on a Mac that are larger than its memory. It answers at a local address that works like the OpenAI API.
+An MoE inference engine for Macs. It runs models that are larger than the memory. It answers at a local address that works like the OpenAI API.
 
 **Installing with an AI agent?** Give it this line. The steps are in [AGENTS.md](AGENTS.md).
 
@@ -108,7 +108,7 @@ pes serve qwen4
 **This first shows all settings** and what they mean for the memory:
 
 ```
-  pes 7   Apple M4, 16 GB
+  pes 8   Apple M4, 16 GB
 > Model       < Qwen4-35B-A3B >      ready
   Memory      < 6 GB >               9.1 GB can be used now, at most 11.4 GB
   Pictures    < on >                 no extra memory
@@ -127,7 +127,7 @@ pes serve qwen4
 
 Enter starts it. The arrow keys stop where a setting is not possible, and it says why. The `:` marks how much memory can be used right now. A red note is a disadvantage of what you chose, for example a port that another program uses.
 
-How much faster a lower quality is comes from the measured speeds after short questions: Qwen4 on a Mac mini M4, NemoChonk-Nano on a MacBook Pro M5 Max. Other Macs differ.
+The Quality row compares the speed with the default quality for this memory: green is faster, yellow is slower. The numbers come from measured speeds after short questions: Qwen4 on a Mac mini M4, NemoChonk-Nano on a MacBook Pro M5 Max. Other Macs differ. For settings that were not measured, it says "more than", "less than" or "up to".
 
 With an option it starts at once, for example `pes serve qwen4 --ram 6GB`. After the settings, `pes` prints this line with your values for the next time.
 
