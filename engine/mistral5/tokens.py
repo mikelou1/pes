@@ -1,8 +1,7 @@
 """Text to tokens and back, and the chat format of Mistral 5. Python only, nothing to install."""
-import base64, functools, json, re, sys, unicodedata
+import base64, functools, json, marshal, re, subprocess, sys, unicodedata
 
 
-@functools.lru_cache(None)
 def classes(*kinds):                               # character ranges of Unicode groups such as L or Lu: Python's re does not know \p{L}
     r, a = [], None
     for c in range(sys.maxunicode + 2):
@@ -12,39 +11,54 @@ def classes(*kinds):                               # character ranges of Unicode
     return ''.join(f'\\U{x:08x}' + (f'-\\U{y:08x}' if y > x else '') for x, y in r)
 
 
+def read(file):
+    """The file with the words of the model -> (words by number, special tokens, how a text is split)"""
+    with open(file, encoding='utf-8') as f: d = json.load(f)
+    n = d['config']['default_num_special_tokens']; V = d['vocab'][:d['config']['default_vocab_size'] - n]; words = [b''] * (n + len(V))      # the first n are special tokens, which are not part of a text
+    for t in V: words[n + t['rank']] = base64.b64decode(t['token_bytes'])
+    p = d['config']['pattern']; W = '\\t-\\r\\x1c-\\x20\\x85\\xa0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000'.replace('\\x1c-\\x20', ' '); known = {}      # white space as the original defines it
+    p = re.sub(r'\\p\{(\w+)\}', lambda m: '\0' + m[1] + '\1', p); out, inside, i = '', False, 0
+    while i < len(p):                               # \p{..} and \s inside and outside of [ ]
+        c = p[i]
+        if c == '\0':
+            j = p.index('\1', i); k = p[i + 1:j]; i = j + 1
+            if k not in known: known[k] = classes(k)
+            out += known[k] if inside else f'[{known[k]}]'; continue
+        if c == '\\': x = p[i:i + 2]; out += {'\\s': W if inside else f'[{W}]', '\\S': f'[^{W}]'}.get(x, x); i += 2; continue
+        if c == '[': inside = True
+        elif c == ']': inside = False
+        out += c; i += 1
+    return words, {t['token_str']: t['rank'] for t in d['special_tokens']}, out
+
+
+def lean(file):
+    """The same, read by another process: what reading needs, up to half a GB, is never part of this one"""
+    q = subprocess.run([sys.executable, __file__, file], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL); return read(file) if q.returncode else marshal.loads(q.stdout)
+
+
 class Tokenizer:
     def __init__(s, file):
-        d = json.load(open(file, encoding='utf-8')); n = d['config']['default_num_special_tokens']; s.rank = {base64.b64decode(t['token_bytes']): t['rank'] for t in d['vocab'][:d['config']['default_vocab_size'] - n]}; s.first = n
-        s.special = {t['token_str']: t['rank'] for t in d['special_tokens']}; s.bytes = {r + n: b for b, r in s.rank.items()}
-        p = d['config']['pattern']; W = '\\t-\\r\\x1c-\\x20\\x85\\xa0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000'.replace('\\x1c-\\x20', ' ')      # white space as the original defines it
-        p = re.sub(r'\\p\{(\w+)\}', lambda m: '\0' + m[1] + '\1', p); out, inside, i = '', False, 0
-        while i < len(p):                           # \p{..} and \s inside and outside of [ ]
-            c = p[i]
-            if c == '\0': j = p.index('\1', i); k = classes(p[i + 1:j]); out += k if inside else f'[{k}]'; i = j + 1; continue
-            if c == '\\': x = p[i:i + 2]; out += {'\\s': W if inside else f'[{W}]', '\\S': f'[^{W}]'}.get(x, x); i += 2; continue
-            if c == '[': inside = True
-            elif c == ']': inside = False
-            out += c; i += 1
-        s.split = re.compile(out); s.word = functools.lru_cache(20000)(s._word)
+        s.words, s.special, split = lean(file); s.split = re.compile(split); s.word = functools.lru_cache(20000)(s._word); s.rank = {w: i for i, w in enumerate(s.words) if w}      # the number of a word is its rank, too
 
     def _word(s, w):
-        if w in s.rank: return (s.rank[w] + s.first,)
+        if w in s.rank: return (s.rank[w],)
         p = [w[i:i + 1] for i in range(len(w))]
         while len(p) > 1:
             r, i = min((s.rank.get(p[i] + p[i + 1], 1 << 30), i) for i in range(len(p) - 1))
             if r == 1 << 30: break
             p[i:i + 2] = [p[i] + p[i + 1]]
-        return tuple(s.rank[x] + s.first for x in p)
+        return tuple(s.rank[x] for x in p)
 
     def encode(s, text): return [i for m in s.split.finditer(text) for i in s.word(m[0].encode('utf-8', 'replace'))]      # special tokens written in the text stay ordinary text
-    def decode(s, ids): return b''.join(s.bytes.get(i, b'') for i in ids).decode('utf-8', 'replace')
+    def piece(s, i): return s.words[i] if 0 <= i < len(s.words) else b''
+    def decode(s, ids): return b''.join(map(s.piece, ids)).decode('utf-8', 'replace')
 
 
 class Stream:
     """Text of a growing answer. A character of several tokens is held back until it is complete."""
     def __init__(s, tok): s.tok, s.b = tok, b''
     def add(s, i):
-        s.b += s.tok.bytes.get(i, b''); n = len(s.b)
+        s.b += s.tok.piece(i); n = len(s.b)
         for k in range(1, min(4, n) + 1):
             c = s.b[n - k]
             if c & 0xC0 == 0x80: continue
@@ -147,3 +161,6 @@ class Reply:
         return r + [(dict(think='reasoning_content', arguments='arguments').get(s.at, 'content'), s.t.add(t))]
 
     def rest(s): x = s.t.rest(); return s.first + ([('content', s.b + x)] if s.at == 'name' else [(dict(think='reasoning_content', arguments='arguments').get(s.at, 'content'), x)])
+
+
+if __name__ == '__main__': marshal.dump(read(sys.argv[1]), sys.stdout.buffer)      # see lean()

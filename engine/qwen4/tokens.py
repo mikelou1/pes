@@ -1,5 +1,5 @@
 """Text to tokens and back, and the chat format of Qwen4. Python only, nothing to install."""
-import functools, json, re, sys, unicodedata
+import functools, json, marshal, re, subprocess, sys, unicodedata
 
 
 def classes(*kinds):                               # character ranges of Unicode groups such as L (letters): Python's re does not know \p{L}
@@ -11,23 +11,34 @@ def classes(*kinds):                               # character ranges of Unicode
     return ''.join(f'\\U{x:08x}' + (f'-\\U{y:08x}' if y > x else '') for x, y in r)
 
 
+def read(file):
+    """The file with the words of the model -> (words by number, pairs that belong together by rank, special tokens, how a text is split)"""
+    with open(file, encoding='utf-8') as f: d = json.load(f)
+    m = d['model']; b = [*range(33, 127), *range(161, 173), *range(174, 256)]; back = {chr(x): x for x in b}; back.update({chr(256 + n): x for n, x in enumerate(x for x in range(256) if x not in b)})      # every byte has a printable character in this file
+    word = lambda t: bytes(back[c] for c in t); S = {t['content']: t['id'] for t in d['added_tokens']}; words = [b''] * (max(*m['vocab'].values(), *S.values()) + 1)
+    for t, i in m['vocab'].items(): words[i] = word(t)
+    for t, i in S.items(): words[i] = t.encode()
+    L, M, N = classes('L'), classes('M'), classes('N'); W = '\\t-\\r \\x85\\xa0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000'      # W: white space as the original tokenizer defines it
+    return words, [BETWEEN.join(map(word, x.split(' ') if isinstance(x, str) else x)) for x in m['merges']], S, f"(?:'[sS\u017f]|'[tT]|'[rR][eE]|'[vV][eE]|'[mM]|'[lL][lL]|'[dD])|[^\\r\\n{L}{N}]?[{L}{M}]+|[{N}]| ?[^{W}{L}{M}{N}]+[\\r\\n]*|[{W}]*[\\r\\n]+|[{W}]+(?![^{W}])|[{W}]+"
+
+
+def lean(file):
+    """The same, read by another process: what reading needs, more than 0.1 GB, is never part of this one"""
+    q = subprocess.run([sys.executable, __file__, file], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL); return read(file) if q.returncode else marshal.loads(q.stdout)
+
+
+BETWEEN = b'\xff'                                 # between the two halves of a pair: a byte that no text has
+
+
 class Tokenizer:
     def __init__(s, file):
-        d = json.load(open(file, encoding='utf-8')); m = d['model']; s.vocab = m['vocab']; s.rank = {tuple(x.split(' ')) if isinstance(x, str) else tuple(x): i for i, x in enumerate(m['merges'])}
-        s.special = {t['content']: t['id'] for t in d['added_tokens']}
-        b = [*range(33, 127), *range(161, 173), *range(174, 256)]; s.chr = {x: chr(x) for x in b}; n = 0      # every byte has a printable character in the word list
-        for x in range(256):
-            if x not in s.chr: s.chr[x] = chr(256 + n); n += 1
-        back = {c: x for x, c in s.chr.items()}; s.bytes = {i: bytes(back[c] for c in t) for t, i in s.vocab.items()}; s.bytes.update({i: t.encode() for t, i in s.special.items()})
-        L, M, N = classes('L'), classes('M'), classes('N'); W = '\\t-\\r \\x85\\xa0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000'      # W: white space as the original tokenizer defines it
-        s.split = re.compile(f"(?:'[sS\u017f]|'[tT]|'[rR][eE]|'[vV][eE]|'[mM]|'[lL][lL]|'[dD])|[^\\r\\n{L}{N}]?[{L}{M}]+|[{N}]| ?[^{W}{L}{M}{N}]+[\\r\\n]*|[{W}]*[\\r\\n]+|[{W}]+(?![^{W}])|[{W}]+")
-        s.word = functools.lru_cache(20000)(s._word)
+        s.words, pairs, s.special, split = lean(file); s.split = re.compile(split); s.word = functools.lru_cache(20000)(s._word); n = list(range(max(len(s.words), len(pairs)))); s.rank = dict(zip(pairs, n)); special = set(s.special.values()); s.vocab = {w: i for i, w in zip(n, s.words) if w and i not in special}
 
     def _word(s, w):
         if w in s.vocab: return (s.vocab[w],)
-        p = list(w)
+        p = [w[i:i + 1] for i in range(len(w))]
         while len(p) > 1:
-            r, i = min((s.rank.get((p[i], p[i + 1]), 1 << 30), i) for i in range(len(p) - 1))
+            r, i = min((s.rank.get(p[i] + BETWEEN + p[i + 1], 1 << 30), i) for i in range(len(p) - 1))
             if r == 1 << 30: break
             a, b, q, i = p[i], p[i + 1], [], 0
             while i < len(p):
@@ -36,17 +47,16 @@ class Tokenizer:
             p = q
         return tuple(s.vocab[x] for x in p)
 
-    def encode(s, text):                           # special tokens written in the text stay ordinary text
-        return [i for w in s.split.findall(text) for i in s.word(''.join(s.chr[b] for b in w.encode('utf-8', 'replace')))]
-
-    def decode(s, ids): return b''.join(s.bytes.get(i, b'') for i in ids).decode('utf-8', 'replace')
+    def encode(s, text): return [i for m in s.split.finditer(text) for i in s.word(m[0].encode('utf-8', 'replace'))]      # special tokens written in the text stay ordinary text
+    def piece(s, i): return s.words[i] if 0 <= i < len(s.words) else b''
+    def decode(s, ids): return b''.join(map(s.piece, ids)).decode('utf-8', 'replace')
 
 
 class Stream:
     """Text of a growing answer. A character of several tokens is held back until it is complete."""
     def __init__(s, tok): s.tok, s.b = tok, b''
     def add(s, i):
-        s.b += s.tok.bytes.get(i, b''); n = len(s.b)
+        s.b += s.tok.piece(i); n = len(s.b)
         for k in range(1, min(4, n) + 1):
             c = s.b[n - k]
             if c & 0xC0 == 0x80: continue
@@ -207,3 +217,6 @@ class Reply:
         x = s.t.rest()
         if s.at in ('text', 'think'): return [('content' if s.at == 'text' else 'reasoning_content', x)]
         return [('content', '<tool_call>' + s.b + x)] if s.name is None and (s.b + x).strip() else []      # a call that ends before it has begun is left out
+
+
+if __name__ == '__main__': marshal.dump(read(sys.argv[1]), sys.stdout.buffer)      # see lean()
