@@ -7,15 +7,17 @@
 #include <sys/uio.h>
 #include <unistd.h>
 #include <cerrno>
+#include <cstdio>
 #include <functional>
 #include <list>
 #include <memory>
+#include <string>
 struct Keep {
     struct Shot { int p, at; bool mark; };                                                      // state after p tokens, its number in the file; marks (the end of a system prompt) stay
     using Pics = std::vector<std::pair<int, uint64_t>>;                                          // pictures of a text: place and what they show
     struct Talk { int fd = -1; std::vector<int> t; Pics pics; int kv = 0, last = 0; std::vector<Shot> s; double used = 0; ~Talk() { if (fd >= 0) close(fd); } };      // kv: positions of the KV cache in the file; last: end of the last prompt
     struct Hit { Talk *t = nullptr; int p = 0; bool live = false, on = false; };                 // live: it is in RAM; on: the same conversation goes on, else a new one starts with the same words
-    static constexpr int MOST = 8, SHORT = 512, STEP = 16384; int per = 1; double limit = 0, wrote = 0, seen = 0; std::string dir; std::list<std::unique_ptr<Talk>> all; Talk *cur = nullptr; size_t zs = 0, zk = 0;
+    static constexpr int MOST = 8, SHORT = 512, STEP = 16384, TALKS = 16; int per = 1; double limit = 0, wrote = 0, seen = 0; std::string dir; std::list<std::unique_ptr<Talk>> all; Talk *cur = nullptr; size_t zs = 0, zk = 0;
     // what a model has to say about itself
     std::function<std::vector<iovec>(int)> state;                                               // everything it needs to go on after p tokens, besides the KV cache
     std::function<std::vector<iovec>(int)> slab;                                                // one stretch of the KV cache, `per` positions long
@@ -39,7 +41,7 @@ struct Keep {
     size_t size(const Talk &t) const { return t.s.size() * zs + (size_t)((t.kv + per - 1) / per) * zk; }
     void drop(Talk *t) { if (t == cur) cur = nullptr; all.remove_if([&](auto &x) { return x.get() == t; }); }
     bool room(size_t need, const Talk *not_) {                                                  // the conversation that rested longest makes room
-        for (;;) { double u = need; Talk *old = nullptr; for (auto &t : all) { u += size(*t); if (t.get() != cur && t.get() != not_ && (!old || t->used < old->used)) old = t.get(); } if (u <= limit && all.size() <= 16) return true; if (!old) return u <= limit; drop(old); } }
+        for (;;) { double u = need; Talk *old = nullptr; for (auto &t : all) { u += size(*t); if (t.get() != cur && t.get() != not_ && (!old || t->used < old->used)) old = t.get(); } if (u <= limit && all.size() <= TALKS) return true; if (!old) return u <= limit; drop(old); } }
     Talk *fresh() { all.push_back(std::make_unique<Talk>()); cur = all.back().get(); return cur; }
     bool file(Talk &t) {
         if (t.fd >= 0) return true; std::string f = dir + "/pes_XXXXXX"; t.fd = mkstemp(&f[0]); if (t.fd < 0) return false; unlink(f.c_str());
@@ -69,5 +71,7 @@ struct Keep {
     double clock = 0; int shared = 0;                                                            // shared: where this text parts from the earlier ones. Other texts will probably part from it there, too, so its state is worth keeping
     std::vector<int> stops(std::vector<int> marks, int n, int np) const {                         // the places between n and np where the state is worth keeping
         marks.push_back(shared); std::sort(marks.begin(), marks.end()); std::vector<int> v; int last = std::max(n, newest()); for (int m : marks) if (m - last >= SHORT && m < np - 1) v.push_back(last = m); return v; }
+    // One line for the program that shows what goes on: s <tokens read> <of> <conversations on the SSD> <of> <MB of them> <MB they may take> <MB of the KV cache> <MB for experts> <MB read from the SSD since the start>
+    std::string line(int done, int of, double cache, double experts, double read) const { int k = 0; double u = 0; for (auto &t : all) { const size_t z = size(*t); k += z > 0; u += z; } char b[200]; snprintf(b, sizeof b, "s %d %d %d %d %.1f %.1f %.1f %.1f %.1f", done, of, k, TALKS, u / 1e6, limit / 1e6, cache, experts, read); return b; }
     int newest() const { int p = 0; if (cur) for (auto &x : cur->s) p = std::max(p, x.p); return p; }
 };

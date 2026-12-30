@@ -28,7 +28,7 @@ def prepare(o):
     ssd = min(max(disk_speed(o.model, d['parts'][0]['bytes']) or 1e9, 2e8), 2e10) / 1e9; faster = min(max(ssd / d.get('price_ssd', 2.2), .2), 6)      # the prices were found for one speed of the SSD; a faster one brings more in a millisecond
     low = min(experts, d['least_expert_bytes']); table = {}                   # a long text takes memory from the experts, and with less memory the same quality has another price
     for i in range(9): e = low + (experts - low) * i / 8; table[f'gb{i}'], table[f'price{i}'] = e / GB, price(d, e, o.quality)[0] * faster
-    speed, tip = models.ssd('mistral5', ssd); print(f'SSD        read when needed, {speed}\n' + (tip + '\n' if tip else '') + (f'With this memory: {aim(q, o.quality)}\n' if q else ''), flush=True); o.normal = models.normal('mistral5', r, o, ssd)
+    speed, tip = models.ssd('mistral5', ssd); print(f'SSD        read when needed, {speed}\n' + (tip + '\n' if tip else '') + (f'With this memory: {aim(q, o.quality)}\n' if q else ''), flush=True); o.most, o.normal = r, models.normal('mistral5', r, o, ssd)
     return d, dict(ram_gb=r / GB, price=table['price8'], mbms=ssd * 1000, draft=int(not o.no_draft), kv4=int(o.kv == 'nvfp4'), chunk=512, **table), q, build()      # chunk: tokens of a prompt that are calculated at once. The experts are read once for up to 8,192 tokens
 
 

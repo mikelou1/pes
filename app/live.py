@@ -1,0 +1,58 @@
+"""What goes on while `pes serve` runs, for GET /stats. Nothing is measured while nothing happens."""
+import collections, os, time
+import running
+
+
+class Meter:
+    """How fast the program reads and writes right now. Its clock for writing runs only from the first to the last token of an answer, so tools, waiting and reading do not count."""
+    SPAN, ENOUGH, LONG, STEP = 2, 10, 100, .002      # the speed of writing is that of the last SPAN seconds, once an answer has ENOUGH tokens. The speed of reading needs LONG tokens. Tokens that come within STEP seconds were written in one step
+
+    def __init__(s, now=time.monotonic, poke=lambda: None):
+        s.now, s.poke, s.state = now, poke, 'waiting'; s.clock = s.count = s.mark = s.new = s.chat = 0; s.head, s.steps = True, collections.deque([[0, 0]])      # steps: [clock, tokens until then]
+        s.write = s.read = s.each = s.right = None; s.start = s.base = None; s.done = s.of = s.ssd = 0; s.chats = s.most = s.saved = s.room = s.kv = s.experts = 0; s.total = dict(answers=0, read=0, written=0)
+
+    def begin(s, n):
+        """The program gets a text of n tokens"""
+        s.state, s.start, s.base, s.done, s.of, s.new, s.chat = 'reading', None, None, 0, 0, 0, n; s.poke()
+
+    def status(s, line):
+        """A line of the program, see engine/shared/keep.h"""
+        t = s.now(); done, of, s.chats, s.most, s.saved, s.room, s.kv, s.experts, s.ssd = map(float, line.split()[1:10])
+        if s.state == 'reading':
+            if s.start is None: s.start = t, done
+            s.done, s.of, s.chat, s.base = done, of, int(of), s.ssd; s.reads(t)
+        s.poke()
+
+    def reads(s, t):
+        if s.start and s.done - s.start[1] >= s.LONG and t > s.start[0]: s.read = (s.done - s.start[1]) / (t - s.start[0])
+
+    def token(s):
+        t = s.now(); s.new += 1; s.chat += 1
+        if s.state == 'reading': s.done = s.of; s.reads(t); s.state, s.mark, s.head = 'writing', t, True; s.poke(); return
+        if t - s.mark >= s.STEP: s.clock += t - s.mark; s.mark, s.head = t, False; s.steps.append([s.clock, s.count])
+        if not s.head: s.count += 1; s.steps[-1][1] = s.count      # what comes with the first token took no time that is known
+        while len(s.steps) > 2 and s.steps[1][0] <= s.clock - s.SPAN: s.steps.popleft()
+        if s.new >= s.ENOUGH and s.clock > s.steps[0][0]: s.write = (s.count - s.steps[0][1]) / (s.clock - s.steps[0][0])
+        s.poke()
+
+    def end(s, r=None):
+        """The program is done with it -> MB read from the SSD while it wrote"""
+        mb = s.ssd - s.base if s.state == 'writing' and s.base is not None else None; s.state = 'waiting'
+        s.total['answers'] += s.new > 0; s.total['read'] += int(s.done - s.start[1]) if s.start else 0; s.total['written'] += s.new
+        if s.new >= s.ENOUGH:
+            if mb is not None: s.each = mb / s.new
+            if r and r['guesses']: s.right = r['right'] / r['guesses']
+        s.poke(); return mb
+
+
+def normal(o, tokens):
+    """MB per token that the SSD should have to deliver in a text of this length: (GB of the measurement, MB), or None"""
+    n = getattr(o, 'normal', None); return n and (n[0], n[2] if tokens > 65536 else n[1])
+
+
+def stats(engine, o, name):
+    """Everything as numbers. No text of a conversation"""
+    m, now = engine.meter, engine.now; state = 'stopped' if engine.p.poll() is not None else m.state if now else 'paused' if engine.line else 'waiting'; used = running.memory(os.getpid()) + running.memory(engine.p.pid); kv, experts = int(m.kv * 1e6), int(m.experts * 1e6); n = normal(o, m.chat); left = m.of - m.start[1] if m.start else 0
+    return dict(model=name, state=state, progress=round((m.done - m.start[1]) / left, 3) if state == 'reading' and left > 0 else None, waiting=len(engine.line), memory=dict(used=used, limit=getattr(o, 'most', None), core=max(0, used - experts - kv), experts=experts, kv_cache=kv),
+        writing=dict(tokens_per_second=m.write and round(m.write, 1), now=state == 'writing'), reading=dict(tokens_per_second=m.read and round(m.read, 1), now=state == 'reading'), chat=dict(tokens=m.chat, limit=o.context), saved=dict(chats=int(m.chats), most=int(m.most), bytes=int(m.saved * 1e6), limit=int(m.room * 1e6)),
+        ssd=dict(mb_per_token=m.each and round(m.each, 1), normal=n and n[1]), guesses_right=m.right and round(m.right, 3), total=dict(m.total))

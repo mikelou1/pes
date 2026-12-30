@@ -67,7 +67,7 @@ def prepare(o):
         if o.quality < models.QUALITY: P['notes'].append(models.why(o.quality, ram))
     if not o.dry_run and ready and not have: missing.append('the PLE table' + (f' in {o.ple}' if o.ple else '') + '. `pes pull qwen4` gets what is missing')
     if o.dry_run: missing = []
-    real = disk_speed(o.model, d['parts'][0]['bytes']) if not o.ssd_limit and P['ssd'] > 0 and not missing else None; ssd = o.ssd_limit / 1e9 if o.ssd_limit else max(.05, min((real or 1e9) / 1e9, 20)); speed, tip = models.ssd('qwen4', real / 1e9) if real else (f'held to {ssd:g} GB/s' if o.ssd_limit else '', ''); P['tip'] = tip; show(m, d, P, speed); o.normal = models.normal('qwen4', ram, o, ssd)
+    real = disk_speed(o.model, d['parts'][0]['bytes']) if not o.ssd_limit and P['ssd'] > 0 and not missing else None; ssd = o.ssd_limit / 1e9 if o.ssd_limit else max(.05, min((real or 1e9) / 1e9, 20)); speed, tip = models.ssd('qwen4', real / 1e9) if real else (f'held to {ssd:g} GB/s' if o.ssd_limit else '', ''); P['tip'] = tip; show(m, d, P, speed); o.most, o.normal = ram, models.normal('qwen4', ram, o, ssd)
     if o.dry_run: print('With this memory: ' + aim(price(d, P['base'] + P['levels'][0]['experts'], o.quality)[1], o.quality)); sys.exit()
     if not ready: raise Refuse(f'the program for {d["model"]} is not ready yet. --dry-run shows what would go where.')
     if missing: raise Refuse(f'the model folder is not complete: {", ".join(missing)}')

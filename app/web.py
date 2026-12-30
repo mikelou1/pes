@@ -2,7 +2,7 @@
 What differs between models (chat format, tool calls, thinking) is in the tokens.py of the model, here called `form`."""
 import collections, http.server, json, os, random, select, signal, socket, subprocess, sys, threading, time, uuid
 from computer import Refuse
-import color, models, running, update
+import color, live, models, running, update
 from options import LMSTUDIO
 
 
@@ -19,7 +19,7 @@ class Turn:
 class Engine:
     """The running program. It answers one request at a time and keeps the text of earlier ones, so a conversation that goes on is not read again."""
     def __init__(s, exe, model, settings, ends, context, env=None):
-        s.say, s.now, s.line, s.quiet, s.reads = threading.Condition(), None, [], 0, None
+        s.say, s.now, s.line, s.quiet, s.reads, s.meter = threading.Condition(), None, [], 0, None, live.Meter()
         s.p = subprocess.Popen([exe, 'serve', model, settings, ','.join(map(str, ends)), str(context)], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, env=env); running.engine(s.p.pid)
         try: l = s.ready()
         except BaseException: s.p.kill(); s.p.wait(); raise                # stopped while it was loading
@@ -30,6 +30,7 @@ class Engine:
         l = s.p.stdout.readline()
         if l[:2] == 'w ':                       # both ways were timed at the start: who reads prompts, from how many tokens on, with how much memory
             v = l.split(' ', 4); l = s.p.stdout.readline(); s.reads = f'{v[4].strip()} from {v[2]} tokens on, with {v[3]} GB' if v[1] == 'gpu' else f'the CPU (faster here than {v[4].strip()})' if v[1] == 'slow' else 'the CPU'
+        if l[:2] == 's ': s.meter.status(l); l = s.p.stdout.readline()
         return l
 
     def tell(s, x):
@@ -44,7 +45,7 @@ class Engine:
     def enter(s, turn):
         """Waits until it is this request's turn. Side questions, such as the one for a title, wait while a conversation with tools is at work, and make room when it goes on."""
         with s.say:
-            s.line.append(turn)
+            s.line.append(turn); s.meter.poke()
             if turn.main and s.now and not s.now.main and not s.now.pause: s.now.pause = True; s.tell('stop')
             while not turn.gone.is_set():
                 rest = 0 if turn.main else s.quiet - time.time()
@@ -57,19 +58,20 @@ class Engine:
     def leave(s, turn):
         with s.say:
             if turn.main: s.quiet = time.time() + 1.5
-            s.now = None; s.say.notify_all()
+            s.now = None; s.say.notify_all(); s.meter.poke()
 
     def write(s, turn, ids, new, temperature, top_p, top_k, seed, pics=(), marks=()):
         """Yields tokens; at the end the dict of counts. Leaving early stops the program, too."""
         done, sums = [], {}
         while True:
             if not s.enter(turn): yield dict(why='stopped'); return
-            over = False
+            over, r = False, None; s.meter.begin(len(ids) + len(done))
             try:
                 if s.p.poll() is not None: over = True; raise RuntimeError('the program has stopped')
                 with s.say: s.tell(''.join(f'pic {m} {b}\n' for m, b in pics) + (f'mark {" ".join(map(str, marks))}\n' if marks else '') + f'gen {new - len(done)} {temperature} {top_p} {top_k} {seed + len(done)} {len(ids) + len(done)} {" ".join(map(str, ids + done))}'); turn.pause and s.tell('stop')
                 for l in s.p.stdout:
-                    if l[0] == 't': done.append(int(l[2:])); yield done[-1]; continue
+                    if l[0] == 't': done.append(int(l[2:])); s.meter.token(); yield done[-1]; continue
+                    if l[0] == 's': s.meter.status(l); continue
                     if l[0] == 'p': turn.size = turn.size or int(l[2:]); continue       # tokens of the text with its pictures
                     over = True
                     if l[0] == 'x': raise ValueError(l[2:].strip())
@@ -79,9 +81,11 @@ class Engine:
                 if not over:
                     with s.say: s.tell('stop')
                     for l in s.p.stdout:
-                        if l[0] not in 'tp': break
-                s.leave(turn)
-            for k in ('new', 'ms_prompt', 'ms', 'passes', 'second_looks', 'taken_back', 'guesses', 'right', 'mb', 'ms_pictures'):
+                        if l[0] == 's': s.meter.status(l)
+                        elif l[0] not in 'tp': break
+                mb = s.meter.end(r); s.leave(turn)
+            if mb is not None: r['mb_writing'] = mb
+            for k in ('new', 'ms_prompt', 'ms', 'passes', 'second_looks', 'taken_back', 'guesses', 'right', 'mb', 'mb_writing', 'ms_pictures'):
                 if k in r: r[k] = sums[k] = sums.get(k, 0) + r[k]
             r['prompt'], r['kept'] = sums.setdefault('prompt', r['prompt']), sums.setdefault('kept', r['kept'])
             if r['why'] == 'stopped' and turn.pause and not turn.gone.is_set() and len(done) < new: continue       # it made room and goes on later
@@ -191,6 +195,7 @@ def serve(o, d, form, engine, ready):
         kinds = ['text'] + ['image'] * sees
         if path in ('/v1/models', '/models'): return dict(object='list', data=[dict(id=name, object='model', created=born, owned_by='pes', max_model_len=o.context, context_length=o.context, architecture=dict(input_modalities=kinds, output_modalities=['text']), meta=dict(n_ctx=o.context, n_ctx_train=form.LONGEST, size=size))])
         if path in ('/', '/health', '/v1/health'): return dict(status='ok', model=name, context=o.context)
+        if path == '/stats': return live.stats(engine, o, name)
         if path == '/props': return dict(default_generation_settings=dict(n_ctx=o.context, params=d['sampling']), total_slots=1, model_path=name, model_alias=name, modalities=dict(vision=sees, audio=False), chat_template_caps=dict(supports_tools=True, supports_tool_calls=True, supports_parallel_tool_calls=True, supports_system_role=True), build_info='pes', is_sleeping=False)
         if path == '/api/v1/models': return dict(models=[dict(type='llm', publisher='pes', key=name, display_name=name, architecture=form.FAMILY, quantization=dict(name='HiRound', bits_per_weight=None), size_bytes=size, params_string=None, loaded_instances=[dict(id=name, config=dict(context_length=o.context))], max_context_length=form.LONGEST, format=None, capabilities=dict(vision=sees, trained_for_tool_use=True), description=None)])
         if path == '/api/v0/models': return dict(object='list', data=[dict(id=name, object='model', type='vlm' if sees else 'llm', publisher='pes', arch=form.FAMILY, compatibility_type='pes', quantization='HiRound', state='loaded', max_context_length=form.LONGEST, loaded_context_length=o.context)])
@@ -291,7 +296,7 @@ def serve(o, d, form, engine, ready):
                     else: s.h.error(400 if isinstance(e, ValueError) else 500, str(e))
             finally: s.end.set(); s.it.close()
             d = s.done
-            if 'ms' in d: print(color.side(f'{d["prompt"]:.0f} tokens read' + (f' ({d["kept"]:.0f} known)' if d['kept'] else '') + (f' with {len(s.g["pics"])} picture' + 's' * (len(s.g['pics']) > 1) + f' ({d["ms_pictures"] / 1000:.1f} s)' if s.g.get('pics') else '') + f' in {d["ms_prompt"] / 1000:.1f} s, {d["new"]:.0f} written' + (f', {1000 * d["new"] / d["ms"]:.1f} tokens/s' if d['new'] > 9 and d['ms'] else '') + f', {d["mb"] / max(1, d["new"] + d["prompt"] - d["kept"]):.0f} MB read per token'), flush=True)
+            if 'ms' in d: print(color.side(f'{d["prompt"]:.0f} tokens read' + (f' ({d["kept"]:.0f} known)' if d['kept'] else '') + (f' with {len(s.g["pics"])} picture' + 's' * (len(s.g['pics']) > 1) + f' ({d["ms_pictures"] / 1000:.1f} s)' if s.g.get('pics') else '') + f' in {d["ms_prompt"] / 1000:.1f} s, {d["new"]:.0f} written' + (f', {1000 * d["new"] / d["ms"]:.1f} tokens/s' if d['new'] > 9 and d['ms'] else '') + (f', {d["mb_writing"] / d["new"]:.0f} MB read per token' + (f' (normal with {n[0]:g} GB: {n[1]})' if (n := live.normal(o, d['prompt'] + d['new'])) else '') if d['new'] > 9 and 'mb_writing' in d else '')), flush=True)
 
     class S(http.server.ThreadingHTTPServer):
         daemon_threads = True

@@ -5,21 +5,22 @@ D = tempfile.mkdtemp(); os.environ.update(HOME=D, PES_UPDATE_CHECK='0'); import 
 NEXT, SEEN = os.path.join(D, 'next'), os.path.join(D, 'seen'); X = os.path.join(D, 'engine')
 open(X, 'w').write(f'''#!{sys.executable}
 import json, sys, time
-print('ready', flush=True)
-pics = 0
+print('s 0 0 0 16 0.0 8000.0 8.8 2700.0 0.0'); print('ready', flush=True)
+pics = 0; ssd = 0.0
 for l in sys.stdin:
     v = l.split(); pics += v[0] == 'pic'
     if v[0] != 'gen': continue
-    n = json.load(open({NEXT!r})); open({SEEN!r}, 'w').write(l); time.sleep(n['wait']); k = 0
+    n = json.load(open({NEXT!r})); open({SEEN!r}, 'w').write(l); print('s', 5, v[6], 2, 16, 900.0, 8000.0, 8.8, 2700.0, ssd, flush=True); time.sleep(n['wait']); k = 0; ssd += 40; print('s', v[6], v[6], 2, 16, 900.0, 8000.0, 8.8, 2700.0, ssd, flush=True)
     print('p', v[6], flush=True)
     for t in n['ids'][:int(v[1])]: print('t', t, flush=True); k += 1
+    ssd += 30 * k; print('s', v[6], v[6], 3, 16, 1200.0, 8000.0, 17.7, 2690.0, ssd)
     print('e', 'length' if k < len(n['ids']) else 'stop', v[6], 5, k, 100.0, 50.0 if k > 3 else 0.0, 3, 1, 0, 4, 3, 12.5, *[20.0] * (pics > 0), flush=True); pics = 0
 '''); os.chmod(X, 0o755)
 def free():
     with socket.socket() as s: s.bind(('127.0.0.1', 0)); return s.getsockname()[1]
 d = json.load(open(os.path.join(M, 'pes.json'))); P, web.LMSTUDIO = free(), free(); context = 3000; tok = tokens.Tokenizer(os.path.join(M, tokens.WORDS)); S = tok.special; END = d['end_tokens'][0]
 def start(port, **k):
-    f = tempfile.NamedTemporaryFile(delete=False).name; o = argparse.Namespace(model=M, host='127.0.0.1', port=port, context=context, think='low', **{**dict(no_lmstudio=False, no_pictures=False), **k}); return web.serve(o, d, tokens, lambda: web.Engine(X, M, f, d['end_tokens'], context), 'test')
+    f = tempfile.NamedTemporaryFile(delete=False).name; o = argparse.Namespace(model=M, host='127.0.0.1', port=port, context=context, think='low', **{**dict(no_lmstudio=False, no_pictures=False, most=6 * 10 ** 9, normal=(6, 30, 34)), **k}); return web.serve(o, d, tokens, lambda: web.Engine(X, M, f, d['end_tokens'], context), 'test')
 web.signal.signal = lambda *a: None; threading.Thread(target=start, args=(P,), daemon=True).start(); B, L = f'http://127.0.0.1:{P}', f'http://127.0.0.1:{web.LMSTUDIO}'; ok = tot = 0
 def check(n, c, x=''):
     global ok, tot; ok += bool(c); tot += 1; print(('ok    ' if c else 'WRONG ') + n, '' if c else x, flush=True)
@@ -37,6 +38,7 @@ for _ in range(100):
     try: get('/health'); break
     except OSError: time.sleep(.1)
 s, r = post(dict(messages=[dict(role='user', content='Hi')], reasoning_effort='none'), tok.encode('93')); check('an answer written in one step has times, too', s == 200 and r['timings'] and r['timings']['predicted_per_second'] == 0 and r['timings']['prompt_ms'] == 100, r)
+s, r = post(dict(messages=[dict(role='user', content='A secret')], reasoning_effort='none'), tok.encode('a b c d e f g h i j k l m n o p')); s, r = get('/stats'); check('/stats: what goes on, in numbers', s == 200 and r['state'] == 'waiting' and r['model'] == d['model'] and r['saved'] == dict(chats=3, most=16, bytes=1200 * 10 ** 6, limit=8 * 10 ** 9) and r['ssd'] == dict(mb_per_token=30.0, normal=30) and r['chat']['limit'] == context and r['memory']['limit'] == 6 * 10 ** 9 and r['total']['answers'] == 2 and 'ecret' not in json.dumps(r), r)
 # ---- what other programs ask first
 name = d['model']; s, r = get('/health'); check('/health', s == 200 and r['status'] == 'ok', r)
 s, r = get('/v1/models'); m = r['data'][0]; check('/v1/models tells the real context', r['object'] == 'list' and m['id'] == name and m['max_model_len'] == m['context_length'] == m['meta']['n_ctx'] == context and m['object'] == 'model', r)

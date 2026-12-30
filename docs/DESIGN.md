@@ -111,6 +111,7 @@ The parts of an expert lie next to each other, so any run of parts is a single r
 | `app/models.py`, `options.py` | names, sizes, defaults and folders of all models, the options of the commands | nothing |
 | `app/pull.py`, `install.sh` | download, the command `pes` | nothing |
 | `app/web.py` | the OpenAI-compatible addresses and tool calls | nothing |
+| `app/live.py` | speed, memory and saved conversations right now, for `/stats` | nothing |
 | `app/update.py`, `version.txt` | the notice about a newer version, and the number of this one | nothing |
 | `app/running.py` | `pes stop`, and the notes about what is running | the system |
 | `app/section.py` | lines at the bottom of the terminal that are written again, and the keys | nothing |
@@ -174,6 +175,7 @@ In `engine/qwen4/`, fill the functions in `gpu/gpu.h` as `metal.mm` does. The st
 - `tests/test_pull.py`, `test_install.sh`, `test_update.py`: download, installation and the notice about a newer version, nothing outside a temporary folder changes
 - `tests/test_stop.py`: `pes stop` with real processes and a stand-in for the engine
 - `tests/test_setup.py`: the settings of `pes serve` in a made-up terminal (`tests/screen.py`), and random changes on random computers
+- `tests/test_live.py`: speed, memory and saved conversations while `pes serve` runs, with a clock of its own
 - `tests/test_connect.py`: the settings of OpenCode, with thousands of made-up files
 - `tests/test_color.py`: the same text with and without color
 - `tests/test_pes.py`: the memory plan on 20,000 made-up computers
