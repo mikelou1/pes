@@ -299,7 +299,7 @@ def serve(o, d, form, engine, ready):
     if engine.reads: print(color.side(f'Prompts are read by {engine.reads}'))
     print(color.ready('Ready') + ' at ' + color.copy(f'http://{o.host}:{o.port}/v1') + f'   ({ready})', flush=True)
     if second: threading.Thread(target=second.serve_forever, daemon=True).start()
-    print(color.side('Stop it with Ctrl+C, or from anywhere with: pes stop')); print(color.side('OpenCode and other programs that look for LM Studio find it by themselves.' if second or o.port == LMSTUDIO else f'Port {LMSTUDIO} is in use (LM Studio?), so programs that look for LM Studio will not find pes.'), flush=True)
+    print(color.side('Stop it with Ctrl+C, or from anywhere with: pes stop')); print(color.side('OpenCode and other programs that look for LM Studio find it by themselves.' if second or o.port == LMSTUDIO else f'Port {LMSTUDIO} is in use (LM Studio?), so programs that look for LM Studio will not find pes. For OpenCode: pes connect'), flush=True)
     if o.host not in ('127.0.0.1', 'localhost', '::1'): print(color.warning('Everyone who can reach this address can use it: there is no password.'), flush=True)
     if note := outdated(): print(note + '\n', flush=True)
     try: web.serve_forever()

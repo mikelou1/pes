@@ -114,6 +114,7 @@ The parts of an expert lie next to each other, so any run of parts is a single r
 | `app/update.py`, `version.txt` | the notice about a newer version, and the number of this one | nothing |
 | `app/running.py` | `pes stop`, and the notes about what is running | the system |
 | `app/check.py` | the speed check before a start, and what could make a computer slow | the system |
+| `app/connect.py` | `pes connect`: the settings of OpenCode | nothing |
 | `app/color.py` | the five colors, only in a terminal | nothing |
 | `engine/shared/keep.h` | saves conversations on the SSD, so only what is new is read | nothing |
 | `models/<name>/pes.json` | sizes, bpw and quality table of a model | the model |
@@ -176,6 +177,7 @@ In `engine/qwen4/`, fill the functions in `gpu/gpu.h` as `metal.mm` does. The st
 - `tests/test_pull.py`, `test_ask.py`, `test_install.sh`, `test_update.py`: download, questions, installation and the notice about a newer version, nothing outside a temporary folder changes
 - `tests/test_stop.py`: `pes stop` with real processes and a stand-in for the engine
 - `tests/test_check.py`: the speed check with made-up speeds and causes
+- `tests/test_connect.py`: the settings of OpenCode, with thousands of made-up files
 - `tests/test_color.py`: the same text with and without color
 - `tests/test_pes.py`: the memory plan on 20,000 made-up computers
 - `tests/test_kernels.cpp`: every matrix loop against a slow version

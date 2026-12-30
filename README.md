@@ -155,6 +155,14 @@ If several are running, it asks which one, or takes the one you name with `--por
 
 Start `pes serve`, then OpenCode. The model is in its list without any setting, because `pes` also answers at the address where OpenCode looks for LM Studio (port 1234, if it is free). It learns from there how long a text can be, and that tools and pictures work.
 
+If port 1234 is taken, you can add the running model to the settings of OpenCode (version 2):
+
+```bash
+pes connect
+```
+
+It shows the file and the lines first, and writes only after your yes. The old file is kept next to it, and `pes connect --remove` takes the lines out again.
+
 For every other program that can use an OpenAI address, enter `http://127.0.0.1:8000/v1` and any key. Tool calls work in the format of the OpenAI API.
 
 **Conversations are saved while `pes` runs.** It stores their state on the SSD, at the end of the instructions and after the last questions, so it reads only what is new. This also holds when you go back to an earlier conversation, or when the program asks something short in between, such as a title. It needs no memory, takes at most 8 GB on the SSD (or a tenth of the free space, if that is less), and everything is gone when `pes` stops. `PES_KEEP_GB=2` sets another limit, and 0 turns it off.

@@ -5,7 +5,7 @@ Steps for an AI agent that installs `pes` for someone. `pes` runs models that ar
 **Ask the user first:**
 - which model, before you download 37 or 54 GB
 - whether they accept the license of Mistral
-- before you change `~/.zprofile` or close their programs
+- before you change `~/.zprofile` or the settings of OpenCode, or close their programs
 
 **Never** use `sudo`, raise the memory limit of the GPU (`iogpu.wired_limit_mb`), or work around a refusal of `pes`. It refuses sizes that can freeze the Mac.
 
@@ -103,7 +103,7 @@ Without `"reasoning_effort"`, the model thinks for a long time before it answers
 ## 7. Connect a program
 
 - Address: `http://127.0.0.1:8000/v1`, with any key. The name of the model is in `/v1/models`.
-- OpenCode finds it by itself.
+- OpenCode finds it by itself through port 1234. If that port is taken, `pes connect` can add the running model to its settings. Without a terminal it only shows the file and the lines. Ask the user to run it, because it writes only after a yes. `pes connect --remove` undoes it.
 
 Tell the user the address, how to start `pes` again, and which model and `--ram` you chose.
 
@@ -119,6 +119,7 @@ Tell the user the address, how to start `pes` again, and which model and `--ram`
 | "is it connected" | `PES_MODELS` names a drive that is not there: ask the user to connect it |
 | "there is another program called pes" | ask the user, and do not replace it |
 | "several are running" | add the `--port` of the one you mean, it is in the list below the message |
+| "cannot be read safely" | the settings of OpenCode have a mistake in the line it names: tell the user, and do not repair it without asking |
 | "port 8000 cannot be used" | add `--port 8001`, and use it in the addresses above |
 
 ## Update or remove
@@ -139,6 +140,6 @@ After an update, run `pes pull` for the model again. It checks the files and dow
 
 ## If you change the code
 
-How it works is in [docs/DESIGN.md](docs/DESIGN.md). These tests need no model: `tests/test_pes.py`, `tests/test_ask.py`, `tests/test_pull.py`, `tests/test_update.py`, `tests/test_stop.py`, `tests/test_check.py`, `tests/test_color.py` and `tests/test_install.sh`.
+How it works is in [docs/DESIGN.md](docs/DESIGN.md). These tests need no model: `tests/test_pes.py`, `tests/test_ask.py`, `tests/test_pull.py`, `tests/test_update.py`, `tests/test_stop.py`, `tests/test_check.py`, `tests/test_color.py`, `tests/test_connect.py` and `tests/test_install.sh`.
 
 When the program changes (`app/`, `engine/`, `pes` or `install.sh`), raise the number in `app/version.txt` by one in the same push. Everyone with a lower number then sees the notice, so do not raise it for pages, charts or tests.
