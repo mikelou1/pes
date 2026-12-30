@@ -1,6 +1,6 @@
 """What goes on while `pes serve` runs: the last lines in the terminal, and GET /stats. Nothing is measured or drawn while nothing happens."""
 import atexit, collections, os, queue, signal, threading, time
-import models, running, section
+import load, models, running, section
 from section import BOLD, CORE, EXPERTS, KV, PLAIN, SIDE, YELLOW
 
 
@@ -10,11 +10,11 @@ class Meter:
 
     def __init__(s, now=time.monotonic, poke=lambda: None):
         s.now, s.poke, s.state = now, poke, 'waiting'; s.clock = s.count = s.mark = s.new = s.chat = 0; s.head, s.steps = True, collections.deque([[0, 0]])      # steps: [clock, tokens until then]
-        s.write = s.read = s.each = s.right = None; s.start = s.base = None; s.done = s.of = s.ssd = 0; s.chats = s.most = s.saved = s.room = s.kv = s.experts = 0; s.top = s.fast = s.jump = s.last = None; s.high = s.known = s.asked = 0; s.total = dict(answers=0, read=0, written=0)
+        s.write = s.read = s.each = s.right = None; s.start = s.base = None; s.done = s.of = s.ssd = 0; s.chats = s.most = s.saved = s.room = s.kv = s.experts = 0; s.top = s.fast = s.jump = s.last = None; s.high = s.known = s.asked = 0; s.total = dict(answers=0, read=0, written=0); s.work, s.since, s.load = 0, None, load.Load()
 
     def begin(s, n, again=False):
         """The program gets a text of n tokens. again: the rest of a request that made room for another one"""
-        s.fresh = not again; s.state, s.start, s.base, s.done, s.of, s.new, s.chat = 'reading', None, None, 0, 0, 0, n; s.poke()
+        s.fresh = not again; s.since = s.now(); s.state, s.start, s.base, s.done, s.of, s.new, s.chat = 'reading', None, None, 0, 0, 0, n; s.poke()
 
     def status(s, line):
         """A line of the program, see engine/shared/keep.h"""
@@ -25,6 +25,8 @@ class Meter:
                 if s.fresh and of: s.asked += int(of); s.known += int(done); s.last = done / of      # what is there before it reads is what it knew
             s.done, s.of, s.chat, s.base = done, of, int(of), s.ssd; s.reads(t)
         s.poke()
+
+    def busy(s): t = s.since; return s.work + (s.now() - t if t is not None else 0)      # seconds of reading and writing so far
 
     def reads(s, t):
         if s.start and s.done - s.start[1] >= s.LONG and t > s.start[0] + .01: s.read = (s.done - s.start[1]) / (t - s.start[0]); s.fast = max(s.fast or 0, s.read)
@@ -42,7 +44,7 @@ class Meter:
 
     def end(s, r=None):
         """The program is done with it -> MB read from the SSD while it wrote"""
-        mb = s.ssd - s.base if s.state == 'writing' and s.base is not None else None; s.state = 'waiting'
+        mb = s.ssd - s.base if s.state == 'writing' and s.base is not None else None; s.work, s.since = s.busy(), None; s.state = 'waiting'
         s.total['answers'] += s.new > 0; s.total['read'] += int(s.done - s.start[1]) if s.start else 0; s.total['written'] += s.new
         if s.new >= s.ENOUGH:
             if mb is not None: s.each = mb / s.new
@@ -58,11 +60,11 @@ def normal(o, tokens):
 
 def stats(engine, o, name):
     """Everything as numbers. No text of a conversation"""
-    m, now = engine.meter, engine.now; state = 'stopped' if engine.p.poll() is not None else m.state if now else 'paused' if engine.line else 'waiting'; both = os.getpid(), engine.p.pid; used = sum(map(running.memory, both)); m.high = max(m.high, used, sum(map(running.peak, both))); kv, experts = int(m.kv * 1e6), int(m.experts * 1e6); n = normal(o, m.chat); r1 = lambda x, k=1: x and round(x, k)
+    m, now = engine.meter, engine.now; state = 'stopped' if engine.p.poll() is not None else m.state if now else 'paused' if engine.line else 'waiting'; both = os.getpid(), engine.p.pid; used = sum(map(running.memory, both)); m.high = max(m.high, used, sum(map(running.peak, both))); kv, experts = int(m.kv * 1e6), int(m.experts * 1e6); n = normal(o, m.chat); r1 = lambda x, k=1: x and round(x, k); m.load.look(m.busy(), both)
     reads = state == 'reading' and m.start is not None; done, of = (int(m.done - m.start[1]), int(m.of - m.start[1])) if reads else (None, None)      # only what really has to be read
-    return dict(version=models.version(), model=name, state=state, progress=round(done / of, 3) if reads and of > 0 else None, waiting=len(engine.line), memory=dict(used=used, peak=m.high, limit=getattr(o, 'most', None), core=max(0, used - experts - kv), experts=experts, kv_cache=kv),
+    v = models.version(); return dict(version=v and str(v), model=name, state=state, progress=round(done / of, 3) if reads and of > 0 else None, waiting=len(engine.line), memory=dict(used=used, peak=m.high, limit=getattr(o, 'most', None), core=max(0, used - experts - kv), experts=experts, kv_cache=kv),
         writing=dict(tokens_per_second=r1(m.write), peak=r1(m.top), now=state == 'writing'), reading=dict(tokens_per_second=r1(m.read), peak=r1(m.fast), now=state == 'reading', done=done, of=of, seconds_left=round((of - done) / m.read, 1) if reads and done >= m.LONG and m.read else None),
-        chat=dict(tokens=m.chat, limit=o.context), saved=dict(chats=int(m.chats), most=int(m.most), bytes=int(m.saved * 1e6), limit=int(m.room * 1e6)), ssd=dict(mb_per_token=r1(m.each), normal=n and n[1]), guesses_right=r1(m.right, 3), tokens_per_step=r1(m.jump, 2), guessed_by=getattr(o, 'guess', 'Drafting'),
+        chat=dict(tokens=m.chat, limit=o.context), saved=dict(chats=int(m.chats), most=int(m.most), bytes=int(m.saved * 1e6), limit=int(m.room * 1e6)), ssd=dict(mb_per_token=r1(m.each), normal=n and n[1]), load=dict(cpu=r1(m.load.cpu), gpu=r1(m.load.gpu)), guesses_right=r1(m.right, 3), tokens_per_step=r1(m.jump, 2), guessed_by=getattr(o, 'guess', 'Drafting'),
         cache=dict(known=m.known, prompt=m.asked, rate=round(m.known / m.asked, 3) if m.asked else None, last=r1(m.last, 3)), total=dict(m.total))
 
 
@@ -71,7 +73,7 @@ def span(s): s = int(s + .99); return f'{s} s' if s < 60 else f'{s // 60} min' +
 
 def lines(x, url, width):
     """The section for these numbers, see section.py for the form. No line comes or goes while it reads or writes"""
-    gb = lambda b: f'{b / 1e9:.1f}'; M, w, r, c, k, s, h = (x[i] for i in ('memory', 'writing', 'reading', 'chat', 'saved', 'ssd', 'cache')); used, most = M['used'], M['limit'] or M['used']; over = used > 1.03 * most; wide, full = width >= 80, width >= 68; L = [(4, [])]
+    gb = lambda b: f'{b / 1e9:.1f}'; M, w, r, c, k, s, h, l = (x[i] for i in ('memory', 'writing', 'reading', 'chat', 'saved', 'ssd', 'cache', 'load')); used, most = M['used'], M['limit'] or M['used']; over = used > 1.03 * most; wide, full = width >= 80, width >= 68; L = [(4, [])]
     state = dict(waiting='waiting for a question', reading='reading', writing='writing', paused='paused for another request', stopped='has stopped, please start it again')[x['state']] + (f', {x["waiting"]} waiting' if x['waiting'] and x['state'] in ('reading', 'writing') else ''); name, place = f'  {x["model"]}'[:max(12, width - len(state) - 4)] + '   ', f'{url}   '
     row = lambda rank, what, text, color=PLAIN: (rank, [(f'  {what:10}', PLAIN), (text, color)])
     def speed(v): n = v['tokens_per_second']; return ('-' if n is None else f'{n:,.{int(n < 10)}f} tokens/s' + (f' (peak {max(n, v["peak"]):,.0f})' if v['peak'] and full else ''), PLAIN if v['now'] and n is not None else SIDE)
@@ -88,12 +90,12 @@ def lines(x, url, width):
         t = f'{r["done"] / r["of"]:.0%}' + (f', {span(r["seconds_left"])} left' if r['seconds_left'] is not None else ''); room = width - 43 if wide else width - 13 - len(speed(r)[0]) - 3; left = next((q for q in (f'{r["done"]:,} / {r["of"]:,} tokens ({t})', f'{r["done"]:,} / {r["of"]:,} ({t})', t) if len(q) <= room), '')
     pair(1, [('  Writing   ', PLAIN), speed(w)], [('Reading   ', PLAIN), speed(r)] + [('   ' + left, PLAIN)] * (bool(left) and not wide)); n = x['tokens_per_step']
     pair(2, [(f'  {x["guessed_by"]:10}' + ('-' if x['guesses_right'] is None else f'{x["guesses_right"]:.0%} accepted' + (f', {n:.1f} per step' if n else '')), PLAIN)], [(left, PLAIN)] * (wide and bool(left)))
-    L.append(row(5, 'From SSD', ('-' if s['mb_per_token'] is None else f'{s["mb_per_token"]:.0f} MB per token') + (f' (normal {s["normal"]})' if s['normal'] else ''))); L.append(row(5, 'Cache', '-' if h['rate'] is None else f'{h["rate"]:.0%} ' + ('of the prompt tokens were' if full else 'of the prompt') + f' known (last {h["last"]:.0%})'))
+    pair(5, row(5, 'From SSD', ('-' if s['mb_per_token'] is None else f'{s["mb_per_token"]:.0f} MB per token') + (f' (normal {s["normal"]})' if s['normal'] else ''))[1], [('Load      ', PLAIN), ('-' if l['cpu'] is None else f'CPU {l["cpu"]:.0f}%' + (f', GPU {l["gpu"]:.0f}%' if l['gpu'] is not None else ''), PLAIN if w['now'] or r['now'] else SIDE)]); L.append(row(5, 'Cache', '-' if h['rate'] is None else f'{h["rate"]:.0%} ' + ('of the prompt tokens were' if full else 'of the prompt') + f' known (last {h["last"]:.0%})'))
     L.append(row(6, 'Saved', f'{k["chats"]} of {k["most"]} chats, {k["bytes"] / 1e9:.{1 + (0 < k["bytes"] < 1e9)}f} of {gb(k["limit"])} GB' + ' on the SSD' * full if k['limit'] else 'none, the disk has less than 10 GB left')); return L
 
 
 class Live:
-    """These lines, for as long as the program runs. A thread sleeps until something happens, and draws at most four times a second"""
+    """These lines, for as long as the program runs. A thread sleeps until something happens, or a second while it works, and draws at most four times a second"""
     def __init__(s, engine, o, name, url): s.numbers, s.url, s.section, s.wake, s.due, s.over = lambda: stats(engine, o, name), url, section.Section(), queue.SimpleQueue(), False, threading.Event(); engine.meter.poke = s.poke; s.thread, s.before = threading.Thread(target=s.run, daemon=True), []
 
     def start(s):
@@ -106,14 +108,15 @@ class Live:
     def run(s):
         more = None
         while True:
-            try: more = 2 if s.wake.get(timeout=more) else 0      # one more look 2 seconds after the last event, because memory goes back a little later
-            except queue.Empty: more = None
-            if more == 0: return
-            s.due = False
+            try: event = s.wake.get(timeout=more)
+            except queue.Empty: event = None
+            if event is False: return
+            s.due, x = False, None
             with s.section.pen:
                 if s.over.is_set(): return
                 if not s.section.old and section.front(): s.section.open()
-                if s.section.old: s.section.draw(lines(s.numbers(), s.url, s.section.size()[0]))
+                if s.section.old: x = s.numbers(); s.section.draw(lines(x, s.url, s.section.size()[0]))
+            more = 1 if x and x['state'] in ('reading', 'writing') else 2 if event else None      # while it works, the load changes without an event. After the last event one more look, because memory goes back a little later
             s.over.wait(.25)
 
     def pause(s, *a): s.section.close(); signal.signal(signal.SIGTSTP, signal.SIG_DFL); os.kill(os.getpid(), signal.SIGTSTP); signal.signal(signal.SIGTSTP, s.pause); s.poke()      # Ctrl+Z: the terminal is as before until fg

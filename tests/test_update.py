@@ -97,6 +97,13 @@ try:
     for code, x in ((200, b'<html>Sign in</html>'), (200, b''), (200, b'2 or so'), (200, b'-5'), (200, b'9' * 5000), (200, b'\xff\xfe\0'), (200, b'0'), (500, b'2'), (302, b'2'), (403, b'2')): forget(G); clean(say=x, code=code); o, *_ = serve(G, .7); ok(f'answer {code} {x[:20]!r}: silent', quiet(o) and len(S['asked']) == 1 and not S['git'], (o, S))
     # ---- a repository that is not public
     helper = os.path.join(H, '.gitconfig'); login = '[credential]\n\thelper = "!f() { echo username=me; echo password=secret; }; f"\n'; open(helper, 'w').write(login)
+    V = []
+    for here, new in ((8, '8.1'), ('8.1', '8.2'), ('8.9', '8.10'), ('8.10', 9), ('8.1', 10)):
+        number(G, here); forget(G); clean(say=f'{new}\n'.encode()); o, *_ = serve(G, .7); p, *_ = serve(G, 0); FIRST.format(here, new) in o and FIRST.format(here, new) in p and len(S['asked']) == 1 or V.append((here, new, o, p))      # the second time from .newest
+        number(G, new); forget(G); clean(say=f'{here}\n'.encode()); o, *_ = serve(G, .7); quiet(o) and len(S['asked']) == 1 or V.append((new, here, o))
+        number(G, here); forget(G); clean(say=f'{here}\n'.encode()); o, *_ = serve(G, .7); quiet(o) or V.append((here, here, o))
+    ok('8 < 8.1 < 8.2 < 8.10 < 9, and the newest is remembered', not V, V); number(G, '8.1')
+    forget(G, time.time(), 9); o, *_ = serve(G); forget(G, time.time(), 8); p, *_ = serve(G); ok('a memory of version 8 and before, a whole number', FIRST.format('8.1', 9) in o and quiet(p), (o, p)); number(G, 1)
     forget(G); clean(closed=True); o, *_ = serve(G, 4); ok('not public: git asks with its login', FIRST.format(1, 2) in o and any(a == LOGIN for _, a in S['git']) and not any('Authorization' in x for x in S['asked']), (o, S))
     forget(G); clean(closed=True); o, *_ = serve(G, 2, LOCKED='1'); ok('not public, keychain locked: git is not started', quiet(o) and not S['git'], (o, S))
     forget(G); clean(closed=True, git_wait=30); o, s, e = serve(G, 0, 1.5); time.sleep(.5); left = [l for l in sh('ps', 'axo', 'pid,command').split('\n') if A in l and 'git' in l]; ok('not public, git gets no answer: no waiting, nothing stays behind', quiet(o) and s < 1 and e < 4 and S['git'] and not left and not [x for x in os.listdir(tempfile.gettempdir()) if x.startswith('pes_') and os.path.isdir(os.path.join(tempfile.gettempdir(), x, 'x'))], (o, s, e, left)); go.set(); go.clear()
@@ -114,6 +121,6 @@ try:
     sys.path.insert(0, R + '/app'); import update; update.ROOT = G; right = True
     for x, y in (('https://github.com/mikelou1/pes', 1), ('https://github.com/mikelou1/pes.git', 1), ('https://me:key@github.com/mikelou1/pes.git', 1), ('git@github.com:mikelou1/pes.git', 1), ('https://github.com/mikelou1/pes-old', 0), ('https://github.com/someone/pes', 0), ('https://githubXcom/mikelou1/pes', 0)): git('-C', G, 'remote', 'set-url', 'origin', x); right &= update.ours() == bool(y)
     ok('the address of our repository is known in every form', right); find = lambda w: sorted(os.path.relpath(os.path.join(p, f), R) for a in ('app', 'engine') for p, _, F in os.walk(os.path.join(R, a)) for f in F if f.endswith('.py') and re.search(w, open(os.path.join(p, f)).read()))
-    ok('pes bench never asks: only the server knows this part', find(r'(?m)^\s*(import|from) .*\bupdate\b') == ['app/web.py'] and not find(r'(?m)^(import|from) .*\bweb\b'), find('update')); ok('the program itself has a version', re.fullmatch(r'[1-9]\d*', number(R)))
+    ok('pes bench never asks: only the server knows this part', find(r'(?m)^\s*(import|from) .*\bupdate\b') == ['app/web.py'] and not find(r'(?m)^(import|from) .*\bweb\b'), find('update')); ok('the program itself has a version', re.fullmatch(r'[1-9]\d*(\.\d+)*', number(R)))
 finally: shutil.rmtree(T, ignore_errors=True)
 print(f'{n - bad} of {n} right'); sys.exit(bad > 0)

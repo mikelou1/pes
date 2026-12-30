@@ -108,7 +108,7 @@ pes serve qwen4
 **This first shows all settings** and what they mean for the memory:
 
 ```
-  pes 8   Apple M4, 16 GB
+  pes 8.1   Apple M4, 16 GB
 > Model       < Qwen4-35B-A3B >      ready
   Memory      < 6 GB >               9.1 GB can be used now, at most 11.4 GB
   Pictures    < on >                 no extra memory
@@ -131,21 +131,21 @@ The Quality row compares the speed with the default quality for this memory: gre
 
 With an option it starts at once, for example `pes serve qwen4 --ram 6GB`. After the settings, `pes` prints this line with your values for the next time.
 
-**While it runs, the last lines show what goes on**, and a line for every answer stays above them:
+**While it runs, the last lines show what goes on**, and a line for every answer stays above them. Here with NemoChonk-Nano on a MacBook Pro M5 Max:
 
 ```
-  Qwen4-35B-A3B   http://127.0.0.1:8000/v1   reading
-  Memory    [#################||||||||||||||||||||||= ] 5.9 / 6.0 GB (peak 5.9)
-            # Core and program 2.5   | Experts 3.4   = KV cache 0.1
-  Context   [=====                                    ] 17,199 / 131,072 tokens
-  Writing   36 tokens/s (peak 36)         Reading   610 tokens/s (peak 638)
-  MTP       67% accepted, 1.4 per step    6,420 / 8,745 tokens (73%, 4 s left)
-  From SSD  37 MB per token (normal 30)
-  Cache     50% of the prompt tokens were known (last 49%)
-  Saved     1 of 16 chats, 0.03 of 7.9 GB on the SSD
+  NemoChonk-Nano-95B-A7B-Preview   http://127.0.0.1:8000/v1   reading
+  Memory    [#############||||||||||||||||||||||||=] 12.9 / 13.0 GB (peak 12.9)
+            # Core and program 4.3   | Experts 8.5   = KV cache 0.1
+  Context   [=                                     ] 28,431 / 1,048,576 tokens
+  Writing   99 tokens/s (peak 100)        Reading   2,218 tokens/s (peak 2,218)
+  Drafting  63% accepted, 1.9 per step    8,192 / 19,036 tokens (43%, 5 s left)
+  From SSD  28 MB per token (normal 35)   Load      CPU 11%, GPU 95%
+  Cache     25% of the prompt tokens were known (last 33%)
+  Saved     1 of 16 chats, 0.07 of 8.0 GB on the SSD
 ```
 
-The speeds are those of the last seconds of reading and writing, so pauses do not count. The peak is the highest one since the start. Below the reading speed you see how much of the new text is read. "MTP" is the part that guesses the next tokens, and "Cache" is how much of your questions `pes` still knew from before, so it did not read it again. `/stats` has the same numbers for other programs.
+The speeds are those of the last seconds of reading and writing, so pauses do not count. The peak is the highest one since the start. Below the reading speed you see how much of the new text is read. "Drafting" (with Qwen4 "MTP") is the part that guesses the next tokens, and "Cache" is how much of your questions `pes` still knew from before, so it did not read it again. "Load" is how much of all processor cores and of the GPU `pes` itself uses. Qwen4 leaves two cores free for other programs, so its CPU load does not reach 100%. `/stats` has the same numbers for other programs.
 
 The first start compiles the program, which takes under a minute. Then the model answers at **http://127.0.0.1:8000/v1**. Any program that can use an OpenAI address works with it. No key is needed.
 

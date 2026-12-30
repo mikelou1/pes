@@ -1,25 +1,25 @@
 """Says when a newer version of pes is published. Only `pes serve` uses it. It never changes the program, and the start never waits for it.
-The version is the number in app/version.txt. It goes up when the program changes, not with new pages or charts."""
+The version is the number in app/version.txt, such as 8 or 8.1. It goes up when the program changes, not with new pages or charts."""
 import atexit, ctypes, json, os, re, shlex, signal, subprocess, tempfile, threading, time, urllib.error
 import color, pull
-from models import ROOT, VERSION, number, version
+from models import ROOT, VERSION, Number, number, version
 
 RAW, GIT, PAGE = 'https://raw.githubusercontent.com/mikelou1/pes/main/', 'https://github.com/mikelou1/pes.git', 'https://github.com/mikelou1/pes'
 OURS = r'github\.com[:/]mikelou1/pes(\.git)?/?$'      # where a git copy must come from. Another one gets its versions from somewhere else
-MEMORY = os.path.join(ROOT, '.newest')
+MEMORY, NONE = os.path.join(ROOT, '.newest'), Number([0])      # what is known about the newest version, and nothing
 DAY, WAIT, ALLOW = 24 * 3600, 10, 'https'             # seconds between two questions, seconds for an answer, how git may ask
 
 
 def remembered():
     """The newest version known so far, and when the last question was asked"""
     try:
-        with open(MEMORY) as f: d = json.load(f); return int(d['newest']), float(d['asked'])
-    except (OSError, ValueError, KeyError, TypeError, OverflowError): return 0, 0
+        with open(MEMORY) as f: d = json.load(f); return number(str(d['newest']).encode()) or NONE, float(d['asked'])
+    except (OSError, ValueError, KeyError, TypeError, OverflowError): return NONE, 0
 
 
 def remember(newest):
     try:
-        with open(MEMORY + '.new', 'w') as f: json.dump(dict(newest=newest, asked=int(time.time())), f)
+        with open(MEMORY + '.new', 'w') as f: json.dump(dict(newest=str(newest), asked=int(time.time())), f)
         os.replace(MEMORY + '.new', MEMORY); return True
     except OSError: return False
 

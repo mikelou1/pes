@@ -4,7 +4,7 @@ from computer import GB, Refuse, i8mm, low_power
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PLACES = list(dict.fromkeys(os.path.abspath(os.path.expanduser(p)) for p in (os.environ.get('PES_MODELS'), '~/.pes/models', os.path.join(ROOT, 'models')) if p))      # where models are looked for, in this order. New ones go to the first place; until December 2026 they went to the last
-VERSION = 'app/version.txt'                     # one number. It goes up when the program changes, not with new pages or charts
+VERSION = 'app/version.txt'                     # one number such as 8.1. It goes up when the program changes, not with new pages or charts
 LONGEST, QUALITY = 1 << 20, 90                  # tokens, and the default of --quality: the same for all models so far
 
 # gb: size of the download   ram: memory it was measured with, in GB   least: bytes it needs besides the KV cache   program: bytes for the server in Python and for moments when the engine needs a little more, measured, in `least` too   kv: bytes of the KV cache per token   think: from least to most, the last one is the default   guess: what guesses the next tokens   i8mm: it calculates on the processor and needs an M2 or newer   small: (GB, --quality) where less memory makes 90 too slow, in between a straight line
@@ -17,7 +17,12 @@ MODELS = dict(
 )
 
 
-def number(b): m = re.fullmatch(rb'\s*(\d{1,6})\s*', b); return int(m[1]) if m else None
+class Number(tuple):
+    """A version such as 8 or 8.1. The parts are compared one by one: 8 < 8.1 < 8.2 < 8.10 < 9"""
+    def __str__(s): return '.'.join(map(str, s))
+
+
+def number(b): m = re.fullmatch(rb'\s*(\d{1,6}(\.\d{1,6}){0,2})\s*', b); return Number(map(int, m[1].split(b'.'))) if m else None
 
 
 def version():
