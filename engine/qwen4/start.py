@@ -3,7 +3,7 @@ import array, json, os, platform, re, subprocess, sys, tempfile
 from computer import GB, GIB, Refuse, disk_speed, i8mm, mac
 from memory import aim
 from plan import plan, price, settings, show
-import models, options
+import color, models, options
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 
@@ -71,6 +71,7 @@ def prepare(o):
     if o.dry_run: print('With this memory: ' + aim(price(d, P['core'] + P['levels'][0]['experts'], o.quality)[1], o.quality)); sys.exit()
     if not ready: raise Refuse(f'the program for {d["model"]} is not ready yet. --dry-run shows what would go where.')
     if missing: raise Refuse(f'the model folder is not complete: {", ".join(missing)}')
+    if t := models.tired('qwen4', m['cpu']): print(color.warning(t) + '\n', flush=True)
     n = o.cores or max(1, min(16, (os.cpu_count() or 4) - 2)); return d, m, P, ssd, n, build(m, d)
 
 

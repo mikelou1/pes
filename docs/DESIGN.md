@@ -108,7 +108,7 @@ The parts of an expert lie next to each other, so any run of parts is a single r
 | Place | What is there | Depends on |
 |---|---|---|
 | `app/pes.py` | the commands: finds the model and starts its engine | nothing |
-| `app/computer.py` | processor, memory, graphics card and SSD speed of this computer | the system |
+| `app/computer.py` | processor, memory, graphics card, SSD speed and Low Power Mode of this computer | the system |
 | `app/memory.py` | how much memory may be used, and which quality it gives | nothing |
 | `app/models.py`, `options.py` | names, sizes, defaults and folders of all models, the options of the commands | nothing |
 | `app/pull.py`, `install.sh` | download, the command `pes` | nothing |
@@ -153,7 +153,7 @@ Only Qwen4 calculates on the processor, so `engine/qwen4/` has more:
 
 ### Adding a model
 
-1. Round it into parts, write `models/<name>/pes.json`, and add one entry to `app/models.py`. Its name, size and settings come from there everywhere.
+1. Round it into parts, write `models/<name>/pes.json`, and add one entry to `app/models.py`. Its name, size, settings and measured speeds come from there everywhere.
 2. If only its network is different from Qwen4, add `engine/qwen4/networks/<network>.h` and set `"network": "<network>"` in `pes.json`. Without that entry, `qwen4` is used. `answer.h` and the prompt files there still contain steps of the Qwen4 network, so a model with other steps needs its own version of them.
 3. If it needs an engine of its own, make a folder `engine/<name>/` with the files that both models have, and set `"engine": "<name>"` in `pes.json`. `pes` calls `main` in its `start.py`.
 

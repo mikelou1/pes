@@ -3,10 +3,11 @@ import argparse, importlib.util, json, os, signal, socket, time
 import color, models, options, pull
 from computer import GB, GIB, Refuse, mac
 from memory import ram_budget, usual
-from section import BOLD, CORE, EXPERTS, GREEN, KV, PLAIN, SIDE, YELLOW, Section, bar, names, warn
+from section import BOLD, CORE, EXPERTS, GREEN, KV, PLAIN, RED, SIDE, Section, bar, names, warn
 
 LENGTHS = [1 << i for i in range(13, 21)]       # the steps of the context
 ROWS = ('Model', 'Memory', 'Pictures', 'Context', 'KV cache', 'Quality', 'Effort', 'LM Studio', 'Port')
+TYPE = dict(Memory='size', Context='length', Quality='number', Port='number')      # what can be typed there; for the others one of the values
 
 
 class No(Exception):
@@ -14,6 +15,9 @@ class No(Exception):
 
 
 def taken(p):
+    with socket.socket() as c:                   # macOS lets a second program take a port on 127.0.0.1 that another one holds for all addresses, so ask first
+        c.settimeout(.3)
+        if c.connect_ex(('127.0.0.1', p)) == 0: return True
     with socket.socket() as s:
         s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
         try: s.bind(('127.0.0.1', p)); return False
@@ -22,6 +26,13 @@ def taken(p):
 
 def short(n): return f'{n >> 20}M' if n % (1 << 20) == 0 else f'{n / 1024:g}k' if n % 1024 == 0 else f'{n:,}'
 def gb(b): return f'{b / GB:.1f}'
+
+
+def wrong(p, typing=False):
+    """Why this port cannot be used, or ''. typing: more digits may follow"""
+    if p > 65535: return '65535 is the highest port'
+    if p < 1024: return '' if typing else 'below 1024 is reserved for the system'
+    return 'used by another program' if taken(p) else ''
 
 
 class Setup:
@@ -126,7 +137,7 @@ class Setup:
         elif row == 'Effort': s.fixed, s.think = near(s.efforts(), (s.fixed, s.think))
         elif row == 'LM Studio': s.door(not s.studio)
         elif row == 'Port':
-            p = s.port + by
+            p = min(max(s.port, 1023), 65536) + by
             while 1023 < p < 65536 and taken(p): p += by
             if not 1023 < p < 65536: raise No('there is no free port in this direction')
             s.port = p
@@ -179,32 +190,46 @@ class Setup:
             elif row == 'Effort': s.fixed, s.think = (False, s.first) if t[:2] == 'st' else (True, one_of(list(M['think'])) if (t := t[6:].strip() if t[:6] == 'always' else t) else M['think'][-1])
             elif row == 'LM Studio': s.door(one_of(['yes', 'no', 'on', 'off']) in ('yes', 'on'))
             elif row == 'Port':
-                p = options.port(t)
-                if taken(p): raise No(f'port {p} is used by another program')
-                s.port = p
+                if not t.isdigit(): raise No(f'"{t}" is not a port, write for example {options.PORT}')
+                s.port = int(t)                 # also a wrong one: it is shown in red until it is changed, and Enter does not start with it
         except argparse.ArgumentTypeError as e: raise No(str(e))
 
     # ---- the section
     def lines(s, at=0, typed='', note='', width=100):
         M, P = models.MODELS[s.k], s.plan(); state = models.state(s.k); q = s.quality or models.quality(s.k, s.ram); each = M['kv'][s.kv]; ratio = f'{M["kv"]["fp16"] / M["kv"]["nvfp4"]:.1f}'; used = P['core'] + P['experts'] + P['kv']; over = s.over()
-        eyes = s.pictures and not s.blind(); V = [
-            (M['name'], [('ready', GREEN)] if state == 'ready' else [('download not complete' if state else f'{M["gb"]} GB to download', PLAIN)]),
-            (f'{s.ram / GB:g} GB', [(f'{gb(min(s.now, s.hard) // 10 ** 8 * 10 ** 8)} GB can be used now, at most {gb(s.hard // 10 ** 8 * 10 ** 8)} GB', YELLOW if over else PLAIN)]),
-            ('on' if eyes else 'off', [('' if not eyes else f'{M["look"]:g} GB more, only while it looks at one' if M['look'] else 'no extra memory', PLAIN)] if not s.blind() else [(s.blind(), PLAIN)]),
-            (f'{short(P["context"])} tokens', [(f'{gb(P["kv"])} GB, {each * 65536 / GB:.2f} GB per 64k more' + ('' if s.context else ' (the most)'), PLAIN)]),
-            (s.kv, [(f'fp16 needs {ratio} times as much' if s.kv != 'fp16' else f'nvfp4 needs {ratio} times less', PLAIN)]),
-            (f'{q:g}%', [('lower is faster' if P['top1'] is None or P['top1'] >= q - .05 else f'{P["top1"]:.1f}% is the most with this memory', PLAIN)]),
-            (f'{"always" if s.fixed else "starts at"} {s.think}', [("apps can't change it", PLAIN)] if s.fixed else warn('changing it rereads the chat (slow)')),
-            ('yes' if s.studio else 'no', [('OpenCode can find it by itself' if s.studio else f'port {options.LMSTUDIO} is used by another program' if s.closed else 'for OpenCode: pes connect', PLAIN)]),
-            (str(s.port), [(f'http://{s.host()}:{s.port}/v1', PLAIN)])]
+        eyes = s.pictures and not s.blind(); plain = lambda x: [(x, PLAIN)]; port = int(typed) if ROWS[at] == 'Port' and typed.isdigit() else s.port; bad = wrong(port, port != s.port); V = [
+            (M['name'], [('ready', GREEN)] if state == 'ready' else plain('download not complete' if state else f'{M["gb"]} GB to download')),
+            (f'{s.ram / GB:g} GB', (warn if over else plain)(f'{gb(min(s.now, s.hard) // 10 ** 8 * 10 ** 8)} GB can be used now, at most {gb(s.hard // 10 ** 8 * 10 ** 8)} GB')),
+            ('on' if eyes else 'off', plain(s.blind() or ('' if not eyes else f'none, {M["look"]:g} GB more while it reads a picture' if M['look'] else 'no extra memory'))),
+            (f'{short(P["context"])} tokens', plain(f'{gb(P["kv"])} GB, {each * 65536 / GB:.2f} GB per 64k more' + ('' if s.context else ' (the most)'))),
+            (s.kv, plain(f'fp16 needs {ratio} times as much') if s.kv != 'fp16' else warn(f'needs {ratio} times as much as nvfp4')),
+            (f'{q:g}%', s.pace(q, P['top1'])),
+            (f'{"always" if s.fixed else "starts at"} {s.think}', plain("apps can't change it") if s.fixed else warn('changing it rereads the chat (slow)')),
+            ('yes' if s.studio else 'no', plain('OpenCode can find it by itself') if s.studio else warn(f'port {options.LMSTUDIO} is used by another program' if s.closed else 'OpenCode does not find it by itself')),
+            (str(s.port), warn(bad) if bad else plain('type a number' if port != s.port and port < 1024 else f'http://{s.host()}:{port}/v1'))]
         L = [(3, [(f'  {models.program()}   {s.m["cpu"]}, {s.m["ram_total"] / GIB:.0f} GB', SIDE)])]
         for i, (r, (v, more)) in enumerate(zip(ROWS, V)):
             v = f'< {typed}_ >' if i == at and typed else f'< {v} >'; L.append((0 if i == at else 1, [('> ' if i == at else '  ', BOLD), (f'{r:12}', BOLD if i == at else PLAIN), (f'{v:21}  ', BOLD if i == at else PLAIN)] + more))
         parts = [('Core and program', P['core'], CORE, '#'), ('Experts', P['experts'], EXPERTS, '|'), ('KV cache', P['kv'], KV, '=')]; end = f' {gb(used)} / {gb(s.hard // 10 ** 8 * 10 ** 8)} GB' + ('' if s.now >= s.hard else '   : now')
-        if over and not note: note = f'Only {gb(s.now // 10 ** 8 * 10 ** 8)} GB can be used now. With more, macOS swaps and gets slow.'; tone = YELLOW
+        if over and not note: note = f'Only {gb(s.now // 10 ** 8 * 10 ** 8)} GB can be used now. With more, macOS swaps and gets slow.'; tone = RED
         else: tone = PLAIN
         if not note and used < s.ram - .05 * GB: note = f'{gb(used)} GB are enough, more has no effect.' if P['all'] else f'Only {gb(used)} GB can be used, because the GPU takes no more in one piece.'
-        return L + [(3, []), (0, [('  ', PLAIN)] + bar(max(10, min(50, width - len(end) - 6)), s.hard, [(b, c, x) for _, b, c, x in parts], s.now) + [(end, PLAIN)]), (1, [('  ', PLAIN)] + names(parts, '(context full)')), (1, [(f'  {note}', tone)] if note else []), (3, []), (2, [('  Enter takes it   Esc keeps the old value' if typed else '  up/down row   left/right change   or type a value   Enter start   Esc quit', SIDE)])]
+        short_ = s.works(context=LENGTHS[0]) if not note else None
+        if short_ and P['experts'] < .7 * short_['experts']: note = f'Slower with a very long chat: experts then get {gb(P["experts"])} instead of {gb(short_["experts"])} GB.'; tone = SIDE      # measured with Qwen4: from there on, answers get more than 20% slower
+        return L + [(3, []), (0, [('  ', PLAIN)] + bar(max(10, min(50, width - len(end) - 6)), s.hard, [(b, c, x) for _, b, c, x in parts], s.now) + [(end, PLAIN)]), (1, [('  ', PLAIN)] + names(parts, '(context full)')), (1, [(f'  {note}', tone)] if note else []), (3, []), (2, [('  Enter takes it   Esc keeps the old value' if typed else f'  up/down row   left/right change   or type a {TYPE.get(ROWS[at], "value")}   Enter start   Esc quit', SIDE)])]
+
+    def pace(s, q, top1):
+        """What the quality means for the speed, from the measured speeds: against the default with this memory"""
+        lo, hi = models.MODELS[s.k]['quality']; d = models.quality(s.k, s.ram); base = models.pace(s.k, s.ram, d)
+        def times(x): v = models.pace(s.k, s.ram, x); return v and base and v / base
+        near = lambda f: f'{round(f * 20) / 20:g}x'
+        if top1 is not None and top1 < q - .05: return [(f'{top1:.1f}% is the most with this memory', PLAIN)]
+        if q == d:
+            L = [(x, f) for x in (next((x for x in (86, lo) if x < d and times(x)), None), next((x for x in range(int(hi), int(d), -1) if times(x)), None)) if x and (f := times(x))]
+            return [(', '.join(f'{x}%: ' + 'about ' * (i == 0) + near(f) + ' as fast' * (i == 0) for i, (x, f) in enumerate(L)) or 'lower is faster', PLAIN)]
+        f = times(q)
+        if not f: return (warn if q < 86 and q < d else lambda x: [(x, PLAIN)])('lower is faster' + ', but less exact' * (q < d))
+        t = f'about as fast as {d:g}%' if .96 <= f <= 1.04 else f'about {near(f)} as fast as {d:g}%'; return (warn if f < .8 or q < min(86, d) else lambda x: [(x, PLAIN)])(t + ', less exact' * (q < d))
 
     def host(s): return next((s.args[i + 1] for i, x in enumerate(s.args[:-1]) if x == '--host'), next((x.split('=', 1)[1] for x in s.args if x.startswith('--host=')), '127.0.0.1'))
 
@@ -221,7 +246,7 @@ class Setup:
                             t, typed = typed, ''; note = ''; s.take(ROWS[at], t)
                             if k == 'enter': continue
                         if k == 'enter':
-                            if taken(s.port): raise No(f'port {s.port} is used by another program now')
+                            if x := wrong(s.port): at = ROWS.index('Port'); raise No(f'port {s.port} cannot be used: {x}')
                             return
                         note = ''
                         if k == 'esc':
@@ -230,6 +255,9 @@ class Setup:
                         elif k == 'back': typed = typed[:-1]
                         elif k in ('up', 'down'): at = (at + (1 if k == 'down' else -1)) % len(ROWS)
                         elif k in ('left', 'right'): typed = ''; s.step(ROWS[at], 1 if k == 'right' else -1)
+                        elif len(k) == 1 and ROWS[at] == 'Port':
+                            if not k.isdigit(): raise No('a port is a number, for example 39481')
+                            typed = (typed + k)[:5]
                         elif len(k) == 1 and len(typed) < 16: typed += k
                     except No as e: note = f'{str(e)[0].upper()}{str(e)[1:]}.'
         finally: signal.signal(signal.SIGTERM, before)

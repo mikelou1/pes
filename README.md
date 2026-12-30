@@ -108,13 +108,13 @@ pes serve qwen4
 **This first shows all settings** and what they mean for the memory:
 
 ```
-  pes 5   Apple M4, 16 GB
+  pes 6   Apple M4, 16 GB
 > Model       < Qwen4-35B-A3B >      ready
   Memory      < 6 GB >               9.1 GB can be used now, at most 11.4 GB
   Pictures    < on >                 no extra memory
   Context     < 128k tokens >        0.9 GB, 0.44 GB per 64k more
   KV cache    < nvfp4 >              fp16 needs 3.6 times as much
-  Quality     < 90% >                lower is faster
+  Quality     < 90% >                86%: about 1.35x as fast, 91%: 0.7x
   Effort      < starts at xhigh >    changing it rereads the chat (slow)
   LM Studio   < yes >                OpenCode can find it by itself
   Port        < 8000 >               http://127.0.0.1:8000/v1
@@ -125,7 +125,9 @@ pes serve qwen4
   up/down row   left/right change   or type a value   Enter start   Esc quit
 ```
 
-Enter starts it. The arrow keys stop where a setting is not possible, and it says why. The `:` marks how much memory can be used right now.
+Enter starts it. The arrow keys stop where a setting is not possible, and it says why. The `:` marks how much memory can be used right now. A red note is a disadvantage of what you chose, for example a port that another program uses.
+
+How much faster a lower quality is comes from the measured speeds after short questions: Qwen4 on a Mac mini M4, NemoChonk-Nano on a MacBook Pro M5 Max. Other Macs differ.
 
 With an option it starts at once, for example `pes serve qwen4 --ram 6GB`. After the settings, `pes` prints this line with your values for the next time.
 

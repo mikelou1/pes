@@ -59,3 +59,18 @@ for k, M in models.MODELS.items():
     for g in (L[0] - 1, L[-1] + 1): assert models.normal(k, g * 1e9, o(g), s) is None
     assert models.normal(k, L[1] * 1e9, o(L[1]), .4 * s) is None and models.normal(k, L[1] * 1e9, o(L[1]), 2.5 * s) is None
 print('The normal reads are only named for what was measured.')
+
+# the speeds behind the settings are those of the pages, and the line for the Low Power Mode
+import computer, re
+for k, page in (('qwen4', 'Qwen4-35B.md'), ('mistral5', 'NemoChonk-Nano.md')):
+    M = models.MODELS[k]; L = [[x.strip(' *') for x in l.strip().strip('|').split('|')] for l in open(f'{H}/{page}') if l.startswith('|')]; a = next(i for i, r in enumerate(L) if r[0] == 'Average tokens per second'); shown = {int(g[:-3]): {} for g in L[a][1:]}
+    for r in L[a + 2:]:
+        q = re.fullmatch(r'`--quality (\d+)`', r[0])
+        if not q: break
+        for g, v in zip(L[a][1:], r[1:]): v.strip('*').isdigit() and shown[int(g[:-3])].__setitem__(int(q[1]), int(v.strip('*')))
+    assert shown == M['speeds'], (k, shown)
+    for g, S in M['speeds'].items(): assert all(models.pace(k, g * 1e9, q) == v for q, v in S.items()) and models.pace(k, g * 1e9, min(S) - 1) is None is models.pace(k, g * 1e9, max(S) + 1)
+    assert models.pace(k, min(M['speeds']) * 1e9 - 1e8, 90) is None is models.pace(k, max(M['speeds']) * 1e9 + 1e8, 90)
+assert computer.low_power() in (True, False); models.low_power = lambda: False; assert models.tired('qwen4', 'Apple M4') == ''; models.low_power = lambda: True
+assert models.tired('qwen4', 'Apple M4') == models.tired('mistral5', 'Apple M3 Max') == 'Low Power Mode is on, so it is slower. Turn it off in System Settings.' and 'about half the speed' in models.tired('mistral5', 'Apple M5 Max')
+print('The speeds are those of the pages, and the Low Power Mode has its line.')

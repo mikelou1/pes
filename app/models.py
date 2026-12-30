@@ -1,6 +1,6 @@
 """The models pes can run, one entry each. Every part that needs their names, sizes or settings takes them from here."""
 import json, os, re
-from computer import GB, Refuse, i8mm
+from computer import GB, Refuse, i8mm, low_power
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PLACES = list(dict.fromkeys(os.path.abspath(os.path.expanduser(p)) for p in (os.environ.get('PES_MODELS'), '~/.pes/models', os.path.join(ROOT, 'models')) if p))      # where models are looked for, in this order. New ones go to the first place; until December 2026 they went to the last
@@ -8,10 +8,12 @@ VERSION = 'app/version.txt'                     # one number. It goes up when th
 LONGEST, QUALITY = 1 << 20, 90                  # tokens, and the default of --quality: the same for all models so far
 
 # gb: size of the download   ram: memory it was measured with, in GB   least: bytes it needs besides the KV cache   program: bytes for the server in Python and for moments when the engine needs a little more, measured, in `least` too   kv: bytes of the KV cache per token   think: from least to most, the last one is the default   i8mm: it calculates on the processor and needs an M2 or newer   small: (GB, --quality) where less memory makes 90 too slow, in between a straight line
-# ssd: GB/s of the SSD that the published speeds were measured with   reads: GB of memory -> MB read from it per token of an answer, after a short question and after 128,000 tokens (docs/MEASUREMENTS.md)   look: GB of memory that a picture needs while it is read
+# ssd: GB/s of the SSD that the published speeds were measured with   reads: GB of memory -> MB read from it per token of an answer, after a short question and after 128,000 tokens (docs/MEASUREMENTS.md)   look: GB of memory that a picture needs while it is read   speeds: GB of memory -> --quality -> average tokens per second (the tables of the pages)
 MODELS = dict(
-    qwen4=dict(name='Qwen4-35B-A3B', repo='mikelou/Qwen4-35B-A3B-HiRound', gb=37, ram=(4, 8), least=3_398_288_704, program=150_000_000, kv=dict(nvfp4=6759, fp16=24576), quality=(80, 92), small=((4, 86), (5, 90)), ssd=2.2, reads={4: (27, 40), 5: (34, 56), 6: (30, 34), 7: (26, 31), 8: (22, 26)}, look=0, i8mm=True, think=('off', 'low', 'high', 'xhigh'), license=None),
-    mistral5=dict(name='Mistral 5 Nano', repo='mikelou/NemoChonk-Nano-95B-A7B-Preview-HiRound', gb=54, ram=(8, 17), least=6_120_000_000, program=150_000_000, kv=dict(nvfp4=2880, fp16=10240), quality=(85, 93), ssd=13, reads={8: (77, 90), 10: (46, 52), 11: (35, 41), 17: (12, 13)}, look=.2, think=('low', 'high', 'max'), license=('Mistral 5 Ecosystem Open-Weight License', 'LICENSE.md')),
+    qwen4=dict(name='Qwen4-35B-A3B', repo='mikelou/Qwen4-35B-A3B-HiRound', gb=37, ram=(4, 8), least=3_398_288_704, program=150_000_000, kv=dict(nvfp4=6759, fp16=24576), quality=(80, 92), small=((4, 86), (5, 90)), ssd=2.2, reads={4: (27, 40), 5: (34, 56), 6: (30, 34), 7: (26, 31), 8: (22, 26)}, look=0, i8mm=True, think=('off', 'low', 'high', 'xhigh'), license=None,
+        speeds={4: {80: 65, 86: 49, 88: 35, 89: 29, 90: 23}, 5: {80: 71, 86: 59, 88: 53, 89: 47, 90: 39}, 6: {80: 69, 86: 61, 88: 56, 89: 51, 90: 46, 91: 32}, 7: {80: 69, 86: 64, 88: 61, 89: 59, 90: 51, 91: 45}, 8: {80: 71, 86: 65, 88: 61, 89: 60, 90: 56, 91: 49}}),
+    mistral5=dict(name='Mistral 5 Nano', repo='mikelou/NemoChonk-Nano-95B-A7B-Preview-HiRound', gb=54, ram=(8, 17), least=6_120_000_000, program=150_000_000, kv=dict(nvfp4=2880, fp16=10240), quality=(85, 93), ssd=13, reads={8: (77, 90), 10: (46, 52), 11: (35, 41), 17: (12, 13)}, look=.2, think=('low', 'high', 'max'), license=('Mistral 5 Ecosystem Open-Weight License', 'LICENSE.md'),
+        speeds={8: {86: 119, 88: 108, 89: 99, 90: 90, 91: 83, 92: 75}, 10: {86: 125, 88: 117, 89: 112, 90: 107, 91: 100, 92: 93}, 11: {86: 129, 88: 120, 89: 117, 90: 113, 91: 107, 92: 99}, 17: {86: 136, 88: 133, 89: 129, 90: 130, 91: 124, 92: 119}}),
 )
 
 
@@ -108,3 +110,20 @@ def find(x):
     if x in MODELS: return folder(x), x
     if os.path.isfile(os.path.join(x, 'pes.json')): return x, short(x)
     raise Refuse(f'there is no model "{x}". Write {names()}, or the path of a model folder.')
+
+
+def between(L, x, f):
+    """The straight line between the two neighbors of x in L, f: their values. None outside of L, and if a neighbor has no value"""
+    L = sorted(L); a, b = max((n for n in L if n <= x), default=None), min((n for n in L if n >= x), default=None)
+    if a is None or b is None: return None
+    p, q = f(a), f(b); return None if p is None or q is None else p if a == b else p + (q - p) * (x - a) / (b - a)
+
+
+def pace(k, ram, q):
+    """Average tokens per second of the pages with this memory and --quality, or None if it was not measured around there"""
+    S = MODELS[k]['speeds']; return between(S, ram / GB, lambda g: between(S[g], q, S[g].get))
+
+
+def tired(k, cpu):
+    """A line for the start if the Low Power Mode is on, or ''"""
+    return f'Low Power Mode is on{": about half the speed" if k == "mistral5" and cpu == "Apple M5 Max" else ", so it is slower"}. Turn it off in System Settings.' if low_power() else ''      # half: measured with this model on this chip

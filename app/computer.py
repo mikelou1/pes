@@ -27,6 +27,16 @@ def mac():
 def i8mm(): return sys.platform != 'darwin' or out('sysctl', '-n', 'hw.optional.arm.FEAT_I8MM').strip() == '1'      # instructions for 8-bit sums, from the M2 on
 
 
+def low_power():
+    """Is the Low Power Mode of macOS on? Asks the system itself: `pmset` can say yes when it is off"""
+    if sys.platform != 'darwin': return False
+    try:
+        ctypes.CDLL('/System/Library/Frameworks/Foundation.framework/Foundation'); O = ctypes.CDLL('/usr/lib/libobjc.A.dylib'); O.objc_getClass.restype = O.sel_registerName.restype = ctypes.c_void_p; O.objc_getClass.argtypes = O.sel_registerName.argtypes = [ctypes.c_char_p]
+        send = lambda r, x, name, *a: ctypes.CFUNCTYPE(r, ctypes.c_void_p, ctypes.c_void_p, *[ctypes.c_void_p] * len(a))(('objc_msgSend', O))(x, O.sel_registerName(name), *a); p = send(ctypes.c_void_p, O.objc_getClass(b'NSProcessInfo'), b'processInfo'); name = b'isLowPowerModeEnabled'
+        return bool(p and send(ctypes.c_bool, p, b'respondsToSelector:', O.sel_registerName(name)) and send(ctypes.c_bool, p, name))      # there from macOS 12 on
+    except (OSError, AttributeError): return False
+
+
 def metal(what):                                # how much memory Metal lets the GPU use, in all or in one piece
     try:
         ctypes.CDLL('/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics')
