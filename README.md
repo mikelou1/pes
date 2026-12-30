@@ -110,6 +110,8 @@ pes code
 
 `pes chat` cannot run anything on your Mac. `pes code` can run commands in the folder where you start it, and asks before each one. Tab switches between the two. Ctrl+A selects what you have typed (Terminal keeps Cmd+A for itself). Both use the model that is running. If none is, they show the settings below, load one, and end it together with the chat.
 
+Drop an image on the window to send it, or press Ctrl+V for one in the clipboard. It shows as `[Image #1]` in your message. Of any other file you drop, `pes code` gets the path. It can also open image files itself.
+
 When a chat gets too long for the context, the model writes a summary of it and goes on with that. The menu (Ctrl+P) opens earlier chats again.
 
 **For other programs:**
@@ -121,7 +123,7 @@ pes serve qwen4
 **This first shows all settings** and what they mean for the memory:
 
 ```
-  pes 8.4   Apple M4, 16 GB
+  pes 8.5   Apple M4, 16 GB
 > Model       < Qwen4-35B-A3B >      ready
   Memory      < 6 GB >               0.8x as fast as 8 GB, at most 11.4 GB
   Pictures    < on >                 no extra memory
