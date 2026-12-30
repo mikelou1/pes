@@ -82,7 +82,7 @@ def load(path: Path) -> SimpleNamespace:
 def dropped(text: str) -> list[Path]:
     """The files that a pasted text names, as a terminal writes them when they are dropped on it, or [] if it is an ordinary text"""
     text = text.strip()
-    if not re.match(r"(?:['\"]?[/~]|file://)", text) or len(text) > 20_000:
+    if not re.match(r"(?:['\"]?~?/|file://)", text) or len(text) > 20_000:
         return []
     try:
         if "\n" not in text and Path(text).expanduser().is_file():
