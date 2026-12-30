@@ -11,12 +11,7 @@ Two things are measured:
 - **Speed:** average tokens per second of the model's own answers to eight questions, 256 tokens each: all tokens divided by the time for writing them. The peak speed is higher. Six questions are about text and two about code, so it is **mostly text**. All programs guess tokens ahead.
 - **Same next token** (top-1): in how many places of a text the most likely next token is the same as in the original model. The texts are web texts of 1,024 tokens.
 
-**Memory:** `--ram` limits the whole program. When the speeds of `pes` on these pages were measured, it limited only the engine, and the server in Python came on top: up to 0.2 GB with Qwen4 and 0.2 to 0.5 GB with NemoChonk-Nano. Counting it costs a little speed, because fewer experts fit. The same eight questions with Qwen4 on the Mac mini, one run each (6 GB: two), without → with the server in the limit:
-
-| `--ram` | 4 GB | 6 GB | 8 GB | 11 GB |
-|---|---|---|---|---|
-| Average tokens per second | 47.5 → 44.9 | 44.7 → 44.1 | 56.2 → 55.0 | 58.8 → 58.5 |
-| Most memory of the whole program | 4.15 → 3.92 GB | 6.21 → 5.93 GB | 8.15 → 7.93 GB | 11.13 → 10.93 GB |
+**Memory:** `--ram` limits the whole program. The server in Python needs up to 0.2 GB of it with Qwen4 and 0.2 to 0.5 GB with NemoChonk-Nano. The rows "GB really used" below are the engine alone, without the server.
 
 ## Qwen4-35B
 
@@ -27,25 +22,25 @@ Mac mini M4 with 16 GB, macOS 15.3.1, its own SSD (about 2 GB/s).
 | Memory for the model | 4 GB | 4 GB, `--quality 90` | 5 GB | 6 GB | 7 GB | 8 GB |
 |---|---|---|---|---|---|---|
 | *Average tokens per second* | | | | | | |
-| **pes** | **48.6** | 22.9 | **39.4** | **46.0** | **50.9** | **56.0** |
-| **pes**, on code only | 57.1 | 28.6 | 48.7 | 56.6 | 61.6 | 68.5 |
+| **pes** | **47.5** | 24.5 | **39.6** | **46.4** | **52.3** | **55.6** |
+| **pes**, on code only | 61.3 | 29.7 | 50.8 | 57.0 | 59.3 | 62.9 |
 | [Strata](https://github.com/Niko1221/Strata) 0.2.44 | – | – | – | 7.9 | 10.2 | 11.8 |
 | [llama.cpp](https://github.com/ggml-org/llama.cpp) b13759 | – | – | – | 6.6 | 7.5 | 8.5 |
 | [oMLX](https://github.com/jundot/omlx) 0.8.9 | – | – | – | 8.1 | 8.8 | 10.0 |
 | *Same next token as the original model* | | | | | | |
-| **pes** | **85.0%** | 89.4% | **88.7%** | **89.5%** | **89.7%** | **89.4%** |
+| **pes** | **85.5%** | 89.0% | **89.0%** | **89.7%** | **89.9%** | **89.6%** |
 | Strata 0.2.44 | – | – | – | 89.8% | 89.8% | 89.8% |
 | llama.cpp b13759 (4 texts) | – | – | – | 89.6% | 89.6% | 89.6% |
 | oMLX 0.8.9 (4 texts) | – | – | – | 86.4% | 86.4% | 86.4% |
 | *GB really used* | | | | | | |
-| **pes** | 3.8 | 3.7 | 4.8 | 5.8 | 6.8 | 7.8 |
+| **pes** | 3.7 | 3.7 | 4.7 | 5.7 | 6.7 | 7.7 |
 | Strata 0.2.44 | – | – | – | 6.0 | 7.0 | 8.1 |
 | llama.cpp b13759 | – | – | – | 6.4 | 7.1 | 8.8 |
 | oMLX 0.8.9 | – | – | – | 6.1 | 7.1 | 8.1 |
 
-The agreement of `pes` at its default and of Strata is from 16 texts. All other settings of `pes`, also in the chart, were measured on four of them. These four are a little easier, so their values are lowered by the difference at the default (0.3 to 1.1 points). The other programs without 16 texts have four. "–" was not tested. macOS kept another 4 to 5.5 GB of oMLX's files in free RAM, which is not counted.
+The agreement of `pes` at its default and of Strata is from 16 texts. All other settings of `pes`, also in the chart, were measured on four of them. These four are a little easier, so their values are lowered by the difference at the default (0.3 to 0.9 points). The other programs without 16 texts have four. "–" was not tested. macOS kept another 4 to 5.5 GB of oMLX's files in free RAM, which is not counted.
 
-All programs guess tokens ahead (MTP) and ran unchanged on the same Mac. Strata and llama.cpp used the GSQ-RCO file Q3_K_XL, oMLX its own file oQ3e-mtp. With 4 and 5 GB, only `pes` was tested. On code, `pes` is mostly 23 to 33% faster than on text.
+All programs guess tokens ahead (MTP) and ran unchanged on the same Mac. Strata and llama.cpp used the GSQ-RCO file Q3_K_XL, oMLX its own file oQ3e-mtp. With 4 and 5 GB, only `pes` was tested. On code, `pes` is 17 to 39% faster than on text.
 
 ### The PLE table
 
@@ -57,7 +52,7 @@ Seconds for about 1,000 tokens on the same Mac mini:
 
 | Memory for the model | 6 GB | 8 GB |
 |---|---|---|
-| **pes** | 2.5 | 2.2 |
+| **pes** | 2.8 | 2.4 |
 | oMLX 0.8.9 | 9.0 | 8.3 |
 | llama.cpp b13759 | 12.7 | 11.4 |
 | Strata 0.2.44 | 97.5 | 60.5 |
@@ -68,10 +63,10 @@ Strata reads faster on macOS 26, which was not tested. On macOS 15 it takes only
 
 | Memory for the model | 4 GB | 5 GB | 6 GB | 7 GB | 8 GB |
 |---|---|---|---|---|---|
-| 1,000 tokens | 433 | 357 | 407 | 445 | 457 |
-| 8,000 tokens | 657 | 664 | 672 | 688 | 678 |
-| 32,000 tokens | 655 | 658 | 663 | 662 | 666 |
-| 128,000 tokens | 531 (106,000) | 613 | 620 | 621 | 624 |
+| 1,000 tokens | 359 | 313 | 366 | 418 | 429 |
+| 8,000 tokens | 624 | 634 | 644 | 649 | 649 |
+| 32,000 tokens | 630 | 644 | 642 | 646 | 635 |
+| 128,000 tokens | 513 (85,000) | 575 | 603 | 601 | 602 |
 
 The speed also depends on the text. The instructions of a coding agent need more experts than ordinary text. Tokens read per second, for the first 3,386 tokens that OpenCode 2.6.3 sends:
 
@@ -96,12 +91,12 @@ So all requested data was read from the SSD. It is a little more than 100%, beca
 
 For every length a new conversation starts with the text, then come the eight questions, with answers of 256 tokens. The speeds are for the default quality, without thinking. The table is on the [page of the model](../Qwen4-35B.md#long-texts).
 
-**Why the answers get slower.** With 6 GB, a token takes 21.6 ms after a short question and 25.8 ms after 128,000 tokens, 4.1 ms more. Timers inside the program show where they come from:
+**Why the answers get slower.** With 6 GB, a token takes 21.6 ms after a short question and 25.8 ms after 128,000 tokens, 4.2 ms more. Timers inside the program show where they come from:
 
 - **Looking back:** 2.2 ms. In 10 of the 40 layers, the model compares every new token with the whole text and then reads the 2,048 positions that fit best.
-- **Everything else:** 1.9 ms. The KV cache takes 0.89 GB of the memory, so fewer experts fit, and an answer about a long text needs other experts than the short questions. Both mean more reading from the SSD: 34 instead of 30 MB per token.
+- **Everything else:** 2.0 ms. The KV cache takes 0.89 GB of the memory, so fewer experts fit, and an answer about a long text needs other experts than the short questions. Both mean more reading from the SSD: 34 instead of 30 MB per token.
 
-MB read from the SSD per token, after a short question → after 128,000 tokens (4 GB: the longest text that fits), with 4, 5, 6, 7 and 8 GB: 27 → 40, 34 → 56, 30 → 34, 26 → 31, 22 → 26.
+MB read from the SSD per token, after a short question → after 128,000 tokens (4 GB: the longest text that fits), with 4, 5, 6, 7 and 8 GB: 28 → 36, 36 → 56, 30 → 34, 26 → 31, 21 → 26.
 
 ### The KV cache and quality
 
@@ -137,4 +132,4 @@ The other settings of `--quality` and the long texts are on the [page of the mod
 pes bench qwen4 --ram 6GB --texts 16
 ```
 
-This measures the speed and the agreement with the original model on 16 web texts. The speed on these texts is a little different from the numbers above: about 33, 42 and 51 tokens per second with 6, 7 and 8 GB on the Mac mini. Close other programs while it runs.
+This measures the speed and the agreement with the original model on 16 web texts. The speed on these texts is a little different from the numbers above: about 34, 42 and 51 tokens per second with 6, 7 and 8 GB on the Mac mini. Close other programs while it runs.
