@@ -50,7 +50,7 @@ struct Unit {
 struct Pr { int a[8] = {}; float f[2] = {}; };                                                    // the numbers a step of the graphics card gets
 struct Sweep {
     std::function<const uint8_t *(int)> pic; int k3 = 0;                                         // only for texts with pictures: the row of a picture token instead of a word row; the first of the three kernels that know its places
-    static constexpr int DB = 16, XT = 128; static constexpr int PIECE = 128, FEWG = 8; static constexpr size_t MEM = 32 << 20; Sim &Z; Net &N; Ram &R; const Rows &W; int C = 0, p0 = 0, cur = 0; bool routed = false; std::atomic<bool> *halt = nullptr;
+    static constexpr int DB = 16, XT = (128 + PK - 1) / PK * PK; static constexpr int PIECE = 128, FEWG = 8; static constexpr size_t MEM = 32 << 20; Sim &Z; Net &N; Ram &R; const Rows &W; int C = 0, p0 = 0, cur = 0; bool routed = false; std::atomic<bool> *halt = nullptr;
     float *nm, *yd, *yu, *xx, *qr, *yz, *yab, *go, *yo, *yq, *ykv, *yix, *yr, *shg, *shy, *vp; Set VA, VB, VX, VG, VO, VS; float ia[NB][4], de[NB][32], be[NB][32], sgt[NB]; std::vector<int> sel[NB]; size_t bytes = 0;
     // one memory for both: processor and graphics part take experts from the same queue. The processor adds up in its own rows (oc), because the graphics part adds to those of the tokens
     struct Part { int e, a, b; };                                                                 // rows [a, b) of an expert: a row is a token that wants it
