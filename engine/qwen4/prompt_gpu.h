@@ -32,7 +32,7 @@
         for (int big = ga.unified ? 0 : 1; big >= 0; big--) { dry = true; lay(big); if (!ga.unified && gbytes * 1e-9 > ga.free_gb) continue; dry = false; if (R.lendable && ga.unified) { R.gcard = (gbytes + BL - 1) / BL; if (R.lend()) lent = R.at(R.nb - R.gcard); else R.gcard = 0; } lay(big); if (ga.ok()) { yrh.resize((size_t)Cm * 512); return gp = true; } ga.end(); if (lent) { R.unlend(); R.gcard = 0; lent = nullptr; } }
         return false; }
     // the memory of the card: `big` for 1,024 tokens at a time and up to 8,192 per sweep, otherwise 256 and 2,048. dry: only adds up how much it is
-    bool dry = false; GB sha(void *p, size_t n, int in_place) { if (!in_place && !ga.unified) gbytes += n; return dry ? GB{} : GB{ga.share(p, n, in_place)}; }
+    bool dry = false; GB sha(void *p, size_t n, int in_place) { if (!in_place && !ga.unified) gbytes += n; void *has = ga.unified ? Z.card_has(p) : nullptr; return dry ? GB{} : GB{has ? has : ga.share(p, n, in_place)}; }
     void lay(bool big) {
         gbytes = 0; NT = big ? 1024 : 256; bytes = 0; BE = ga.unified ? 64 : big ? 32 : 8; BR = big ? 8192 : ga.unified ? 4096 : 2048; Cm = std::min(BR, N.TM); const size_t H = 4, h = 2; core0 = N.W.parts[0].b; gCore = sha((void *)core0, (N.W.parts[0].n + 4095) & ~(size_t)4095, 0); if (!dry) ga.up(gCore.b, 0, N.W.parts[0].n);
         if (!dry && !rg) { rg = huge(GR); for (int l = 0; l < NL; l++) { gli.push_back(N.L[l].li); gfi.push_back(N.L[l].fi); } } gPool = sha(R.pool, (size_t)R.nb * BL, 1); gRing = sha(rg, GR, 1); gRows = ga.unified ? gPool : dev((size_t)Cm * BL);

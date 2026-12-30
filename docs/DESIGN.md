@@ -39,6 +39,12 @@ The GPU and the processor share the work. The GPU part takes 0.37 GB, which coun
 - **The experts:** the GPU takes the ones that many tokens need, the processor the others.
 - **On an M2 or M3**, which have no such unit, the GPU does the whole core.
 
+**Answers on the GPU.** At the start `serve` lets both calculate the same small pass and prints which one writes the answers. The GPU gets the work only if it is at least 10% faster (M5 Max: 9.5 against 14.2 ms). This needs macOS 15. On an older one, with `--no-gpu` or after an error of the GPU, the processor writes the answers, also in the middle of a text.
+
+- The processor still decides which experts to use, load, skip or look at again, with the same code. Only the calculation moves.
+- The GPU gets all layers of a pass at once. At the router of each layer it waits in a short loop for the list of experts, because starting new work for every layer takes too long.
+- All numbers lie in shared memory where the processor has them too. So either of them can calculate any pass, and if the processor is too late with a list, it repeats the pass itself.
+
 ## The KV cache
 
 10 of the 40 layers and the MTP head remember earlier tokens in a KV cache. The other layers keep a state of fixed size.
@@ -153,6 +159,7 @@ Only Qwen4 calculates on the processor, so `engine/qwen4/` has more:
 | `kernels/matrix_x86.h`, `avx512.h` | the loops for processors with AVX-512 | the processor |
 | `gpu/gpu.h`, `steps.h` | what a graphics card has to offer, and its steps | nothing |
 | `gpu/metal.mm` | the part for Apple GPUs | the graphics card |
+| `pass_gpu.h`, `gpu/answer.metal`, `gpu/answer.mm` | writing answers on an Apple GPU: the order of the steps, the steps, the connection to Metal | the network |
 | `gpu/picture.mm`, `picture.h`, `tower.h` | opens a picture and runs the picture part on Apple GPUs | the graphics card, the network |
 
 `engine/mistral5/` has `steps.metal` and `pictures.metal` with everything the GPU calculates, `matrix.metal` for the matrix units of the M5 and newer, and `draft.h` for the draft model. See [MISTRAL5.md](MISTRAL5.md).
@@ -177,6 +184,7 @@ In `engine/qwen4/`, fill the functions in `gpu/gpu.h` as `metal.mm` does. The st
 
 - `tests/test_api.py`: 18 checks of a running server
 - `tests/test_picture.py`: 13 checks with pictures that it draws itself
+- `tests/test_many.py`: many short conversations, for a server with a small `--ram`
 - `tests/test_prompt.py`: long prompts, follow-up questions, hanging up. With `long`, one text of about 14,500 tokens with 12 facts, for a server with `--no-gpu`
 - `tests/test_web.py`, `test_tools.py`: the addresses and tool calls, without a model in memory
 - `tests/test_keep.cpp`, `test_keep.py`: saved conversations, with a toy model and with a running server

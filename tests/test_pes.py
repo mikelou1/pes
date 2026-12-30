@@ -18,7 +18,8 @@ for t in (8, 16, 24, 32, 48, 64, 128):          # without --context, the longest
     for kv, each in KV.items():
         P = plan(mac_(t, t * .9, t * .75), Q, kv=kv); C = P['context']; assert 8192 <= C <= LONGEST and P['base'] + C * each + P['least'] <= P['levels'][0]['limit'] and (C == LONGEST or P['base'] + (C + 1024) * each + P['least'] > P['levels'][0]['limit'])
 for t in (4, 5, 6, 8, 28):                       # with one memory for both, the GPU's part belongs to the experts while an answer is written, and even the longest text leaves room for both
-    m = mac_(48, 40, 36); a, b = plan(m, Q, ram=t * GB, cpu=True, helper=m['gpu']), plan(m, Q, ram=t * GB, cpu=True); w = Q['gpu_work_bytes']['metal']; assert a['lent'] == w and b['lent'] == 0 and a['base'] == b['base'] and abs(a['levels'][0]['experts'] - b['levels'][0]['experts']) < 1; assert a['base'] + a['context'] * KV['nvfp4'] + w + a['least'] <= t * GB
+    m = mac_(48, 40, 36); a, b = plan(m, Q, ram=t * GB, cpu=True, helper=m['gpu']), plan(m, Q, ram=t * GB, cpu=True); w = Q['gpu_work_bytes']['metal']; assert a['lent'] == w and b['lent'] == 0 and a['writes'] and a['base'] == b['base'] + ANSWER; M4 = {**m, 'cpu': 'Apple M4'}; c = plan(M4, Q, ram=t * GB, cpu=True, helper=m['gpu']); assert not c['writes'] and c['base'] == b['base'] and abs(c['levels'][0]['experts'] - b['levels'][0]['experts']) < 1;      # an M4 writes with the processor, and its experts get everything
+    assert a['base'] + a['context'] * KV['nvfp4'] + w + a['least'] <= t * GB
 assert plan(mac_(16, 14, 12), Q, ram=6 * GB)['context'] > 3 * plan(mac_(16, 14, 12), Q, ram=6 * GB, kv='fp16')['context']; assert 'texts of 1,000,000 tokens' in refused(mac_(16, 14, 12), Q, ram=6 * GB, context=1000000)
 for t in (8, 16, 24, 32, 48):                   # the GPU reads the experts in one piece, which may not be longer than Metal allows
     m = mac_(t, t * .95, t * .7); g = m['gpu']; P = plan(m, Q, cpu=True, helper=g); assert P['pool'] < g['piece'] and P['levels'][0]['limit'] <= plan(m, Q, cpu=True)['levels'][0]['limit']
@@ -46,7 +47,7 @@ for _ in range(400):
         a = s.ram if k == 'mistral5' else p.plan(m, d, cpu=True, helper=m['gpu'], ram=s.ram)['levels'][0]['limit']; assert r <= min(now, hard) and (abs(a - r) < 2 or s.ram > now or r == p.split(m, d, None, None, 'nvfp4')['r'] < a), (t, m['ram_free'], k, a, r); same += abs(a - r) < 2
 assert same > 300; print(f'Both ways to start take the same memory ({same} computers).')
 for k, (p, d) in both.items():                  # the server is part of the plan
-    P = p.parts(mac_(48, 40, 36), d, 8 * B, None, 'nvfp4', 90); own = d['fixed_bytes'] if k == 'mistral5' else d['core_bytes'] + d['mtp_bytes'] + d['work_bytes']; assert P['core'] == own + models.MODELS[k]['program'] and P['core'] + P['experts'] + P['kv'] <= 8 * B
+    P = p.parts(mac_(48, 40, 36), d, 8 * B, None, 'nvfp4', 90); own = d['fixed_bytes'] if k == 'mistral5' else d['core_bytes'] + d['mtp_bytes'] + d['work_bytes'] + p.ANSWER; assert P['core'] == own + models.MODELS[k]['program'] and P['core'] + P['experts'] + P['kv'] <= 8 * B
 
 print(f'\n{ok} random computers got a plan within their limits, {no} were refused as too small.')
 

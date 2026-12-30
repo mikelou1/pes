@@ -13,21 +13,27 @@ def vram_budget(g, want):
 # ---------------------------------------------------------------- what goes where
 
 KV, START, PROGRAM = MODELS['qwen4']['kv'], 8192, MODELS['qwen4']['program']      # bytes of the KV cache per token, tokens the cache has room for at the start, bytes for the program itself
+ANSWER = 90_000_000                                                            # bytes for the GPU that gpu_work_bytes does not have: 41 MB to write the answers, the rest was measured on an M5 Max while it reads a long prompt together with the processor
+
+
+def writes(m):
+    """May the GPU write the answers on this computer? The program tries it at the start. On a plain M4 the processor alone takes all of the memory speed (114 GB/s, the GPU 91), so it is not tried there, and the experts get this memory."""
+    return m.get('cpu') != 'Apple M4'
 
 
 def plan(m, d, ram=None, vram=None, context=None, cpu=False, helper=None, kv='nvfp4'):
     """context: the longest text, None for as long as the memory allows. The KV cache grows with the text and takes its memory from the experts.
-    cpu: the program for this model works on the processor. helper: the graphics card that reads long prompts for it."""
+    cpu: the program for this model works on the processor. helper: the graphics card that reads long prompts for it, and writes the answers where it is faster."""
     parts = [p['bytes'] for p in d['parts']]; n = d['layers'] * d['experts_per_layer']; whole = n * sum(parts); least = n * parts[0] // 10      # least room for experts: a tenth of all first parts
-    fixed = [('Core', d['core_bytes']), ('MTP head', d['mtp_bytes']), ('Working memory', d['work_bytes'] + PROGRAM)] ; gpu = d['gpu_work_bytes'][helper['kind']] if helper else 0; lent = gpu if helper and helper['kind'] == 'metal' else 0; fixed += [('GPU, for long prompts', gpu)] if gpu and not lent else []      # lent: with one memory for both, experts lie in the GPU's part while it has nothing to do
-    each = KV[kv]; first = min(START, context or START) * each; need = sum(b for _, b in fixed); must = need + lent + (context or START) * each + least; (r, hard), notes = ram_budget(m, ram), []; r = usual(m, must) if ram is None else r; g = None if cpu else m.get('gpu'); P = dict(notes=notes, kv=kv)
+    fixed = [('Core', d['core_bytes']), ('MTP head', d['mtp_bytes']), ('Working memory', d['work_bytes'] + PROGRAM)] ; gpu = d['gpu_work_bytes'][helper['kind']] if helper else 0; lent = gpu if helper and helper['kind'] == 'metal' else 0; fixed += [('GPU, for long prompts', gpu)] if gpu and not lent else [('GPU, working memory', ANSWER)] if lent and writes(m) else []      # lent: with one memory for both, experts lie in the GPU's part while it has nothing to do
+    each = KV[kv]; first = min(START, context or START) * each; need = sum(b for _, b in fixed); must = need + lent + (context or START) * each + least; (r, hard), notes = ram_budget(m, ram), []; r = usual(m, must) if ram is None else r; g = None if cpu else m.get('gpu'); P = dict(notes=notes, kv=kv, writes=bool(lent) and writes(m))
     if vram and (m.get('unified') or not g): raise Refuse('This computer has no separate VRAM. Use --ram.')
     if g and not m.get('unified'):
         v = vram_budget(g, vram)
         if v >= must: levels = [('VRAM', v), ('RAM', r)]
         else: notes.append(f'The {g["name"]} is too small for the parts that every token needs. The CPU does all the work.'); g = None; levels = [('RAM', r)]
     else: levels = [('Unified memory' if m.get('unified') else 'RAM', r)]
-    P['by'] = {'metal': 'GPU (Metal). CPU and GPU share one copy.', 'cuda': 'GPU, and the CPU for experts in RAM when that is faster than copying them'}[g['kind']] if g else f'CPU ({m.get("isa", "ARM")})' + (f', long prompts by the {"GPU" if helper["kind"] == "metal" else helper["name"]} when that is faster' if helper else '')
+    P['by'] = {'metal': 'GPU (Metal). CPU and GPU share one copy.', 'cuda': 'GPU, and the CPU for experts in RAM when that is faster than copying them'}[g['kind']] if g else f'CPU ({m.get("isa", "ARM")})' + (f', {"answers and " * P["writes"]}long prompts by the {"GPU" if helper["kind"] == "metal" else helper["name"]} when that is faster' if helper else '')
     if levels[0][1] < must: raise Refuse(f'{d["model"]} needs at least {must / GB:.2f} GB' + (f' for texts of {context:,} tokens' if context else '') + f', and only {levels[0][1] / GB:.2f} GB can be used' + (' now. Close other programs' + (', or take a shorter --context.' if context else '.') if hard >= must and ram is None else '.'))
     if helper and levels[0][1] - need > helper.get('piece', 1 << 60):          # the GPU reads the experts where they lie, and Metal limits how long one piece of memory may be
         b = need + helper['piece'] // 65536 * 65536 - 65536; notes.append(f'{b / GB:.1f} GB of the {levels[0][1] / GB:.1f} GB are used, because the GPU of this computer takes at most {helper["piece"] / GB:.1f} GB in one piece. --no-gpu uses all of it, but reads prompts more slowly.'); levels[0] = (levels[0][0], b)

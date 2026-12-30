@@ -11,7 +11,7 @@ int main(int, char **) {
     static const char *const nm[] = {PIC_KERNELS(X)};
 #undef X
     const int k3 = gpu ? ga.more("../engine/qwen4/gpu/tower.h", nm, 10) + 7 : 0;
-    static Net N; for (int i = 0; i < 32; i++) N.inv[i] = std::pow(10000., -i / 32.); N.scales(); N.NF = NF; std::vector<float> qn(256), kn(256); for (float &f : qn) f = 1 + .3 * nrm(); for (float &f : kn) f = 1 + .3 * nrm(); N.ixn.resize(NF * 256); for (float &f : N.ixn) f = 1 + .3 * nrm(); N.ixr.resize((size_t)NF * RG * 128); N.IG = true;
+    static Net N; for (int i = 0; i < 32; i++) N.inv[i] = std::pow(10000., -i / 32.); N.scales(); N.NF = NF; std::vector<float> qn(256), kn(256); for (float &f : qn) f = 1 + .3 * nrm(); for (float &f : kn) f = 1 + .3 * nrm(); N.ixn.resize(NF * 256); for (float &f : N.ixn) f = 1 + .3 * nrm(); N.ixr = N.big<float>((size_t)NF * RG * 128); N.IG = true;
     N.ykv = N.big<float>(NT * 1024); N.yix = N.big<float>((NT + 3) * 640); N.yq = N.big<float>((size_t)NT * H4); N.go = N.big<float>(NT * 4096); Lay &y = N.L[3]; y.fi = fi; y.qn = qn.data(); y.kn = kn.data();
     for (int f = 0; f < 2; f++) for (int P : {30, 2030, 5003, 40001}) {
         N.format(f); const int all = P + NT, ns = (all + N.SP - 1) / N.SP, np = ns * 2 * NF + 7; uint8_t *pool = huge((size_t)np * 49152 + 16384); std::vector<int> ord(np); for (int i = 0; i < np; i++) ord[i] = i; std::shuffle(ord.begin(), ord.end(), Q); N.kbase = pool; N.kt.assign(ord.begin(), ord.begin() + ns * 2 * NF); std::vector<float> dir(256); for (float &x : dir) x = nrm();
