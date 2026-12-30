@@ -2,7 +2,8 @@
 
 This is Mini agent with the server of pes behind it. Mini agent follows mini-swe-agent 3.0.0 (MIT license, see
 docs/licenses/mini-swe-agent.txt). Chat has no tools: nothing that the model writes there can run a command. Code has
-one, bash, and asks before every command. A reply without a command ends the turn.
+bash, and asks before every command, and view_image, which only shows the model a picture. A reply without a call ends
+the turn.
 """
 from __future__ import annotations
 
@@ -14,6 +15,7 @@ import os
 import platform
 import re
 import select
+import shlex
 import signal
 import socket
 import subprocess
@@ -27,6 +29,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import color
+import images
 import live
 import options
 import running
@@ -116,6 +119,20 @@ BASH = {
     },
 }
 
+VIEW = {
+    "type": "function",
+    "function": {
+        "name": "view_image",
+        "description": "Look at an image file, for example a screenshot, a chart or a photo (PNG, JPEG, HEIC, WebP, GIF, TIFF)",
+        "parameters": {
+            "type": "object",
+            "properties": {"path": {"type": "string", "description": "The path of the image file"}},
+            "required": ["path"],
+        },
+    },
+}
+TOOLS = {"bash": "command", "view_image": "path"}  # and what each one needs
+
 
 class Stopped(Exception):
     """The user pressed Esc."""
@@ -169,15 +186,21 @@ class Server:
 # === The conversation ===
 
 
-def for_api(messages: list[dict]) -> list[dict]:
-    """Messages as the server wants them. Those of the user that follow each other become one"""
+def for_api(messages: list[dict], pictures: bool = False) -> list[dict]:
+    """Messages as the server wants them. Those of the user that follow each other become one. pictures: with them, not only their marks"""
     result: list[dict] = []
+    places: list[dict] = []
     for message in messages:
+        shown = {image["n"]: image for image in message.get("extra", {}).get("images", [])}
         message = {key: value for key, value in message.items() if key != "extra"}
         if result and message["role"] == result[-1]["role"] == "user":
             result[-1]["content"] += "\n\n" + message["content"]
+            places[-1].update(shown)
         else:
             result.append(message)
+            places.append(shown)
+    if pictures:
+        images.parts(result, places, CHATS)
     return result
 
 
@@ -218,6 +241,7 @@ class Conversation:
         if self.mode == "code":
             system = f"{platform.system()} ({platform.machine()})"
             text = CODE.format(system=system, cwd=self.cwd, timeout=TIMEOUT)
+            text += " Look at image files with the view_image tool." if self.ui.sees else ""
             notes = self.cwd / "AGENTS.md"
             if notes.is_file():
                 self.notes = cut(notes.read_text(errors="replace"), min(20000, self.ui.window // 2))
@@ -242,11 +266,17 @@ class Conversation:
 
     def guess(self, messages: list[dict]) -> int:
         """About how many tokens these are"""
-        return int(self.rate * self.size(messages))
+        return int(self.rate * self.size(messages)) + self.seen(messages)
 
     def learn(self, tokens: int, messages: list[dict]):
+        tokens -= self.seen(messages)
         if tokens >= 100:  # a short text says little about others
             self.rate = min(3.0, max(0.05, tokens / max(1, self.size(messages))))
+
+    def seen(self, messages: list[dict]) -> int:
+        """About how many tokens the pictures in these are"""
+        found = ((image, m["content"]) for m in messages for image in m.get("extra", {}).get("images", ()))
+        return sum(images.tokens(image) for image, text in found if f"[Image #{image['n']}]" in text) if self.ui.sees else 0
 
     def tokens(self) -> int:
         """Tokens in the context: what the server last counted, plus an estimate for what came after"""
@@ -278,17 +308,46 @@ class Conversation:
         except OSError as e:
             self.ui.notice = (f"This chat cannot be saved: {e.strerror}", time.time() + 5)
 
+    # --- pictures ---
+
+    def number(self) -> int:
+        """For the next picture of this chat"""
+        return 1 + max([0, *self.ui.pictures, *(image["n"] for m in self.messages for image in m.get("extra", {}).get("images", ()))])
+
+    def keep(self, n: int, picture: SimpleNamespace) -> dict:
+        """Put a picture next to the saved chat, so that it is still there when its file is not -> what the message says about it"""
+        name = f"{self.path.stem}-{n}-{time.time_ns() % 10**6:06}.{picture.kind}"
+        CHATS.mkdir(mode=0o700, parents=True, exist_ok=True)
+        with open(os.open(CHATS / name, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "wb") as f:
+            f.write(picture.data)
+        return {"n": n, "file": name, "kind": picture.kind, "name": picture.name, "width": picture.width, "height": picture.height}
+
+    def said(self, text: str) -> dict:
+        """A message of the user, with the pictures that are marked in it"""
+        numbers = dict.fromkeys(int(n) for n in images.MARK.findall(text))
+        found = [self.keep(n, self.ui.pictures[n]) for n in numbers if n in self.ui.pictures]
+        return {"role": "user", "content": text, **({"extra": {"images": found}} if found else {})}
+
+    def look(self, path: str) -> tuple[str, dict]:
+        """What the model gets when it opens a picture -> the text for it, and what the message keeps"""
+        try:
+            picture = images.load(self.cwd / Path(path).expanduser())
+            image = self.keep(self.number(), picture)
+        except (images.Bad, OSError, RuntimeError) as e:
+            return f"Error: {e}", {"output": f"{e}", "code": 1, "why": "(could not be opened)"}
+        return f"[Image #{image['n']}]", {"output": "", "code": 0, "why": "", "images": [image]}
+
     # --- a turn ---
 
     def turn(self, text: str):
-        self.add({"role": "user", "content": text})
+        self.add(self.said(text))
         compacted = full = False  # since the last answer; the server says that there is no room
         bad = cuts = 0  # replies that could not be used, answers that were cut off
         while True:
             seen = len(self.ui.blocks)
             try:
                 while self.mode == "code" and self.ui.queue:
-                    self.add({"role": "user", "content": self.ui.queue.pop(0)})
+                    self.add(self.said(self.ui.queue.pop(0)))
                 if (full or self.used >= COMPACT_AT * self.ui.window) and not compacted and not self.alone():
                     compacted, full = self.compact(), False
                 if self.messages[-1]["role"] == "assistant":
@@ -368,9 +427,9 @@ class Conversation:
     def ask(self, messages: list[dict], most: int = 0, effort: str = "") -> dict:
         """Get a reply, which shows while it is written and can be stopped. most: a summary with at most so many tokens, which doesn't show"""
         ui = self.ui
-        body = {"model": ui.model, "messages": for_api(messages), "stream": True, "stream_options": {"include_usage": True}}
+        body = {"model": ui.model, "messages": for_api(messages, ui.sees), "stream": True, "stream_options": {"include_usage": True}}
         if self.mode == "code":
-            body["tools"] = [BASH]  # also for a summary: without it the server would have to read everything again
+            body["tools"] = [BASH, VIEW] if ui.sees else [BASH]  # also for a summary: without it the server would have to read everything again
         if most:
             body["max_tokens"] = most
         if effort:
@@ -464,19 +523,20 @@ class Conversation:
         if not answer.finish:
             raise RuntimeError("The answer ended too early.")
 
-    def commands(self, reply: dict) -> list[tuple[str, str]]:
-        """The commands in a reply as (call id, command)."""
+    def commands(self, reply: dict) -> list[tuple[str, str, str]]:
+        """The calls in a reply as (call id, tool, command or path)."""
         result = []
         for call in reply.get("tool_calls", []):
-            if call["function"]["name"] != "bash":
-                raise BadReply(f"There is no tool named {call['function']['name']!r}.")
+            name = call["function"]["name"]
+            if name not in TOOLS:
+                raise BadReply(f"There is no tool named {name!r}.")
             try:
-                command = json.loads(call["function"]["arguments"])["command"]
+                value = json.loads(call["function"]["arguments"])[TOOLS[name]]
             except (ValueError, LookupError, TypeError):
-                command = None
-            if not isinstance(command, str):
-                raise BadReply("The bash tool needs a JSON object with a 'command' string.")
-            result.append((call["id"], command))
+                value = None
+            if not isinstance(value, str):
+                raise BadReply(f"The {name} tool needs a JSON object with a '{TOOLS[name]}' string.")
+            result.append((call["id"], name, value))
         if not result and not reply["content"].strip():
             if self.mode == "chat":
                 raise RuntimeError("The model wrote an empty answer.")
@@ -494,6 +554,7 @@ class Conversation:
         words = max(100, min(window // 30, 1000)) // 10 * 10
         self.ui.about = words * 3 // 2
         request = SUMMARIZE.format(words=f"{words:,}") + SECTIONS[self.mode]
+        request += " The images will be gone, too: say what matters in them." if self.seen(old) else ""
         messages = [self.messages[0], *old, {"role": "user", "content": request, "extra": {"kind": "summarize"}}]
         left = window - min(before, self.guess(messages)) - self.guess(messages[-1:]) - 50
         most = max(min(window // 3, 1500), min(window // 5, 16000, left))  # tokens, thoughts included. Usually nothing has to be shortened
@@ -547,6 +608,10 @@ class Conversation:
         if sum(sizes) <= most:
             return messages
         messages = [dict(m) for m in messages]
+        for i, m in enumerate(messages):
+            if sum(sizes) > most and self.seen([m]):
+                m["extra"] = {}  # its mark stays
+                sizes[i] = self.guess([m])
         first = 1
         if summary := messages[1].get("extra", {}).get("summary"):
             messages[1]["content"], first = SUMMARY.format(summary=summary, more=""), 2  # without the last messages before it
@@ -567,7 +632,7 @@ class Conversation:
 
     @staticmethod
     def brief(arguments: str, keep: int) -> str:
-        return arguments if len(arguments) < keep + 100 else json.dumps({"command": cut(json.loads(arguments)["command"], keep)})
+        return arguments if len(arguments) < keep + 100 else json.dumps({key: cut(str(value), keep) for key, value in json.loads(arguments).items()})
 
     def drop(self):
         """Without the model: leave out the oldest messages, until the rest fills at most half of the context"""
@@ -594,29 +659,34 @@ class Conversation:
 
     # --- commands ---
 
-    def act(self, commands: list[tuple[str, str]]):
-        """Run the commands of a reply, asking first unless the user turned that off."""
-        results = []
+    def act(self, commands: list[tuple[str, str, str]]):
+        """Run the commands of a reply, asking first unless the user turned that off. Looking at a picture needs no question."""
+        count, done, why = sum(name == "bash" for _, name, _ in commands), 0, "(not run)"
         try:
-            if not self.ui.auto:
-                title = "Run this command?" if len(commands) == 1 else f"Run these {len(commands)} commands?"
+            if count and not self.ui.auto:
+                title = "Run this command?" if count == 1 else f"Run these {count} commands?"
                 options = [("Yes, run it", "yes"), ("Yes, and don't ask again in this chat", "auto")]
                 answer = self.ui.choose(title, [*options, ("No, and say what to do instead", None)])
                 if answer is None:
-                    results = [("", -1, "(declined by the user, not run)")] * len(commands)
+                    why = "(declined by the user, not run)"
                     raise Stopped
                 self.ui.auto = answer == "auto"
-            for _, command in commands:
+            for call, name, value in commands:
                 if self.ui.stopping.is_set():
                     raise Stopped
-                results.append(self.run(command))
+                content, extra = self.result(*self.run(value)) if name == "bash" else self.look(value)
+                done += 1
+                self.add({"role": "tool", "tool_call_id": call, "content": content, "extra": extra})
             if self.ui.stopping.is_set():
                 raise Stopped
         finally:  # every tool call needs a result, or the server rejects the conversation
-            results += [("", -1, "(not run)")] * (len(commands) - len(results))
-            for (call, _), (output, code, why) in zip(commands, results):
-                content, extra = f"exit code {code} {why}\n{output}", {"output": output, "code": code, "why": why}
+            for call, _, _ in commands[done:]:
+                content, extra = self.result("", -1, why)
                 self.add({"role": "tool", "tool_call_id": call, "content": content, "extra": extra})
+
+    @staticmethod
+    def result(output: str, code: int, why: str) -> tuple[str, dict]:
+        return f"exit code {code} {why}\n{output}", {"output": output, "code": code, "why": why}
 
     def run(self, command: str) -> tuple[str, int, str]:
         """Run a command with live output. Returns its output, exit code and why it was ended, if it was."""
@@ -837,6 +907,9 @@ class UI:
         self.handover = threading.RLock()
         self.quitting = False
 
+        self.sees = False  # whether the model takes pictures
+        self.sent = ""  # the last message, which may come back
+        self.pictures: dict[int, SimpleNamespace] = {}  # those that were dropped or pasted here, by the number in their mark
         self.text, self.at = "", 0  # the input and the cursor in it
         self.anchor: int | None = None  # the input is selected from here to the cursor
         self.field: tuple = ()  # the input on the screen: its first row, the first line shown, and where each line starts and ends
@@ -882,6 +955,7 @@ class UI:
             try:
                 model = self.server.get("/v1/models", 1)["data"][0]
                 self.model, self.window = model["id"], model["max_model_len"]
+                self.sees = "image" in (model.get("architecture") or {}).get("input_modalities", ())
             except socket.timeout:
                 self.notice = ("The model is still loading", time.time() + 5)
                 self.dirty = True
@@ -900,6 +974,7 @@ class UI:
         except Exception as e:
             return self.note(f"Could not open that: {e or type(e).__name__}", "error")
         self.talk, self.auto, self.blocks, self.top = talk, False, [], None
+        self.pictures = {n: picture for n, picture in self.pictures.items() if f"[Image #{n}]" in self.text}
         for message in talk.messages[1:]:
             self.show(message)
         resume or self.note(self.greeting())
@@ -1030,6 +1105,7 @@ class UI:
                 self.queue.append(text)
                 self.dirty = True
             elif self.talk:
+                self.sent = text
                 self.job(self.talk.turn, text)
 
     def job(self, function, *args):
@@ -1095,7 +1171,7 @@ class UI:
             if found.get("paste") is not None:
                 if not self.question:
                     self.last_key = time.time()
-                    self.insert(visible(re.sub(r"\r\n?", "\n", found["paste"])))
+                    self.paste(re.sub(r"\r\n?", "\n", found["paste"]))
             elif found.get("code"):
                 self.on_key(self.plain_key(int(found["code"]), int(found["held"] or 1) - 1))
             else:
@@ -1178,6 +1254,8 @@ class UI:
                 self.submit(text.strip())
         elif key in ("\n", "\x1b\r"):  # Ctrl+J, Alt+Enter, and Shift+Enter where the terminal reports it
             self.insert("\n")
+        elif key == "\x16":  # Ctrl+V
+            self.from_clipboard()
         elif key == "\x01":  # Ctrl+A, and Cmd+A where the terminal reports it
             self.anchor, self.at = 0, end
         elif key in ("\x7f", "\x08"):
@@ -1207,6 +1285,60 @@ class UI:
         elif len(key) == 1 and key.isprintable():
             self.insert(key)
 
+    def paste(self, text: str):
+        """Dropped files come like a pasted text: pictures become marks, of others the path stays"""
+        if not text.strip() and self.sees:  # so some terminals say that the clipboard has a picture
+            return self.from_clipboard()
+        if files := images.dropped(text):
+            self.attach(files)
+        else:
+            self.insert(visible(text))
+
+    def from_clipboard(self):
+        try:
+            files, picture = images.clipboard()
+        except images.Bad as e:
+            self.notice = (f"{e}"[:200], time.time() + 5)
+            return
+        if files:
+            self.attach(files)
+        elif picture and self.sees:
+            self.tidy()
+            self.insert(self.hold(picture) + " ")
+        else:
+            self.notice = ("This model was started without pictures" if picture else "There is no picture in the clipboard", time.time() + 4)
+
+    def tidy(self):
+        """Forget the pictures whose mark was deleted, so that their numbers are free again"""
+        texts = [self.text, self.sent, *self.queue]
+        self.pictures = {n: held for n, held in self.pictures.items() if any(f"[Image #{n}]" in text for text in texts)}
+
+    def hold(self, picture: SimpleNamespace) -> str:
+        """Keep a picture until the message goes out -> its mark"""
+        n = self.talk.number() if self.talk else 1 + max([0, *self.pictures])
+        self.pictures[n] = picture
+        return f"[Image #{n}]"
+
+    def attach(self, files: list[Path]):
+        self.tidy()
+        found = []
+        for path in files:
+            try:
+                if path.suffix.lower() in images.ENDINGS and self.sees:
+                    found.append(self.hold(images.load(path)))
+                    continue
+            except (images.Bad, OSError) as e:
+                self.notice = (f"{e}"[:200], time.time() + 5)
+            found.append(visible(shlex.quote(str(path))))
+            if self.talk and self.talk.mode == "chat" and not self.notice[0]:
+                why = "This model was started without pictures" if path.suffix.lower() in images.ENDINGS else "Chat cannot open files. Tab switches to Code, which can"
+                self.notice = (why, time.time() + 5)
+        self.insert(" ".join(found) + " ")
+
+    def marks(self) -> list[tuple[int, int]]:
+        """Where the marks of pictures are in the input. They are like one character"""
+        return [m.span() for m in images.MARK.finditer(self.text) if int(m[1]) in self.pictures]
+
     def insert(self, text: str):
         if self.mark:
             self.delete(0, 0)
@@ -1217,11 +1349,18 @@ class UI:
     def delete(self, start: int, end: int):
         """Delete this part of the input, or what is selected."""
         start, end = self.mark or (max(0, start), end)
+        for left, right in self.marks():
+            if start < right and left < end:
+                start, end = min(start, left), max(end, right)
         self.text, self.at, self.anchor = self.text[:start] + self.text[end:], start, None
 
     def move(self, at: int, select: bool = False):
         self.anchor = (self.at if self.anchor is None else self.anchor) if select else None
-        self.at = max(0, min(len(self.text), at))
+        at = max(0, min(len(self.text), at))
+        for left, right in self.marks():
+            if left < at < right:
+                at = right if at > self.at else left
+        self.at = at
 
     def beside(self, step: int) -> int:
         """The cursor position one line up or down."""
@@ -1320,13 +1459,15 @@ class UI:
                 self.blocks.append(Block("thought", message["reasoning_content"], "Thought", not self.unfolded))
             if content.strip() and not live:
                 self.blocks.append(Block("reply", content))
-            for call, command in self.talk.commands(message) if message.get("tool_calls") else ():
-                self.blocks.append(Block("command", visible(command), call=call))
+            for call, name, value in self.talk.commands(message) if message.get("tool_calls") else ():
+                self.blocks.append(Block("command", visible(value), call=call) if name == "bash" else Block("look", f"Look at {visible(value)}", call=call))
         elif message["role"] == "tool":
             output = printed(extra["output"])
             count = len(output.splitlines())
             result = "Done" if extra["code"] == 0 else f"Failed with exit code {extra['code']}"
             title = f"{extra['why'].strip('()').capitalize() or result}, {count} line{'s' * (count != 1)}"
+            for image in extra.get("images", ()):
+                title = f"Image #{image['n']}, {image['width']:,} x {image['height']:,} pixels"
             place = [i for i, block in enumerate(self.blocks) if block.call == message["tool_call_id"]][-1:]
             box = Block("output", output, title, count > 12 and not self.unfolded)
             self.blocks.insert(place[0] + 1 if place else len(self.blocks), box)
@@ -1379,8 +1520,11 @@ class UI:
         drawn = []
         for i, (start, end) in list(enumerate(lines))[first : first + 8]:
             lead = "> " if i == 0 else "  "
-            left, right = (min(max(x, start), end) for x in self.mark or (start, start))
-            drawn.append((lead + self.text[start:end], " " * (2 + left - start) + "r" * (right - left) + " " * (end - right)))
+            style = [" "] * (end - start)
+            for (left, right), letter in [*((mark, "c") for mark in self.marks()), *([(self.mark, "r")] if self.mark else [])]:
+                left, right = (min(max(x, start), end) - start for x in (left, right))
+                style[left:right] = letter * (right - left)
+            drawn.append((lead + self.text[start:end], "  " + "".join(style)))
         self.field = (0, first, lines)
         return drawn, -1, None if self.mark else (row - first, column)
 
@@ -1463,6 +1607,7 @@ class UI:
         keys = ["esc Stop"] if self.busy else []
         keys += ["^p Menu"] if self.talk else []
         keys += [f"tab {'Chat' if self.talk.mode == 'code' else 'Code'}"] if self.talk and not self.busy else []
+        keys += ["^v Paste image"] if self.talk and self.sees and not self.text and not self.busy else []
         if self.mark:
             keys = [f"type to replace   ⌫ Delete{' all' * (self.mark == (0, len(self.text)))}   ^c Copy   esc Cancel"]
         elif self.text:

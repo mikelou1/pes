@@ -8,18 +8,18 @@ def ok(what, good, o=''):
 
 class Fake:
     """A token is 4 characters. The first word of the last message says what comes back; summary: what happens to the request for one"""
-    def __init__(s, window=60000, wait=0.0):
-        s.window, s.wait, s.summary, s.sent, s.count, s.dead, s.pad = window, wait, 'ok', [], 0, False, ''; s.state = dict(state='waiting', reading={}, new=0); outer = s
+    def __init__(s, window=60000, wait=0.0, sees=False):
+        s.sees, s.window, s.wait, s.summary, s.sent, s.count, s.dead, s.pad = sees, window, wait, 'ok', [], 0, False, ''; s.state = dict(state='waiting', reading={}, new=0); outer = s
         class H(http.server.BaseHTTPRequestHandler):
             def log_message(h, *a): pass
             def reply(h, code, d): b = json.dumps(d).encode(); h.send_response(code); h.send_header('Content-Length', str(len(b))); h.end_headers(); h.wfile.write(b)
             def do_GET(h):
-                if 'models' in h.path: return h.reply(200, dict(data=[dict(id='Model', max_model_len=outer.window)]))
+                if 'models' in h.path: return h.reply(200, dict(data=[dict(id='Model', max_model_len=outer.window, architecture=dict(input_modalities=['text'] + ['image'] * outer.sees))]))
                 x = outer.state; r = x['reading']; h.reply(200, dict(state=x['state'], waiting=0, memory=dict(used=5e9, limit=6e9), writing=dict(tokens_per_second=40, peak=50, now=True), reading=dict(dict(tokens_per_second=600, peak=700, now=False, done=None, of=None, seconds_left=None), **r), chat=dict(tokens=x['new'])))
             def do_POST(h): outer.answer(h, json.loads(h.rfile.read(int(h.headers['Content-Length']))))
         s.http = http.server.ThreadingHTTPServer(('127.0.0.1', 0), H); s.http.daemon_threads = True; s.port = s.http.server_port; threading.Thread(target=s.http.serve_forever, daemon=True).start()
     def answer(s, h, d):
-        M = d['messages']; s.sent.append(d); prompt = sum(len(json.dumps(m, ensure_ascii=False)) for m in M) // 4; last = M[-1]['content']; Q = last.split('\n\n'); k, _, x = (Q[0] if Q[-1].startswith('Your reply could not be used') else Q[-1]).partition(' '); s.state = dict(state='reading', reading={}, new=prompt)
+        s.sent.append(d); L = [m['content'] for m in d['messages'] if isinstance(m['content'], list)]; M = [m | dict(content=''.join(x.get('text', '') for x in m['content']) if isinstance(m['content'], list) else m['content']) for m in d['messages']]; prompt = sum(len(json.dumps(m, ensure_ascii=False)) for m in M) // 4 + 700 * sum(x['type'] == 'image_url' for c in L for x in c); last = M[-1]['content']; Q = last.split('\n\n'); k, _, x = (Q[0] if Q[-1].startswith('Your reply could not be used') else Q[-1]).partition(' '); s.state = dict(state='reading', reading={}, new=prompt)
         assert all(a['role'] != b['role'] or a['role'] == 'tool' for a, b in zip(M, M[1:])), [m['role'] for m in M]
         if prompt >= s.window: s.state['state'] = 'waiting'; return h.reply(400, dict(error=dict(message='too long', code='context_length_exceeded', n_prompt_tokens=prompt, n_ctx=s.window)))
         text, call, why, wait = f'You said {Q[-1][:30]}', None, 'stop', s.wait
@@ -35,6 +35,7 @@ class Fake:
                 for i in range(1, 9): s.state['reading'] = dict(done=prompt * i // 8, of=prompt, seconds_left=9 - i, now=True); time.sleep(.12)
         elif M[-1]['role'] == 'tool': text = 'The result was: ' + last[:60].replace('\n', ' ')
         elif k == 'run': call = ['bash', json.dumps(dict(command=x))]
+        elif k == 'view': call = ['view_image', json.dumps(dict(path=x))]
         elif k == 'hide': call = ['bash', json.dumps(dict(command='false \x1b[2J\u202e \r# nothing'))]
         elif k == 'badtool': call = ['python', '{}']
         elif k == 'badjson': call = ['bash', '{"command": 3']
@@ -123,6 +124,24 @@ def wiped():
         d.t.type('abc'); d.t.screen.wipe(move); d.t.type('d'); d.t.read(99, most=1 if move else 2.5); ok('also while typing', '> abcd' in d.t.screen.text() and 'You said hello' in d.t.screen.text() and d.t.screen.at == [26, 6], (d.t.screen.at, d.t.screen.text()))
         d.t.type('\x15', '\x10'); d.t.screen.wipe(move); d.t.read(99, most=1 if move else 2.5); ok('and in the menu', '1. New chat' in d.t.screen.text() and 'You said hello' in d.t.screen.text(), d.t.screen.text()); d.t.type('esc'); d.look(.3); ok('a clean end, with nothing left in the shell', d.end() and d.t.screen.text() == '% pes', d.t.screen.text())
 
+def pictures():
+    import base64, struct, zlib
+    def png(p, w, h): f = lambda k, d: struct.pack('>I', len(d)) + k + d + struct.pack('>I', zlib.crc32(k + d)); open(p, 'wb').write(b'\x89PNG\r\n\x1a\n' + f(b'IHDR', struct.pack('>IIBBBBB', w, h, 8, 2, 0, 0, 0)) + f(b'IDAT', zlib.compress((b'\0' + b'\xff\0\0' * w) * h)) + f(b'IEND', b''))
+    d = Desk('code', sees=True, window=6000); a, b = d.cwd + '/My shot.png', d.cwd + '/b.png'; png(a, 300, 200); png(b, 60, 40); open(d.cwd + '/notes.txt', 'w').write('hello'); drop = lambda *f: d.t.type('\x1b[200~' + ' '.join(x.replace(' ', '\\ ') for x in f) + ' \x1b[201~'); line = lambda: re.split('─{20,}', d.t.screen.text())[-2].strip('\n'); sent = lambda: d.fake.sent[-1]['messages']; shown = lambda m: [x['image_url']['url'][:22] if x['type'] == 'image_url' else x['text'] for x in m['content']]
+    ok('the keys name it', '^v Paste image' in d.t.screen.text(), d.t.screen.text()); d.t.type('see '); drop(a); d.look(.2); ok('a dropped picture is a mark', line() == '> see [Image #1]', line()); drop(d.cwd + '/notes.txt'); d.look(.2); ok('of another file the path stays', ' '.join(line().split()) == f'> see [Image #1] {d.cwd}/notes.txt', line())
+    d.t.type('\x17', '\x17'); d.look(.2); ok('a mark goes as a whole', line() == '> see', line()); drop(a, b); d.look(.2); ok('two at once', line() == '> see [Image #1] [Image #2]', line()); d.t.type('back', 'back'); d.look(.2); ok('one Delete takes one', line() == '> see [Image #1]', line()); d.t.type('left', 'left', 'X'); d.look(.2); ok('and an arrow goes over it', line() == '> see X[Image #1]', line()); d.t.type('back')
+    d.t.type('enter'); o = d.look(until='You said'); m = sent()[-1]; ok('the model gets the text and the picture', shown(m) == ['see [Image #1]', 'data:image/png;base64,'] and base64.b64decode(m['content'][1]['image_url']['url'][22:]) == open(a, 'rb').read(), str(m)[:300]); ok('it has a tool for more', [x['function']['name'] for x in d.fake.sent[-1]['tools']] == ['bash', 'view_image'] and 'view_image' in sent()[0]['content'])
+    f = glob.glob(d.home + '/.pes/.chats/*.png'); ok('it is kept with the chat, for this user only', len(f) == 1 and stat.S_IMODE(os.stat(f[0]).st_mode) == 0o600, f); os.remove(a)
+    o = d.ask('view b.png', 'The result was'); m = sent()[-1]; ok('the model opens one itself, without a question', 'Look at b.png' in o and 'Image #3, 60 x 40 pixels' in o and shown(m) == ['[Image #3]', 'data:image/png;base64,'] and m['role'] == 'tool' and 'Run this' not in o, o); ok('earlier ones are still there, their files are not needed', shown(sent()[1])[1] == 'data:image/png;base64,')
+    o = d.ask('view notes.txt', 'is not an image'); ok('no picture: the model is told why', 'Error: ' in sent()[-1]['content'] and 'notes.txt is not an image' in ' '.join(o.split()) and 'Could not be opened' in o, o); o = d.ask('view nothing.png', 'does not exist'); ok('no file, too', 'does not exist' in sent()[-1]['content'], o)
+    open(d.home + '/osascript', 'w').write('#!/bin/sh\nfor a; do :; done\n[ -f "$HOME/clip" ] && cp "$HOME/clip" "$a" && echo "$a"\ntrue\n'); os.chmod(d.home + '/osascript', 0o755); ok('a clean end', d.end()); d.open(PATH=d.home + ':' + os.environ['PATH'])
+    d.t.type('\x16'); o = d.look(.3); ok('Ctrl+V without a picture says so', 'There is no picture in the clipboard' in o, o); png(d.home + '/clip', 100, 50); d.t.type('\x16'); d.look(.3); ok('Ctrl+V pastes one', line() == '> [Image #1]', line()); d.t.type('\x15'); d.t.type('\x1b[200~\x1b[201~'); d.look(.3); ok('and an empty paste, as other terminals do it', line() == '> [Image #1]', line()); d.t.type('\x15')
+    o = d.menu('Continue an earlier chat'); d.pick('1'); d.t.type('\x1b[5~', '\x1b[5~', '\x1b[5~'); o = d.look(.3); ok('an earlier chat shows its pictures', 'Image #3, 60 x 40 pixels' in o and '> see [Image #1]' in o, o); d.ask('hello', 'You said hello'); ok('and the model gets them again', sum(isinstance(m['content'], list) for m in sent()) == 2); drop(b); d.look(.2); ok('numbers go on', line() == '> [Image #4]', line()); d.t.type('\x15')
+    for i in range(6): drop(b); d.ask(f'FACT{i} ' + 'x' * 900, 'You said')
+    o = d.look(); s = next(x for x in d.fake.sent if 'will be replaced by a summary' in str(x['messages'][-1]['content'])); ok('a summary: the model is asked to say what is in them', d.fake.count >= 1 and 'say what matters in them' in s['messages'][-1]['content'], o); ok('and they are gone after it', '[Image #3]' not in str(sent()), str(sent())[:500]); ok('a clean end', d.end())
+    d = Desk(sees=False); png(d.cwd + '/b.png', 60, 40); drop(d.cwd + '/b.png'); o = d.look(.2); ok('a model without pictures: the path stays, and it says why', 'was started without pictures' in o and 'b.png' in line() and '^v' not in o, o); d.t.type('\x15'); drop(d.cwd); o = d.look(.2); ok('a clean end', d.end())
+    d = Desk(sees=True); open(d.cwd + '/notes.txt', 'w').write('hello'); drop(d.cwd + '/notes.txt'); o = d.look(.2); ok('Chat says that it cannot open files', 'Chat cannot open files' in o, o); d.t.type('\x15'); d.t.type('\x1b[200~/etc is a folder\x1b[201~'); d.look(.2); ok('ordinary text stays as it is', line() == '> /etc is a folder', line()); ok('no tools in Chat', 'tools' not in (d.ask('!', 'You said') and d.fake.sent[-1])); ok('a clean end', d.end())
+
 def modes():
     d = Desk('chat'); o = d.t.screen.text(); ok('pes chat opens in Chat and says how to get to Code', o.startswith('pes chat   Model\n') and 'switch to Code with Tab' in o and 'tab Code' in o, o); d.ask('hello'); ok('Chat has no tools', 'tools' not in d.fake.sent[-1] and 'You have no tools here' in d.fake.sent[-1]['messages'][0]['content'], d.fake.sent[-1])
     o = d.ask('run touch hacked'); ok('a call that comes in Chat is not run', not os.path.exists(d.cwd + '/hacked') and 'Yes, run it' not in o, o); d.t.type('esc'); d.look(.2)
@@ -192,7 +211,7 @@ def too_long():
     d = Desk(window=3000); d.ask('FACT1'); [d.ask(f'big {4000 + i}', quiet=.5) for i in range(6)]; o = d.ask('hello', quiet=.5); ok('a very small context', 'You said' in o and d.fake.count >= 2, (o, d.fake.count)); ok('a clean end', d.end())
 
 
-GROUPS = dict(commands=commands, long=long_commands, replies=replies, modes=modes, keys=keys, wiped=wiped, sessions=sessions, compaction=compaction, progress=progress, failures=failures, failures2=failures2, second=second, many=many, ends=ends, too_long=too_long)
+GROUPS = dict(commands=commands, long=long_commands, replies=replies, modes=modes, pictures=pictures, keys=keys, wiped=wiped, sessions=sessions, compaction=compaction, progress=progress, failures=failures, failures2=failures2, second=second, many=many, ends=ends, too_long=too_long)
 if __name__ == '__main__':
     if len(sys.argv) == 2: GROUPS[sys.argv[1]](); print(f'{n - bad} of {n} right'); sys.exit(bad > 0)
     P = [(g, subprocess.Popen([sys.executable, os.path.abspath(__file__), g], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)) for g in sys.argv[1:] or GROUPS]; good = all_ = 0
