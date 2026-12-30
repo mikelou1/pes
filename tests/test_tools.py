@@ -50,6 +50,11 @@ if not mistral:
     e = tok.encode
     for name, body, want in (('without a call in the right form', 'hello', 0), ('an empty argument', '\n<function=read>\n<parameter=path>\n</parameter>\n</function>\n', {'path': ''}), ('a wrong number stays text', '\n<function=read>\n<parameter=lines>\ntwelve\n</parameter>\n</function>\n', {'lines': 'twelve'}), ('an unknown tool', '\n<function=nope>\n<parameter=a>\n[1, 2]\n</parameter>\n</function>\n', {'a': [1, 2]})):
         o, ev = read([S['<tool_call>']] + e(body) + [S['</tool_call>']], [S['</think>']]); check(name, 'hello' in o['content'] and not o['calls'] if want == 0 else json.loads(o['calls'][0][1]) == want, o['content'] or o['calls'])
+if not mistral:
+    c = S['<tool_call>']
+    for t in (T, ()):
+        for name, ids, want in (('nothing behind <tool_call>: left out', e('Hi') + [c], 'Hi'), ('only a line end behind it: left out', e('Hi') + [c] + e('\n'), 'Hi'), ('something behind it: shown as it is', e('Hi') + [c] + e('\nhello you'), 'Hi<tool_call>\nhello you')): o, ev = read(ids, [S['</think>']], t); check(name + ('' if t else ', without tools'), o['content'] == want and not o['calls'], '' if o['content'] == want else o)
+    o, ev = read([c] + e('\n<function=read>\n') + [S['</tool_call>']] + e(' and more'), [S['</think>']], ()); check('without tools a call is text', o['content'] == '<tool_call>\n<function=read>\n</tool_call> and more' and not o['calls'], '' if not o['calls'] else o)
 for d, want in ((dict(tools=T), 3), (dict(tools=T, tool_choice='none'), 0), (dict(tools=[]), 0)): check('tools of a request', len(web.functions(d)[0]) == want, '')
 for d in (dict(tools='x'), dict(tools=[dict(type='function')]), dict(tools=T, tool_choice=dict(type='function', function=dict(name='zz'))), dict(tool_choice='required'), dict(tools=T, tool_choice='maybe')):
     try: web.functions(d); check('a wrong request', False, d)

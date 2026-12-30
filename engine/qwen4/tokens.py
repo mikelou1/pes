@@ -182,8 +182,12 @@ class Reply:
         S = s.S
         if s.at == 'think': r = ('reasoning_content', s.t.rest() if t == S['</think>'] else s.t.add(t)); s.at = 'text' if t == S['</think>'] else 'think'; return [r]
         if s.at == 'text':
-            if t == S['<tool_call>'] and s.types: r = [('content', s.t.rest())]; s.at, s.b, s.name, s.n = 'call', '', None, 0; return r
+            if t == S['<tool_call>']: r = [('content', s.t.rest())]; s.at, s.b, s.name, s.n = 'call' if s.types else 'open', '', None, 0; return r
             x = s.t.add(t); return [('content', x)] if not s.calls or x.strip() else []
+        if s.at == 'open':                          # without tools it is text, shown as soon as something follows
+            s.b += s.t.add(t)
+            if s.b.strip(): s.at = 'text'; return [('content', '<tool_call>' + s.b)]
+            return []
         if t != S['</tool_call>']: s.b += s.t.add(t); return s.read()
         s.b += s.t.rest(); r = s.read(); s.at = 'text'
         if s.name is None: return [('content', f'<tool_call>{s.b}</tool_call>')]      # not a call in the right format: show it as it is
@@ -199,4 +203,7 @@ class Reply:
         while m := s.ARG.search(s.b): s.b = s.b[m.end():]; r.append(('arguments', ('{' if not s.n else ', ') + json.dumps(m[1]) + ': ' + json.dumps(value(m[2] or '', s.types.get(s.name, {}).get(m[1])), ensure_ascii=False))); s.n += 1
         return r
 
-    def rest(s): x = s.t.rest(); return [('content' if s.at == 'text' else 'reasoning_content', x)] if s.at != 'call' else [('content', '<tool_call>' + s.b + x)] if s.name is None else []
+    def rest(s):
+        x = s.t.rest()
+        if s.at in ('text', 'think'): return [('content' if s.at == 'text' else 'reasoning_content', x)]
+        return [('content', '<tool_call>' + s.b + x)] if s.name is None and (s.b + x).strip() else []      # a call that ends before it has begun is left out
