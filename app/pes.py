@@ -5,6 +5,7 @@
   pes list           show which models are here, and where
   pes serve MODEL    set it up and answer at http://127.0.0.1:8000/v1
   pes chat           chat in the terminal, with the running model or a new one
+  pes code           the same, and it can run commands here, after a yes
   pes stop           end it and free its memory
   pes connect        add it to OpenCode, after a yes
   pes bench MODEL    measure speed and top-1 on fixed texts
@@ -44,7 +45,7 @@ def at(args):
 
 
 def model(args):
-    """`serve`, `chat` and `bench`: finds the model among the arguments and puts its folder first. A missing one is offered for download. `serve` and `chat` without an option, or without a model, show the settings first."""
+    """`serve`, `chat`, `code` and `bench`: finds the model among the arguments and puts its folder first. A missing one is offered for download. `serve`, `chat` and `code` without an option, or without a model, show the settings first."""
     i = at(args); rest = args[1:i] + args[i + 1:]
     if {'-h', '--help'} & set(args): return args
     f, k = models.find(args[i]) if i < len(args) else (None, None)
@@ -68,11 +69,11 @@ def main():
         if args[:1] == ['list']: return pull.list_(args[1:])
         if args[:1] == ['stop']: return running.main(args[1:])
         if args[:1] == ['connect']: return connect.main(args[1:])
-        if args[:1] == ['chat']:
-            if {'-h', '--help'} & set(args): return print(options.CHAT)
+        if args[:1] in (['chat'], ['code']):
+            if {'-h', '--help'} & set(args): return print(options.CHAT.replace('NAME', args[0]))
             import chat                          # not at the top, as in model()
-            if not chat.main(args[1:], models.find(args[at(args)])[0] if at(args) < len(args) else None): return
-        if args and args[0] in ('serve', 'chat', 'bench'):
+            if not chat.main(args[1:], models.find(args[at(args)])[0] if at(args) < len(args) else None, args[0]): return
+        if args and args[0] in ('serve', 'chat', 'code', 'bench'):
             args = model(args)
             if len(args) > 1 and models.foreign(args[1]): print(color.warning('The settings of this model are from another version of pes.') + ' Update pes, then run: ' + color.copy(f'pes pull {models.find(args[1])[1] or "MODEL"}'), flush=True)
         engine(args).main(args, __doc__)

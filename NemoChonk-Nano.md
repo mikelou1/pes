@@ -35,7 +35,7 @@ pes pull mistral5
 pes serve mistral5 --ram 11GB
 ```
 
-To chat with it in the terminal, write `pes chat mistral5` instead.
+To chat with it in the terminal, write `pes chat mistral5` instead. With `pes code mistral5` it can also run commands in this folder, after a yes for each one.
 
 The options for all models are in the [README](README.md#run). These are for NemoChonk-Nano:
 

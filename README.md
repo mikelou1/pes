@@ -101,13 +101,16 @@ mistral5  missing        -  -
 
 ## Run
 
-**To chat right here in the terminal:**
+**To chat right here in the terminal, or to let the model work in a folder:**
 
 ```bash
 pes chat
+pes code
 ```
 
-It uses the model that is running. If none is, it shows the settings below, loads one, and ends it together with the chat. The model cannot run anything on your Mac there.
+`pes chat` cannot run anything on your Mac. `pes code` can run commands in the folder where you start it, and asks before each one. Tab switches between the two. Both use the model that is running. If none is, they show the settings below, load one, and end it together with the chat.
+
+When a chat gets too long for the context, the model writes a summary of it and goes on with that. The menu (Ctrl+P) opens earlier chats again.
 
 **For other programs:**
 

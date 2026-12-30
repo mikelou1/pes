@@ -1,0 +1,170 @@
+"""`pes code`, compaction and saved chats, in a small terminal, with a stand-in for the server that does what the question asks for. No model runs. The groups run at the same time.   python3 tests/test_code.py [GROUP ...]"""
+import glob, http.server, json, os, re, signal, stat, subprocess, sys, tempfile, threading, time
+R = os.path.dirname(os.path.dirname(os.path.abspath(__file__))); sys.path[:0] = [R + '/app', R + '/tests']; import chat; from screen import Full, Terminal
+bad = n = 0; QUIT = '\x11'
+def ok(what, good, o=''):
+    global bad, n; n += 1; bad += not good; print(('ok    ' if good else 'WRONG ') + what + ('' if good else '\n' + '\n'.join(l[:200] for l in str(o)[-3000:].split('\n') if l.strip() and l[:9] != 'b' * 9)), flush=True)
+
+
+class Fake:
+    """A token is 4 characters. The first word of the last message says what comes back; summary: what happens to the request for one"""
+    def __init__(s, window=60000, wait=0.0):
+        s.window, s.wait, s.summary, s.sent, s.count, s.dead = window, wait, 'ok', [], 0, False; s.state = dict(state='waiting', reading={}, new=0); outer = s
+        class H(http.server.BaseHTTPRequestHandler):
+            def log_message(h, *a): pass
+            def reply(h, code, d): b = json.dumps(d).encode(); h.send_response(code); h.send_header('Content-Length', str(len(b))); h.end_headers(); h.wfile.write(b)
+            def do_GET(h):
+                if 'models' in h.path: return h.reply(200, dict(data=[dict(id='Model', max_model_len=outer.window)]))
+                x = outer.state; r = x['reading']; h.reply(200, dict(state=x['state'], waiting=0, memory=dict(used=5e9, limit=6e9), writing=dict(tokens_per_second=40, peak=50, now=True), reading=dict(dict(tokens_per_second=600, peak=700, now=False, done=None, of=None, seconds_left=None), **r), chat=dict(tokens=x['new'])))
+            def do_POST(h): outer.answer(h, json.loads(h.rfile.read(int(h.headers['Content-Length']))))
+        s.http = http.server.ThreadingHTTPServer(('127.0.0.1', 0), H); s.http.daemon_threads = True; s.port = s.http.server_port; threading.Thread(target=s.http.serve_forever, daemon=True).start()
+    def answer(s, h, d):
+        M = d['messages']; s.sent.append(d); prompt = sum(len(json.dumps(m, ensure_ascii=False)) for m in M) // 4; last = M[-1]['content']; Q = last.split('\n\n'); k, _, x = (Q[0] if Q[-1].startswith('Your reply could not be used') else Q[-1]).partition(' '); s.state = dict(state='reading', reading={}, new=prompt)
+        assert all(a['role'] != b['role'] or a['role'] == 'tool' for a, b in zip(M, M[1:])), [m['role'] for m in M]
+        if prompt >= s.window: s.state['state'] = 'waiting'; return h.reply(400, dict(error=dict(message='too long', code='context_length_exceeded', n_prompt_tokens=prompt, n_ctx=s.window)))
+        text, call, why, wait = f'You said {Q[-1][:30]}', None, 'stop', s.wait
+        if 'will be replaced by a summary' in last:
+            s.count += 1; how = s.summary; text = f'SUMMARY {s.count}. ' + ' '.join(sorted(set(re.findall(r'FACT\w+', json.dumps(M[1:]))))); wait = .02 if how == 'slow' else wait
+            if how == 'error': return h.reply(500, dict(error=dict(message='the SSD is gone')))
+            if how == 'empty': text = ''
+            if how == 'long': text = 'x ' * 10 ** 6
+            if how == 'call': text, call = '', ['bash', json.dumps(dict(command='touch HACKED'))]
+            if how == 'slow':
+                text += ' word' * 400
+                for i in range(1, 9): s.state['reading'] = dict(done=prompt * i // 8, of=prompt, seconds_left=9 - i, now=True); time.sleep(.12)
+        elif M[-1]['role'] == 'tool': text = 'The result was: ' + last[:60].replace('\n', ' ')
+        elif k == 'run': call = ['bash', json.dumps(dict(command=x))]
+        elif k == 'hide': call = ['bash', json.dumps(dict(command='false \x1b[2J\u202e \r# nothing'))]
+        elif k == 'badtool': call = ['python', '{}']
+        elif k == 'badjson': call = ['bash', '{"command": 3']
+        elif k == 'big': text = 'b' * int(x)
+        elif k == 'fill': text = 'fill ' * 10 ** 6
+        elif last.startswith('Your last answer') or 'Go on from exactly there' in last: text = 'and the rest of it.'
+        h.send_response(200); h.send_header('Content-Type', 'text/event-stream'); h.end_headers(); new = 0; most = min(d.get('max_tokens') or 1 << 40, s.window - prompt); s.state['state'] = 'writing'
+        def put(delta, end=None, **more): h.wfile.write(b'data: ' + json.dumps(dict(choices=[dict(index=0, delta=delta, finish_reason=end)], **more)).encode() + b'\n\n'); h.wfile.flush()
+        try:
+            put(dict(reasoning_content='Let me think.')); step = 4 if wait else 4000
+            for i in range(0, len(text), step):
+                if new >= most: why = 'length'; break
+                put(dict(content=text[i:i + step])); new += -(-len(text[i:i + step]) // 4); s.state['new'] = prompt + new; wait and time.sleep(wait)
+                if s.dead: h.connection.close(); return
+            if call: put(dict(tool_calls=[dict(index=0, id=f'c{len(s.sent)}', function=dict(name=call[0], arguments=''))])); put(dict(tool_calls=[dict(index=0, function=dict(arguments=call[1]))])); why = 'tool_calls'
+            put({}, why); h.wfile.write(b'data: ' + json.dumps(dict(choices=[], usage=dict(total_tokens=prompt + new))).encode() + b'\n\ndata: [DONE]\n\n')
+        except OSError: s.state['stopped'] = True
+        s.state['state'] = 'waiting'
+
+
+class Desk:
+    """A home folder, a server and a terminal"""
+    def __init__(s, mode='chat', w=100, h=30, **k):
+        s.home = os.path.realpath(tempfile.mkdtemp()); s.cwd = s.home + '/work'; os.makedirs(s.cwd); s.fake, s.mode = Fake(**k), mode; s.w, s.h = w, h; s.open()
+    def open(s, **env):
+        code = f'import sys; sys.path.insert(0, {R + "/app"!r}); import os, chat; os.chdir({s.cwd!r}); chat.TIMEOUT = float(os.environ.get("MOST", 300)); chat.UI(chat.Server({s.fake.port}), "Model", (), {s.mode!r}).run()'
+        s.t = Terminal([sys.executable, '-c', code], s.w, s.h, '% pes\n', Full, HOME=s.home, TERM='xterm-256color', NO_COLOR='', PYTHONDONTWRITEBYTECODE='1', **env); s.t.read(.3, until='^p Menu', most=3)
+    def look(s, quiet=.35, until=None, most=8):
+        """The screen, once nothing has changed on it for a while. During an answer the program always writes something"""
+        t = last = time.time(); old = None
+        while time.time() - t < most and s.t.code is None:
+            o = s.t.read(99, most=.05)
+            if o != old: old, last = o, time.time()
+            elif time.time() - last > quiet and (until is None or until in o): break
+        return s.t.screen.text()
+    def ask(s, q, until=None, quiet=.35): s.t.type(q); s.t.type('enter'); return s.look(quiet, until)
+    def pick(s, k, quiet=.35): s.t.type(k); return s.look(quiet)
+    def menu(s, what):
+        s.t.type('\x10'); o = s.t.read(.2); m = re.search(r'(\d+)\. ' + re.escape(what), o); assert m, o; return s.pick(m[1])
+    def files(s): return sorted(glob.glob(s.home + '/.pes/.chats/*.json'))
+    def saved(s, k=-1): return json.load(open(s.files()[k]))
+    def end(s): s.t.type(QUIT); s.t.read(.4); c = s.t.code; s.t.close(); return c == 0 and 'Traceback' not in s.t.screen.text()
+    def fits(s): return not s.t.screen.unknown
+
+
+def running(what): return [l for l in subprocess.run(['ps', '-axo', 'command='], capture_output=True, text=True).stdout.splitlines() if what in l and 'test_code' not in l and '-c import sys' not in l]
+def gone(what):
+    t = time.time()
+    while running(what) and time.time() - t < 4: time.sleep(.05)
+    return not running(what)
+
+
+def commands():
+    d = Desk('code'); o = d.t.screen.text(); ok('pes code opens in Code, in this folder', o.startswith('pes code   Model   ~/work\n') and 'asks before each one' in o and 'tab Chat' in o, o)
+    o = d.ask('run echo hi; touch made'); ok('the whole command shows before it runs, and nothing has run', '$ echo hi; touch made' in o and '> 1. Yes, run it' in o and not os.path.exists(d.cwd + '/made'), o)
+    m = d.fake.sent[-1]; ok('the model has one tool', [x['function']['name'] for x in m['tools']] == ['bash'] and m['messages'][0]['content'].startswith('You are a helpful assistant that can interact with a computer.') and d.cwd in m['messages'][0]['content'], m)
+    o = d.pick('1'); ok('yes: it runs in the folder, and the model gets the result', os.path.exists(d.cwd + '/made') and '▾ Done, 1 line\n  hi' in o and 'The result was: exit code 0' in o, o)
+    o = d.ask('run touch no'); o = d.pick('3'); ok('no: it does not run, and the turn ends', not os.path.exists(d.cwd + '/no') and 'Declined by the user, not run' in o and 'Say what to do next' in o, o); o = d.ask('hello'); ok('and the talk goes on', 'You said hello' in o and d.fake.sent[-1]['messages'][-2]['role'] == 'tool', o)
+    o = d.ask('run exit 3'); o = d.pick('1'); ok('a failed command', 'Failed with exit code 3, 0 lines' in o, o); o = d.ask('hide'); ok('hidden characters of a command are visible', '$ false \ufffd[2J\ufffd \ufffd# nothing' in o and d.fits(), o); d.pick('3')
+    o = d.ask('run touch two'); o = d.pick('2'); ok('do not ask again: it runs, and the screen says so', os.path.exists(d.cwd + '/two') and 'Runs commands without asking' in o, o); o = d.ask('run touch three'); ok('the next one runs at once', os.path.exists(d.cwd + '/three'), o)
+    d.menu('New chat'); d.ask('run touch four'); ok('a new chat asks again', not os.path.exists(d.cwd + '/four'), d.t.screen.text()); d.pick('3'); d.menu('Run commands without asking'); d.ask('run touch five'); ok('without asking, from the menu', os.path.exists(d.cwd + '/five')); d.menu('Ask before each command'); d.ask('run touch six'); ok('and back', not os.path.exists(d.cwd + '/six')); d.pick('3'); ok('a clean end', d.end())
+
+def long_commands():
+    d = Desk('code'); d.menu('Run commands without asking'); d.t.type('run sleep 777.1 & sleep 777.2'); d.t.type('enter'); o = d.t.read(99, most=1.5); ok('it shows that a command runs, and how long', re.search(r'Running, [12] s', o), o); ok('it does', len(running('sleep 777.')) >= 2)
+    t = time.time(); d.t.type('esc'); o = d.look(.4); ok('Esc ends it and what it started', gone('sleep 777.') and time.time() - t < 3 and 'Stopped by the user' in o, o); d.ask('hello'); ok('every command has its result', 'You said hello' in d.t.screen.text())
+    t = time.time(); o = d.ask('run seq 1 100000', 'The result was'); ok('100,000 lines: folded, with their number', '99999' not in o and 'characters cut' not in o and re.search(r'▸ Done, [\d]+ lines', o) and time.time() - t < 5, o); x = d.fake.sent[-1]['messages'][-1]['content']; ok('the model gets the start and the end', len(x) < 10300 and '\n1\n2\n' in x and '99999\n100000' in x and 'characters cut' in x, len(x))
+    o = d.ask('run read x; echo "got $x"', 'The result was'); ok('a command that waits for input ends', 'got' in o, o); o = d.ask("run printf 'a\\rb\\033[31mc\\n'; for i in 1 2 3; do echo $i; sleep .3; done", 'The result was'); ok('output without colors and overwritten lines', '  bc\n' in o and d.fits(), o)
+    d.t.type('run sleep 888.1'); d.t.type('enter'); d.t.read(99, most=.6); d.t.type(QUIT); d.t.read(.4); ok('quitting ends the command, too', gone('sleep 888.')); d.t.close()
+    d.open(MOST='1'); d.menu('Run commands without asking'); o = d.ask('run echo a; sleep 999.1', 'The result was'); ok('the time limit', 'Timed out' in o and gone('sleep 999.'), o); d.t.type('run sleep 1; echo x'); d.t.type('enter'); d.t.type('hello'); d.t.type('enter'); o = d.look(.6); ok('a message typed meanwhile is sent at the next step', any(m['content'].startswith('hello') for m in d.fake.sent[-1]['messages'] if m['role'] == 'user') and '> hello' in o, o); ok('a clean end', d.end())
+
+def replies():
+    d = Desk('code'); o = d.ask('badtool x'); ok('3 replies that cannot be used: it asks', "There is no tool named 'python'" in o and '3 unusable replies' in o and '1. Try again' in o and len(d.fake.sent) == 3 and 'Leave it' in o, o); d.t.type('esc'); d.look(.2); o = d.ask('hello'); ok('Esc leaves it', 'You said' in o, o)
+    o = d.ask('badjson x'); ok('a command that is no JSON', "needs a JSON object" in o, o); d.t.type('esc'); d.look(.2); ok('a clean end', d.end())
+
+def modes():
+    d = Desk('chat'); o = d.t.screen.text(); ok('pes chat opens in Chat and says how to get to Code', o.startswith('pes chat   Model\n') and 'switch to Code with Tab' in o and 'tab Code' in o, o); d.ask('hello'); ok('Chat has no tools', 'tools' not in d.fake.sent[-1] and 'You have no tools here' in d.fake.sent[-1]['messages'][0]['content'], d.fake.sent[-1])
+    o = d.ask('run touch hacked'); ok('a call that comes in Chat is not run', not os.path.exists(d.cwd + '/hacked') and 'Yes, run it' not in o, o); d.t.type('esc'); d.look(.2)
+    d.t.type('\t'); o = d.look(.3); ok('Tab: Code, and that everything is read again', o.startswith('pes code') and re.search(r'reads the whole chat again: [\d,]+ tokens, about \d+ s', o.replace('\n', ' ')), o); o = d.ask('run touch a'); ok('with the same messages and the tool', d.fake.sent[-1]['messages'][1]['content'] == 'hello' and d.fake.sent[-1]['tools'] and 'Yes, run it' in o, o); d.pick('2')
+    d.menu('Switch to Chat'); o = d.ask('hello again'); ok('back in Chat', 'tools' not in d.fake.sent[-1] and o.startswith('pes chat') and any(m['role'] == 'tool' for m in d.fake.sent[-1]['messages']), o); d.t.type('\t'); d.look(.2); d.ask('run touch b'); ok('Code asks again after a switch', not os.path.exists(d.cwd + '/b')); d.pick('3'); ok('a clean end', d.end())
+    open(d.cwd + '/AGENTS.md', 'w').write('Always use tabs. ' * 9000); d.mode = 'code'; d.open(); o = d.t.screen.text(); d.ask('hello'); x = d.fake.sent[-1]['messages'][0]['content']; ok('AGENTS.md is followed, and shortened', 'following its AGENTS.md' in o and 'Always use tabs.' in x and len(x) < 25000, (o, len(x))); os.makedirs(d.home + '/other/in'); d.t.type('\x10'); o = d.look(.2); d.t.type('esc'); d.look(.2)
+    d.menu('Work in another folder'); o = d.pick('2'); ok('another folder: its folders are listed', '~\n' in o and 'other/' in o and 'work/' in o, o); k = re.search(r'(\d)\. other/', o)[1]; d.pick(k); o = d.pick('1'); ok('a new chat there', o.startswith('pes code   Model   ~/other\n') and 'Code in ~/other.' in o, o); d.menu('Run commands without asking'); o = d.ask('run pwd'); ok('and its commands run there', d.home + '/other' in o, o); ok('a clean end', d.end())
+
+def sessions():
+    d = Desk('code'); d.menu('Run commands without asking'); d.ask('run echo FACT; touch x'); d.ask('hello'); f = d.files(); ok('saved, only for this user', len(f) == 1 and stat.S_IMODE(os.stat(f[0]).st_mode) == 0o600 and stat.S_IMODE(os.stat(os.path.dirname(f[0])).st_mode) == 0o700, f); before = d.fake.sent[-1]['messages']; d.end()
+    d.mode = 'chat'; d.open(); ok('a chat without a message is not saved', len(d.files()) == 1); d.ask('second chat'); d.menu('Continue an earlier'); o = d.t.screen.text(); ok('the list, with mode and folder', re.search(r'1\. \d\d \w+ \d\d:\d\d  run echo FACT; touch x  \(Code in ~/work\)', o), o)
+    o = d.pick('1'); ok('it is as before, in Code', o.startswith('pes code   Model   ~/work') and '$ echo FACT' in o and 'Done, 1 line' in o and 'You said hello' in o and 'without asking' not in o.split('\n')[0], o); d.ask('third'); ok('and goes on with the same messages', d.fake.sent[-1]['messages'][:len(before)] == before, d.fake.sent[-1]); ok('a clean end', d.end())
+    open(d.home + '/.pes/.chats/zz.json', 'w').write('{broken'); open(d.home + '/.pes/.chats/zy.json', 'w').write('{"messages": []}'); os.rename(d.cwd, d.home + '/moved'); os.makedirs(d.home + '/elsewhere'); d.cwd = d.home + '/elsewhere'; d.open(); d.menu('Continue an earlier'); o = d.t.screen.text(); ok('broken files are left out', o.count('). ') == 0 and '2.' in o and 'broken' not in o, o); k = re.search(r'(\d)\. .*Code in', o)[1]; o = d.pick(k); ok('its folder is gone: it says so', 'its folder ~/work is gone' in o, o)
+    os.chmod(d.home + '/.pes/.chats', 0o500); o = d.ask('hello', quiet=.2); ok('it cannot be saved: the chat goes on and says so', 'You said hello' in o and 'cannot be saved' in o, o); os.chmod(d.home + '/.pes/.chats', 0o700); ok('a clean end', d.end())
+
+def compaction():
+    d = Desk(window=8000); d.ask('FACT1 my name'); d.ask('big 13000'); ok('not yet', d.fake.count == 0); o = d.ask('big 13000', quiet=.5); o = d.ask('FACT2 what now', quiet=.5); ok('at 80%: a summary, then the answer', d.fake.count == 1 and re.search(r'▸ Compacted from [\d,]{5,} to [\d,]{3,5} tokens: 6 messages became a summary', o) and 'You said' in o, o)
+    m = d.fake.sent[-1]['messages']; ok('what the model gets then', len(m) == 2 and 'SUMMARY 1. FACT1' in m[1]['content'] and m[1]['content'].endswith('FACT2 what now') and '<message>\nbig 13000\n</message>' in m[1]['content'], m); q = d.fake.sent[-2]; ok('the request for it: the same start, a limit, nothing shortened', q['messages'][:3] == d.fake.sent[-3]['messages'][:3] and 'characters cut' not in json.dumps(q) and 800 <= q['max_tokens'] <= 1600, (q['max_tokens'], len(q['messages'])))
+    for i in range(8): d.ask(f'big {9000 + i}', quiet=.45)
+    d.ask('FACT3'); ok(f'{d.fake.count} times in a row, and the first fact is still there', d.fake.count >= 3 and 'FACT1' in d.fake.sent[-1]['messages'][1]['content'] and 'FACT2' in d.fake.sent[-1]['messages'][1]['content'], (d.fake.count, d.fake.sent[-1]['messages'][1]['content'][-600:])); s = d.saved(); ok('the saved chat has every message', sum(m['content'].startswith('big ') for m in s['messages']) == 10 and len(s['messages']) > 24, len(s['messages']))
+    d.menu('Compact now'); o = d.look(.5); ok('from the menu', re.search(r'Compacted from .*\n', o) and s['start'] < d.saved()['start'], o); a = d.fake.count; d.menu('Compact now'); ok('twice: nothing to compact', 'Nothing to compact yet' in d.t.screen.text() and d.fake.count == a, d.t.screen.text()); o = d.ask('hello'); ok('and on', 'You said' in o); ok('a clean end', d.end())
+    d.open(); d.menu('Continue an earlier'); o = d.pick('1'); ok('continued after a restart: the summary, not the old messages, goes out', 'Compacted from' in o, o); d.ask('hello'); m = d.fake.sent[-1]['messages']; ok('', len(m) <= 4 and 'SUMMARY' in m[1]['content'], m); d.end()
+
+def progress():
+    d = Desk(window=8000, w=100); d.ask('FACT1'); d.ask('big 13000', quiet=.5); d.fake.summary = 'slow'; d.t.type('\x10'); o = d.look(.2); d.t.type(re.search(r'(\d)\. Compact now', o)[1]); seen = [d.t.read(99, most=.25) for _ in range(12)]; L = [l for o in seen for l in o.split('\n') if l.startswith('Compacting')]
+    r = [int(x[1]) for l in L if (x := re.search(r'^Compacting  \[[| ]+\] reading [\d,]+ / [\d,]+ tokens \((\d+)%, \d s left\)$', l))]; w = [(int(x[1].replace(',', '')), len(x[0].split(']')[0].replace('Compacting  [', '').rstrip())) for l in L if (x := re.search(r'^Compacting  \[[| ]+\] writing the summary, ([\d,]+) of at most [\d,]+ tokens, 40 tokens/s$', l))]
+    ok('how much is read', len(r) >= 2 and r == sorted(r), L); ok('how much is written', len(w) >= 3 and w == sorted(w) and w[-1][0] > w[0][0], L); before = d.saved(); t = time.time(); d.t.type('esc'); o = d.look(.4); ok('Esc: stopped, and nothing was changed', 'Compaction stopped. Nothing was changed.' in o and d.saved() == before and time.time() - t < 2, o)
+    d.fake.summary = 'ok'; o = d.ask('hello', quiet=.4); ok('the chat is whole', len(d.fake.sent[-1]['messages']) == 6, len(d.fake.sent[-1]['messages'])); ok('a clean end', d.end())
+    for w, h in ((80, 24), (50, 14), (30, 10), (16, 6)):
+        d = Desk(window=8000, w=w, h=h); d.ask('hello'); d.ask('big 13000'); d.ask('big 13000'); d.fake.summary = 'slow'; d.t.type('hello', 'enter'); o = d.t.read(99, most=.8) + d.t.read(99, most=1.3); ok(f'{w} x {h}: it fits', 'Compacting' in o and d.fits(), (o, d.t.screen.unknown)); d.t.type('esc'); d.look(.3); d.t.type('esc'); d.t.close()
+
+def failures(cases=(('empty', 'wrote no summary'), ('long', 'got longer than'))):
+    for how, says in cases:
+        d = Desk('code' if how == 'call' else 'chat', window=8000); d.ask('FACT1'); d.ask('big 13000'); d.ask('big 13000', quiet=.5); d.fake.summary = how; o = d.ask('FACT2 go', quiet=.6); s = d.saved(); a = d.fake.count
+        ok(f'{how}: it says so and asks', says in o and '1. Try again' in o and 'Leave out the oldest' in o and s['start'] == 1 and s['messages'][-1]['content'] == 'FACT2 go' and not os.path.exists(d.cwd + '/HACKED'), o); time.sleep(.5); ok('no loop', d.fake.count == a <= 1, d.fake.count)
+        d.fake.summary = 'ok'; o = d.pick('1', .6); ok('try again works', 'Compacted from' in o and 'You said' in o and d.fake.sent[-1]['messages'][-1]['content'].endswith('FACT2 go'), o); ok('a clean end', d.end())
+
+def failures2(): failures((('error', 'the SSD is gone'), ('call', 'wrote no summary')))
+
+def ends():
+    d = Desk(window=8000); d.ask('FACT1'); d.ask('big 13000'); d.ask('big 13000', quiet=.5); d.fake.summary = 'error'; o = d.ask('go on', quiet=.6); k = re.search(r'(\d)\. Leave out the oldest', o)[1]; o = d.pick(k, .6); m = d.fake.sent[-1]['messages']; ok('without a summary: the oldest go, the question stays', 'messages were left out' in o and 'You said' in o and 'oldest part of the conversation was left out' in m[1]['content'] and m[-1]['content'].endswith('go on') and len(json.dumps(m)) < 20000, f"{len(json.dumps(m))}\n{[(x['role'], len(x['content'])) for x in m]}\n{m[-1]['content'][-200:]}\n{o}"); d.end()
+    d = Desk(window=8000); d.ask('FACT1'); d.ask('big 13000'); d.ask('big 13000', quiet=.5); before = d.saved(); d.fake.summary = 'slow'; d.t.type('hello', 'enter'); d.t.read(99, most=1.3); d.t.type('stop'); o = d.look(.4); ok('Ctrl+C during a compaction: the chat stays', 'Stopped.' in o and d.saved()['messages'][:-1] == before['messages'] and d.saved()['start'] == 1, o); d.t.type('hello', 'enter'); d.t.read(99, most=1); os.kill(d.t.pid, 9); d.t.end(); ok('killed in the middle: the file is whole', d.saved()['messages'][:-2] == before['messages'] and d.saved()['start'] == 1); d.t.close()
+    d = Desk(window=8000); d.ask('FACT1'); d.ask('big 13000'); d.ask('big 13000', quiet=.5); d.fake.summary = 'slow'; d.t.type('hello', 'enter'); d.t.read(99, most=1.4); d.fake.dead = True; d.fake.http.shutdown(); d.fake.http.server_close(); o = d.look(1); ok('the server ends in the middle', 'has ended' in o and d.saved()['start'] == 1, o); ok('a clean end', d.end())
+
+def too_long():
+    d = Desk(window=8000); d.ask('FACT1'); long = 'word ' * 9000; d.t.type(f'\033[200~{long}\033[201~'); o = d.ask('', quiet=.6); ok('one message longer than the context: the numbers, and it goes back to the input', re.search(r'too long for the context: 11,\d+ of 8,000 tokens\. Shorten this message', o) and o.count('word') > 20 and d.fake.count == 0 and len(d.saved()['messages']) == 3, (o[-600:], d.fake.count, len(d.saved()['messages']))); d.t.type('\x01', 'back'); o = d.ask('hello', quiet=.5); ok('and the chat goes on', 'You said hello' in o, o); d.end()
+    d = Desk(window=8000); o = d.ask('fill', 'the rest of it', .5); m = d.fake.sent[-1]['messages']; ok('an answer that fills the context: a summary, and it goes on', 'It goes on here' in o and 'Compacted from' in o and 'Go on from exactly there' in m[-1]['content'] and d.fake.count == 1, o); ok('a clean end', d.end())
+    d = Desk('code', window=8000); d.menu('Run commands without asking'); ok_ = True
+    for i in range(6): o = d.ask(f'run seq {i} 3000', quiet=.6); ok_ = ok_ and ('The result was' in o or 'You said' in o) and 'What now' not in o
+    ok('long outputs in a small context', ok_ and d.fake.count >= 2 and not any('messages' in x and x['messages'][0]['role'] != 'system' for x in d.fake.sent), (o, d.fake.count)); ok('a clean end', d.end())
+    d = Desk(window=3000); d.ask('FACT1'); [d.ask(f'big {4000 + i}', quiet=.5) for i in range(6)]; o = d.ask('hello', quiet=.5); ok('a very small context', 'You said' in o and d.fake.count >= 2, (o, d.fake.count)); ok('a clean end', d.end())
+
+
+GROUPS = dict(commands=commands, long=long_commands, replies=replies, modes=modes, sessions=sessions, compaction=compaction, progress=progress, failures=failures, failures2=failures2, ends=ends, too_long=too_long)
+if __name__ == '__main__':
+    if len(sys.argv) == 2: GROUPS[sys.argv[1]](); print(f'{n - bad} of {n} right'); sys.exit(bad > 0)
+    P = [(g, subprocess.Popen([sys.executable, os.path.abspath(__file__), g], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)) for g in sys.argv[1:] or GROUPS]; good = all_ = 0
+    for g, p in P:
+        o = p.communicate()[0]; m = re.search(r'(\d+) of (\d+) right', o); print(f'---- {g}\n{o.rstrip()}'); good += int(m[1]) if m else 0; all_ += int(m[2]) if m else 1
+    print(f'{good} of {all_} right'); sys.exit(good != all_)

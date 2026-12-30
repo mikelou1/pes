@@ -7,13 +7,18 @@ LMSTUDIO = 1234                                 # programs such as OpenCode look
 FLAGS = ('--dry-run', '--no-gpu', '--no-draft', '--no-lmstudio', '--no-pictures', '--think-fixed', '--help', '-h')      # options without a value
 
 
-CHAT = '''usage: pes chat [MODEL] [options]
+CHAT = '''usage: pes NAME [MODEL] [options]
 
-Chat with a model in the terminal. If pes serve is running, the chat uses it.
-If not, it starts with the same settings and options as pes serve, and ends
-together with the chat. The model has no tools: it cannot run anything here.
+pes chat    talk with a model in the terminal. It cannot run anything.
+pes code    the same, and it can run commands in this folder. It asks before
+            each one. Tab switches between the two.
 
-  Enter  send    Esc  stop the answer    Ctrl+P  menu    Ctrl+Q  quit
+If pes serve is running, they use it. If not, it starts with the same settings
+and options as pes serve, and ends together with them. When the context is
+almost full, the model writes a summary and goes on with that. Chats are kept
+in ~/.pes/.chats, and the menu can open them again.
+
+  Enter  send    Esc  stop    Tab  Chat or Code    Ctrl+P  menu    Ctrl+Q  quit
 
 All options: pes serve --help'''
 

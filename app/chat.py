@@ -1,7 +1,8 @@
-"""pes chat: a chat with the model in the terminal. It uses the `pes serve` that runs, or starts one that ends with it.
+"""pes chat and pes code: the model in the terminal. They use the `pes serve` that runs, or start one that ends with them.
 
-The screen, the keys and the loop come from Mini agent, which follows mini-swe-agent 3.0.0 (MIT license, see
-docs/licenses/mini-swe-agent.txt). A chat has no tools: nothing that the model writes can run a command.
+This is Mini agent with the server of pes behind it. Mini agent follows mini-swe-agent 3.0.0 (MIT license, see
+docs/licenses/mini-swe-agent.txt). Chat has no tools: nothing that the model writes there can run a command. Code has
+one, bash, and asks before every command. A reply without a command ends the turn.
 """
 from __future__ import annotations
 
@@ -10,6 +11,7 @@ import functools
 import http.client
 import json
 import os
+import platform
 import re
 import select
 import signal
@@ -21,6 +23,7 @@ import threading
 import time
 import tty
 import unicodedata
+from pathlib import Path
 from types import SimpleNamespace
 
 import color
@@ -32,13 +35,97 @@ import setup
 from computer import Refuse
 
 HOST = "127.0.0.1"  # a chat never talks to another computer
-SYSTEM = """\
+CHATS = Path.home() / ".pes" / ".chats"  # hidden, like the other notes of pes there: the installer looks at what else is in ~/.pes
+COMPACT_AT = 0.8  # compact once this part of the context is used
+TIMEOUT = 300  # seconds a command may run
+KEEP = 5000  # characters kept from the start and from the end of a command's output
+
+CHAT = """\
 You are a helpful assistant in a chat. You have no tools here: you cannot run commands, open files or look things up. \
 Answer in the language of the question, and as briefly as it allows."""
+
+CODE = """\
+You are a helpful assistant that can interact with a computer. You work as a coding agent on {system}, with a user in {cwd}.
+Use the bash tool to inspect, edit and test. Each call runs in a fresh shell without a terminal and is \
+stopped after {timeout} seconds; start servers in the background with their output sent to a file.
+Look first, and see a problem yourself before you change something. Keep changes small, then test them, unusual cases, too. \
+Keep calling the tool until the task is done, then reply without a tool call: briefly say what you did, or ask what you need to know."""
+
+SUMMARIZE = """\
+The context window is almost full, so the conversation so far will be replaced by a summary that you write now, \
+in at most {words} words. """
+
+SECTIONS = {
+    "chat": """\
+It must let you go on without the user having to repeat anything. Write it in the language of the conversation. \
+Keep names, numbers, dates and decisions exactly as they were.
+
+Organize your summary into these sections:
+
+1. Topic: what the conversation is about.
+2. The user: what they told you about themselves and the matter, what they want, and their wishes for your answers.
+3. Answers so far: what you explained, wrote or worked out. Keep texts and code that may be changed later.
+4. Open: questions without an answer yet, and what comes next.
+
+Don't think about it for long. Respond with the summary only.""",
+    "code": """\
+It must let you continue working on the task without repeating any work that has already been done. It should be \
+detailed enough to answer specific questions about what you did, what you found out, and why.
+
+Organize your summary into these sections:
+
+1. Task: what you were asked to do, including all requirements and constraints.
+2. Approach: your overall plan and how you have gone about it so far.
+3. Key decisions: important choices you made, alternatives you considered, and why you rejected them.
+4. Files: every file you created, modified, or inspected (with full paths) and what changed in each.
+5. Code details: relevant functions, classes, variables, and commands, and what they do.
+6. Important outputs: command outputs, test results, and other observations you will need later.
+7. Errors: problems you ran into and how you resolved them (or that they are still unresolved).
+8. Current state and next steps: where you are now, what remains to be done, and what to do next.
+
+Don't think about it for long. Respond with the summary only. Do not call any tools.""",
+}
+
+SUMMARY = """\
+[Context compaction] The earlier conversation was replaced by the summary below. {more}
+
+<summary>
+{summary}
+</summary>"""
+
+DROPPED = "[Context compaction] The oldest part of the conversation was left out, because there was no room for it any more. {more}"
+
+GO_ON = """\
+Your last answer was cut off, because the context was full. It ended with:
+
+{end}
+
+Go on from exactly there. Do not repeat it."""
+
+BASH = {
+    "type": "function",
+    "function": {
+        "name": "bash",
+        "description": "Execute a bash command",
+        "parameters": {
+            "type": "object",
+            "properties": {"command": {"type": "string", "description": "The bash command to execute"}},
+            "required": ["command"],
+        },
+    },
+}
 
 
 class Stopped(Exception):
     """The user pressed Esc."""
+
+
+class BadReply(Exception):
+    """The model sent something that is neither text nor a valid command."""
+
+
+class TooLong(Exception):
+    """The conversation has more tokens than the context."""
 
 
 def plain(text: str) -> str:
@@ -73,7 +160,7 @@ class Server:
             last = [plain(line) for line in list(self.log or []) if line.strip()][-3:]
             return "\n".join(["The model has stopped. Quit and start it again.", *last])
         except ConnectionError:
-            return f"pes serve at port {self.port} has ended. Quit and start pes chat again."
+            return f"pes serve at port {self.port} has ended. Quit and start pes again."
         except (OSError, ValueError, http.client.HTTPException):
             return ""
 
@@ -81,75 +168,267 @@ class Server:
 # === The conversation ===
 
 
-class Conversation:
-    """The messages of a chat. Every question gets one answer, which shows while it is written."""
+def for_api(messages: list[dict]) -> list[dict]:
+    """Messages as the server wants them. Those of the user that follow each other become one"""
+    result: list[dict] = []
+    for message in messages:
+        message = {key: value for key, value in message.items() if key != "extra"}
+        if result and message["role"] == result[-1]["role"] == "user":
+            result[-1]["content"] += "\n\n" + message["content"]
+        else:
+            result.append(message)
+    return result
 
-    def __init__(self, ui: UI):
-        self.ui = ui
-        self.messages: list[dict] = [{"role": "system", "content": SYSTEM}]
-        self.used = 0  # tokens, as the server counted them
+
+def asked(message: dict) -> bool:
+    """Whether the user typed this message"""
+    return message["role"] == "user" and "kind" not in message.get("extra", {})
+
+
+def cut(text: str, keep: int) -> str:
+    """A text without its middle, if it is longer than this many characters"""
+    more = len(text) - keep
+    return text if more < 100 else f"{text[: keep // 2]}\n[... {more} characters cut ...]\n{text[len(text) - keep // 2 :]}"
+
+
+class Conversation:
+    """A chat or a task. Every message of the user starts a turn, which ends when the model replies without a command."""
+
+    def __init__(self, ui: UI, mode: str, cwd: Path, resume: Path | None = None):
+        self.ui, self.mode, self.cwd = ui, mode, cwd
+        self.messages: list[dict] = [{}]
+        self.start = 1  # messages before this one, except the first, were replaced by a summary
+        self.rate = 0.3  # tokens per byte of the messages, measured with every answer
+        self.process: subprocess.Popen | None = None
         self.socket: socket.socket | None = None
+        self.path = resume or CHATS / f"{time.strftime('%Y%m%d-%H%M%S')}-{os.getpid()}-{time.time_ns() % 10**6:06}.json"
+        if resume:
+            saved = json.loads(resume.read_text())
+            self.messages, self.start, self.rate = saved["messages"], saved["start"], saved["rate"]
+            self.mode, self.cwd = saved["mode"], Path(saved["cwd"])
+            if self.mode == "code" and not self.cwd.is_dir():
+                raise RuntimeError(f"its folder {tilde(self.cwd)} is gone")
+        self.prompt()
+        self.used = self.tokens()
+
+    def prompt(self):
+        """The first message, which says what the model can do here"""
+        text, self.notes = CHAT, ""
+        if self.mode == "code":
+            system = f"{platform.system()} ({platform.machine()})"
+            text = CODE.format(system=system, cwd=self.cwd, timeout=TIMEOUT)
+            notes = self.cwd / "AGENTS.md"
+            if notes.is_file():
+                self.notes = cut(notes.read_text(errors="replace"), min(20000, self.ui.window // 2))
+                text += f"\n\nProject instructions from AGENTS.md:\n{self.notes}"
+        self.messages[0] = {"role": "system", "content": text}
+
+    def context(self) -> list[dict]:
+        """What the model gets"""
+        return self.messages[:1] + self.messages[self.start :]
+
+    def old(self) -> list[dict]:
+        """What a summary can replace: all but the system prompt and a question that has no answer yet"""
+        messages = self.messages[self.start :]
+        messages = messages[:-1] if messages and asked(messages[-1]) else messages
+        return messages if any(m["role"] == "assistant" for m in messages) else []
+
+    # --- how long it is ---
+
+    @staticmethod
+    def size(messages: list[dict]) -> int:
+        return sum(len(json.dumps(m, ensure_ascii=False).encode("utf-8", "replace")) for m in for_api(messages))
+
+    def guess(self, messages: list[dict]) -> int:
+        """About how many tokens these are"""
+        return int(self.rate * self.size(messages))
+
+    def learn(self, tokens: int, messages: list[dict]):
+        if tokens >= 100:  # a short text says little about others
+            self.rate = min(3.0, max(0.05, tokens / max(1, self.size(messages))))
+
+    def tokens(self) -> int:
+        """Tokens in the context: what the server last counted, plus an estimate for what came after"""
+        later: list[dict] = []
+        for message in reversed(self.context()):
+            if known := message.get("extra", {}).get("tokens"):
+                return known + self.guess(later)
+            later.insert(0, message)
+        return self.guess(later)
+
+    # --- keeping it ---
+
+    def add(self, message: dict, live: bool = False):
+        """live: its thoughts and its text are on the screen already"""
+        self.messages.append(message)
+        self.ui.show(message, live)
+        self.save()
+
+    def save(self):
+        self.used = self.tokens()
+        if len(self.messages) < 2:
+            return
+        try:
+            CHATS.mkdir(mode=0o700, parents=True, exist_ok=True)
+            draft = self.path.with_suffix(".tmp")
+            with open(os.open(draft, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w") as f:
+                json.dump({"mode": self.mode, "cwd": str(self.cwd), "start": self.start, "rate": self.rate, "messages": self.messages}, f)
+            draft.replace(self.path)
+        except OSError as e:
+            self.ui.notice = (f"This chat cannot be saved: {e.strerror}", time.time() + 5)
+
+    # --- a turn ---
 
     def turn(self, text: str):
-        self.messages.append({"role": "user", "content": text})
-        self.ui.show(self.messages[-1])
+        self.add({"role": "user", "content": text})
+        compacted = full = False  # since the last answer; the server says that there is no room
+        bad = cuts = 0  # replies that could not be used, answers that were cut off
         while True:
             seen = len(self.ui.blocks)
             try:
-                return self.ask()
+                while self.mode == "code" and self.ui.queue:
+                    self.add({"role": "user", "content": self.ui.queue.pop(0)})
+                if (full or self.used >= COMPACT_AT * self.ui.window) and not compacted and not self.alone():
+                    compacted, full = self.compact(), False
+                if self.messages[-1]["role"] == "assistant":
+                    self.go_on(self.messages[-1]["content"])
+                reply = self.ask(self.context())
+                compacted = False
+                if reply["extra"]["finish"] == "length":
+                    cuts += 1
+                    reply.pop("tool_calls", None)  # it is not complete
+                    if reply["content"].strip():
+                        self.add(reply, live=True)
+                    if cuts > 3 or not self.old():
+                        raise RuntimeError("The answer needs more room than the context has. Ask for a shorter one, or start pes with more --context.")
+                    compacted = self.compact()
+                    if reply["content"].strip():
+                        self.go_on(reply["content"])
+                    continue
+                commands = self.commands(reply)
+                bad = 0
+                self.add(reply, live=True)
+                if commands:
+                    self.act(commands)
+                elif not (self.mode == "code" and self.ui.queue):
+                    return
             except Stopped:
-                return self.ui.note("Stopped.")
+                return self.ui.note("Stopped. Say what to do next." if self.mode == "code" else "Stopped.")
+            except BadReply as e:
+                problem = f"Your reply could not be used: {e} Call the bash tool or reply with text."
+                self.add({"role": "user", "content": problem, "extra": {"kind": "note"}})
+                bad += 1
+                if bad == 3:
+                    bad = 0
+                    if not self.recover("The model sent 3 unusable replies in a row.", len(self.ui.blocks)):
+                        return
+            except TooLong as e:
+                if not compacted and self.old() and not self.alone():
+                    full = True  # the number of tokens was only an estimate until now
+                elif asked(self.messages[-1]):
+                    self.messages.pop()
+                    self.save()
+                    return self.ui.give_back(text, f"{e} Shorten this message, or start pes with more --context.")
+                elif not self.recover(str(e), seen):
+                    return
             except Exception as e:
                 if problem := self.ui.server.dead():
                     return self.ui.note(problem, "error")
-                self.ui.note(f"{e or type(e).__name__}"[:1000], "error")
-                options = [("Try again", True), ("Leave it", False)]
-                if not self.ui.choose("That didn't work. What now?", options):
+                if not self.recover(f"{e or type(e).__name__}", seen):
                     return
-                del self.ui.blocks[seen:]
 
-    def ask(self):
-        """Get the answer to the last message. What is there when it is stopped stays in the conversation."""
-        body = {"model": self.ui.model, "messages": self.messages, "stream": True, "stream_options": {"include_usage": True}}
-        connection = self.ui.server.connect(600)
-        answer = SimpleNamespace(text="", thought="", tokens=0, finish="")
+    def alone(self) -> bool:
+        """Whether the message that waits for an answer is too long by itself, so that no summary would help"""
+        last = self.messages[-1]
+        return asked(last) and self.guess([self.messages[0], last]) >= self.ui.window
+
+    def go_on(self, text: str):
+        """Ask for the rest of an answer that was cut off"""
+        extra = {"kind": "note", "shown": "The answer was cut off, because the context was full. It goes on here."}
+        self.add({"role": "user", "content": GO_ON.format(end=text.strip()[-1500:]), "extra": extra})
+
+    def recover(self, problem: str, seen: int) -> bool:
+        """Offer ways out of an error. Returns whether to go on."""
+        self.ui.note(problem[:1000], "error")
+        options = [("Try again", "again")]
+        if self.old():
+            options += [("Compact the chat, then try again", "compact"), ("Leave out the oldest messages, then try again", "drop")]
+        choice = self.ui.choose("That didn't work. What now?", [*options, ("Leave it", None)])
+        if choice:
+            del self.ui.blocks[seen:]
+        if choice == "compact":
+            self.compact_now()
+        elif choice == "drop":
+            self.drop()
+        return choice is not None
+
+    # --- the model ---
+
+    def ask(self, messages: list[dict], most: int = 0) -> dict:
+        """Get a reply, which shows while it is written and can be stopped. most: a summary with at most so many tokens, which doesn't show"""
+        ui = self.ui
+        body = {"model": ui.model, "messages": for_api(messages), "stream": True, "stream_options": {"include_usage": True}}
+        if self.mode == "code":
+            body["tools"] = [BASH]  # also for a summary: without it the server would have to read everything again
+        if most:
+            body["max_tokens"] = most
+        connection = ui.server.connect(600)
+        answer = SimpleNamespace(text="", thought="", calls={}, tokens=0, finish="")
+        ui.doing, ui.count, ui.most = "compact" if most else "answer", 0, most
         try:
             connection.connect()
             self.socket = connection.sock
-            if self.ui.stopping.is_set():
+            if ui.stopping.is_set():
                 raise Stopped
             connection.request("POST", "/v1/chat/completions", json.dumps(body), {"Content-Type": "application/json"})
             response = connection.getresponse()
             if response.status != 200:
-                raise RuntimeError(self.reason(response.read()))
-            self.read(response, answer)
+                raise self.problem(response.read(), messages)
+            self.read(response, answer, bool(most))
         except Exception:
-            if self.ui.stopping.is_set():
+            if ui.stopping.is_set():
+                if answer.text.strip() and not most:  # what is there stays in the conversation
+                    answer.calls, answer.tokens, answer.finish = {}, 0, "stopped"
+                    ui.written()
+                    self.add(self.message(answer), live=True)
                 raise Stopped from None
             raise
         finally:
             self.socket = None
             connection.close()
-            self.ui.written()
-            if answer.text.strip() and (answer.finish or self.ui.stopping.is_set()):
-                message = {"role": "assistant", "content": answer.text}
-                self.messages.append({**message, "reasoning_content": answer.thought} if answer.thought else message)
-        self.used = answer.tokens or self.used
-        if answer.finish == "length":
-            self.ui.note("The answer ends here, because the context is full. Start a new chat in the menu.")
+            ui.written()
+            ui.doing = ""
+        self.learn(answer.tokens, [*messages, self.message(answer)])
+        return self.message(answer)
 
     @staticmethod
-    def reason(reply: bytes) -> str:
-        """The message in an error of the server"""
+    def message(answer: SimpleNamespace) -> dict:
+        reply = {"role": "assistant", "content": answer.text, "extra": {"tokens": answer.tokens, "finish": answer.finish}}
+        if answer.thought:
+            reply["reasoning_content"] = answer.thought
+        if answer.calls:
+            reply["tool_calls"] = [
+                {
+                    "id": call["id"] or f"call_{time.time_ns()}_{index}",
+                    "type": "function",
+                    "function": {"name": call["name"], "arguments": call["arguments"]},
+                }
+                for index, call in sorted(answer.calls.items())
+            ]
+        return reply
+
+    def problem(self, reply: bytes, messages: list[dict]) -> Exception:
+        """What an error of the server says"""
         try:
             error = json.loads(reply)["error"]
         except (ValueError, LookupError, TypeError):
-            return reply.decode(errors="replace") or "The server sent an empty answer."
+            return RuntimeError(reply.decode(errors="replace") or "The server sent an empty answer.")
         if error.get("code") == "context_length_exceeded":
-            return f"This chat is too long for the context ({error['n_prompt_tokens']:,} of {error['n_ctx']:,} tokens). Start a new one in the menu."
-        return f"The server says: {error['message']}"
+            self.learn(error["n_prompt_tokens"], messages)
+            return TooLong(f"The chat is too long for the context: {error['n_prompt_tokens']:,} of {error['n_ctx']:,} tokens.")
+        return RuntimeError(f"The server says: {error['message']}")
 
-    def read(self, response, answer: SimpleNamespace):
+    def read(self, response, answer: SimpleNamespace, quiet: bool):
         for line in response:
             if not line.startswith(b"data:"):
                 continue
@@ -163,18 +442,211 @@ class Conversation:
             for choice in chunk.get("choices") or []:
                 answer.finish = choice.get("finish_reason") or answer.finish
                 delta = choice.get("delta") or {}
+                self.ui.count += any(delta.get(key) for key in ("reasoning_content", "content", "tool_calls"))
                 if more := delta.get("reasoning_content"):
                     answer.thought += more
-                    self.ui.write("thought", more)
-                if more := delta.get("content"):  # only text: a chat asks for no tools, so there is nothing else to take
+                    quiet or self.ui.write("thought", more)
+                if more := delta.get("content"):
                     answer.text += more
-                    self.ui.write("reply", more)
+                    quiet or self.ui.write("reply", more)
+                for part in (delta.get("tool_calls") or []) if self.mode == "code" else []:  # a chat runs nothing, whatever comes
+                    call = answer.calls.setdefault(part.get("index", 0), {"id": "", "name": "", "arguments": ""})
+                    call["id"] = call["id"] or part.get("id") or ""
+                    call["name"] = call["name"] or part.get("function", {}).get("name") or ""
+                    call["arguments"] += part.get("function", {}).get("arguments") or ""
+                    self.ui.doing = "compact" if quiet else "call"
+            self.ui.wrote = bool(answer.text)
         if self.ui.stopping.is_set():
             raise Stopped
         if not answer.finish:
             raise RuntimeError("The answer ended too early.")
 
+    def commands(self, reply: dict) -> list[tuple[str, str]]:
+        """The commands in a reply as (call id, command)."""
+        result = []
+        for call in reply.get("tool_calls", []):
+            if call["function"]["name"] != "bash":
+                raise BadReply(f"There is no tool named {call['function']['name']!r}.")
+            try:
+                command = json.loads(call["function"]["arguments"])["command"]
+            except (ValueError, LookupError, TypeError):
+                command = None
+            if not isinstance(command, str):
+                raise BadReply("The bash tool needs a JSON object with a 'command' string.")
+            result.append((call["id"], command))
+        if not result and not reply["content"].strip():
+            if self.mode == "chat":
+                raise RuntimeError("The model wrote an empty answer.")
+            raise BadReply("It was empty.")
+        return result
+
+    # --- compaction ---
+
+    def compact(self) -> bool:
+        """Replace the conversation so far with a summary by the model. Until that is complete nothing changes. -> whether there was something to replace"""
+        old = self.old()
+        if not old:
+            return False
+        window, before = self.ui.window, self.tokens()
+        words = max(100, min(window // 30, 1000)) // 10 * 10
+        request = SUMMARIZE.format(words=f"{words:,}") + SECTIONS[self.mode]
+        messages = [self.messages[0], *old, {"role": "user", "content": request, "extra": {"kind": "summarize"}}]
+        left = window - min(before, self.guess(messages)) - self.guess(messages[-1:]) - 50
+        most = max(200, window // 10, min(window // 5, 8000, left))  # tokens, thoughts included. Usually nothing has to be shortened
+        try:
+            reply = self.ask(self.shorten(messages, window - most - 50), most)
+        except TooLong:  # now it is known how many tokens the messages have
+            try:
+                reply = self.ask(self.shorten(messages, int(0.9 * (window - most))), most)
+            except TooLong:
+                raise RuntimeError("The chat is too long, even for a summary.") from None
+        summary = reply["content"].strip()
+        if not summary:
+            raise RuntimeError("The chat could not be compacted: the model wrote no summary. Nothing was changed.")
+        if reply["extra"]["finish"] == "length":
+            raise RuntimeError(f"The chat could not be compacted: the summary got longer than {most:,} tokens. Nothing was changed.")
+        self.replace(SUMMARY.format(summary=summary, more=self.latest(old)), old, before, ("Compacted", "became a summary"))
+        return True
+
+    def replace(self, content: str, old: list[dict], before: int, what: tuple[str, str]):
+        """Put this message in the place of the old ones, which stay in the saved chat"""
+        at = self.start + len(old)
+        message = {"role": "user", "content": content, "extra": {"kind": "summary"}}
+        after = self.guess([self.messages[0], message, *self.messages[at:]])
+        message["extra"]["shown"] = f"{what[0]} from {before:,} to {after:,} tokens: {len(old)} messages {what[1]}"
+        for later in self.messages[at:]:
+            later.get("extra", {}).pop("tokens", None)  # it counted what is gone now
+        self.messages.insert(at, message)
+        self.start = at
+        self.ui.show(message)
+        self.save()
+
+    def latest(self, old: list[dict]) -> str:
+        """The end of the old messages, word for word"""
+        room = max(500, self.ui.window // 4)  # characters
+        text = "Files and installed packages are unchanged. " * (self.mode == "code")
+        if request := next((m["content"] for m in reversed(self.messages[: self.start + len(old)]) if asked(m)), ""):
+            text += f"The user's latest message before this, word for word:\n\n<message>\n{cut(request, room)}\n</message>"
+        last = old[-1]
+        if last["role"] == "assistant" and not last.get("tool_calls") and last["content"].strip():
+            text += f"\n\nYour answer to it:\n\n<answer>\n{cut(last['content'].strip(), room)}\n</answer>"
+        elif self.mode == "code":
+            text += "\n\nThe work on it is not finished. Go on with it."
+        return text
+
+    def shorten(self, messages: list[dict], most: int) -> list[dict]:
+        """The same messages with at most so many tokens: long texts lose their middle, the oldest first. If that is not enough, the oldest messages go"""
+        sizes = [self.guess([m]) for m in messages]
+        if sum(sizes) <= most:
+            return messages
+        messages = [dict(m) for m in messages]
+        for keep in (4000, 1000, 200):
+            for i, m in enumerate(messages[1:-1], 1):
+                if sum(sizes) <= most:
+                    return messages
+                m["content"] = cut(m["content"], keep)
+                m.pop("reasoning_content", None)
+                if m.get("tool_calls"):
+                    m["tool_calls"] = [{**c, "function": {**c["function"], "arguments": self.brief(c["function"]["arguments"], keep)}} for c in m["tool_calls"]]
+                sizes[i] = self.guess([m])
+        while len(messages) > 2 and (sum(sizes) > most or messages[1]["role"] == "tool"):  # a result needs its command
+            del messages[1], sizes[1]
+        return messages
+
+    @staticmethod
+    def brief(arguments: str, keep: int) -> str:
+        return arguments if len(arguments) < keep + 100 else json.dumps({"command": cut(json.loads(arguments)["command"], keep)})
+
+    def drop(self):
+        """Without the model: leave out the oldest messages, until the rest fills at most half of the context"""
+        old, before, room = self.old(), self.tokens(), self.ui.window // 2 - self.guess(self.messages[:1])
+        at = len(old)
+        while at and (size := self.guess([old[at - 1]])) <= room:
+            at, room = at - 1, room - size
+        while at < len(old) and old[at]["role"] == "tool":
+            at += 1
+        if at:
+            self.replace(DROPPED.format(more=self.latest(old[:at])), old[:at], before, ("Shortened", "were left out"))
+
+    def compact_now(self):
+        """Compact however full the context is."""
+        try:
+            if not self.compact():
+                self.ui.note("Nothing to compact yet.")
+        except Stopped:
+            self.ui.note("Compaction stopped. Nothing was changed.")
+        except Exception as e:
+            self.ui.note(self.ui.server.dead() or f"{e or type(e).__name__}"[:1000], "error")
+
+    # --- commands ---
+
+    def act(self, commands: list[tuple[str, str]]):
+        """Run the commands of a reply, asking first unless the user turned that off."""
+        results = []
+        try:
+            if not self.ui.auto:
+                title = "Run this command?" if len(commands) == 1 else f"Run these {len(commands)} commands?"
+                options = [("Yes, run it", "yes"), ("Yes, and don't ask again in this chat", "auto")]
+                answer = self.ui.choose(title, [*options, ("No, and say what to do instead", None)])
+                if answer is None:
+                    results = [("", -1, "(declined by the user, not run)")] * len(commands)
+                    raise Stopped
+                self.ui.auto = answer == "auto"
+            for _, command in commands:
+                if self.ui.stopping.is_set():
+                    raise Stopped
+                results.append(self.run(command))
+            if self.ui.stopping.is_set():
+                raise Stopped
+        finally:  # every tool call needs a result, or the server rejects the conversation
+            results += [("", -1, "(not run)")] * (len(commands) - len(results))
+            for (call, _), (output, code, why) in zip(commands, results):
+                content, extra = f"exit code {code} {why}\n{output}", {"output": output, "code": code, "why": why}
+                self.add({"role": "tool", "tool_call_id": call, "content": content, "extra": extra})
+
+    def run(self, command: str) -> tuple[str, int, str]:
+        """Run a command with live output. Returns its output, exit code and why it was ended, if it was."""
+        self.ui.doing, self.ui.output, self.ui.since = "run", "", time.time()
+        head, tail, gone, timed_out = "", "", 0, threading.Event()
+        env = {**os.environ, "PAGER": "cat", "PIP_PROGRESS_BAR": "off", "TQDM_DISABLE": "1"}
+        try:
+            process = self.process = subprocess.Popen(
+                ["bash", "-c", command], cwd=self.cwd, env=env, start_new_session=True,
+                stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+            )  # fmt: skip
+        except (OSError, ValueError) as e:
+            self.ui.doing = ""
+            return "", -1, f"(could not start: {e})"
+        timer = threading.Timer(TIMEOUT, lambda: (timed_out.set(), self.kill()))
+        timer.daemon = True
+        timer.start()
+        if self.ui.stopping.is_set():
+            self.kill()
+        decode = codecs.getincrementaldecoder("utf-8")("replace").decode
+        with process.stdout as pipe:
+            while data := os.read(pipe.fileno(), 65536):
+                text = decode(data)
+                room = KEEP - len(head)
+                head, tail = head + text[:room], tail + text[room:]
+                gone += max(0, len(tail) - KEEP)
+                tail = tail[-KEEP:]
+                self.ui.output = tail or head
+        code = process.wait()
+        timer.cancel()
+        self.process, self.ui.doing = None, ""
+        why = "(stopped by the user)" if self.ui.stopping.is_set() else "(timed out)" if timed_out.is_set() else ""
+        return head + (f"\n[... {gone} characters cut ...]\n" if gone else "") + tail, code, why
+
+    def kill(self):
+        """End the running command and everything it started."""
+        if self.process:
+            try:
+                os.killpg(self.process.pid, signal.SIGKILL)
+            except OSError:
+                pass
+
     def stop(self):
+        self.kill()
         if self.socket:
             try:
                 self.socket.shutdown(socket.SHUT_RDWR)  # wakes the thread that waits, and the server stops calculating
@@ -182,16 +654,28 @@ class Conversation:
                 pass
 
 
-# === Text. A line on screen is a pair: its text, and as many style letters (" " plain, b, d, r, e, y, as in STYLES) ===
+# === Text. A line on screen is a pair: its text, and as many style letters (" " plain, b, d, r, e, y, c, as in STYLES) ===
 
 STYLES = {" ": "0", "b": "0;1", "d": "0;2", "r": "0;7"}  # plain, bold, dim, reversed
-STYLES.update({"e": "0;31", "y": "0;33"} if color.on(sys.stdout) else {"e": "0;1", "y": "0;1"})  # as in color.py: red not possible, yellow a warning
+FOLDS = ("thought", "output", "summary")  # blocks that can be folded
+STYLES.update({"e": "0;31", "y": "0;33", "c": f"0;{section.EXPERTS}"} if color.on(sys.stdout) else {"e": "0;1", "y": "0;1", "c": "0"})  # as in color.py: red not possible, yellow a warning; c: a bar
+
+
+def tilde(path) -> str:
+    text = re.sub(rf"^{re.escape(str(Path.home()))}(?=/|$)", "~", str(path))
+    return text if len(text) <= 60 else f".../{Path(path).name}"
 
 
 def visible(text: str) -> str:
-    """Make control characters visible, so that no text can move the cursor or hide a part of itself."""
+    """Make control characters visible, so that no text can move the cursor, and no command can hide a part of itself."""
     text = re.sub(r"[\x00-\x08\x0b-\x1f\x7f-\x9f\u200b-\u200f\u202a-\u202e\u2066-\u2069]", "\ufffd", text)
     return text.expandtabs(4)
+
+
+def printed(output: str) -> str:
+    """Command output as a terminal would leave it, without colors and overwritten lines."""
+    output = re.sub(r"\x1b\[[0-?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x1b[ -/]*[0-Z\\-~]", "", output)
+    return visible(re.sub(r"[^\n]*\r(?!\n)", "", output.replace("\r\n", "\n")).strip("\n"))
 
 
 @functools.lru_cache(maxsize=None)
@@ -260,8 +744,8 @@ def markdown(line: str, code: bool, width: int) -> tuple[list[tuple[str, str]], 
 class Block:
     """A part of the conversation on screen. One with a title can be folded. since: it is still being written"""
 
-    def __init__(self, kind: str, text: str, title: str = "", folded: bool = False, since: float = 0):
-        self.kind, self.text, self.title, self.folded, self.since = kind, text, title, folded, since
+    def __init__(self, kind: str, text: str, title: str = "", folded: bool = False, since: float = 0, call: str = ""):
+        self.kind, self.text, self.title, self.folded, self.since, self.call = kind, text, title, folded, since, call
         self.drawn: tuple = (None, [])
         self.done: tuple = (0, 0, False, [])  # for this width: characters, whether code goes on, lines
 
@@ -282,7 +766,10 @@ class Block:
             return lines
         if self.kind == "reply":
             return self.growing(width, lambda line, code: markdown(line, code, width))
-        lead = "> " if self.kind == "user" else ""
+        if self.kind in FOLDS:
+            lines = wrap(f"{'▸' if self.folded else '▾'} {self.title}", " ", width)
+            return lines if self.folded or not self.text else lines + wrap(self.text, "d", width, "  ")
+        lead = {"user": "> ", "command": "$ "}.get(self.kind, "")
         return wrap(self.text, {"user": "b", "error": "e", "note": "d"}.get(self.kind, " "), width, lead)
 
     def growing(self, width: int, form) -> list[tuple[str, str]]:
@@ -316,12 +803,17 @@ WORD_LEFT, WORD_RIGHT = ("\x1bb", "\x1b[1;3D", "\x1b[1;5D"), ("\x1bf", "\x1b[1;3
 
 
 class UI:
-    def __init__(self, server: Server, name: str = "", notes: tuple = ()):
-        self.server, self.model, self.notes = server, name, notes
+    def __init__(self, server: Server, name: str = "", notes: tuple = (), mode: str = "chat"):
+        self.server, self.model, self.notes, self.mode = server, name, notes, mode
         self.window = 0  # tokens that the context has room for
         self.stats: dict = {}  # what the server says about itself, see live.stats
         self.talk: Conversation | None = None
-        self.unfolded = False  # show thoughts in full
+        self.seen = 0  # tokens of the conversation while an answer is written
+        self.auto = False  # run commands without asking
+        self.unfolded = False  # show thoughts, outputs and summaries in full
+        self.doing = ""  # answer, call (a command is being written), run or compact
+        self.output, self.since = "", 0.0  # of the running command: its last output, and when it started
+        self.count, self.most, self.wrote = 0, 0, False  # of the answer that comes: its tokens, how many a summary may have, whether it is text already
         self.busy = 0.0  # when the running answer was asked for, or 0
         self.stopping = threading.Event()
         self.look = threading.Event()  # the numbers may have changed
@@ -382,9 +874,80 @@ class UI:
             self.note(text)
         threading.Thread(target=self.watch, daemon=True).start()
 
-    def new(self):
-        self.talk, self.blocks, self.top = Conversation(self), [], None
-        self.note(f"Chat with {self.model}. It has no tools, so it cannot run anything on this Mac.")
+    def new(self, cwd: Path | None = None, resume: Path | None = None):
+        try:
+            talk = Conversation(self, self.talk.mode if self.talk else self.mode, cwd or (self.talk.cwd if self.talk else here()), resume)
+        except Exception as e:
+            return self.note(f"Could not open that: {e or type(e).__name__}", "error")
+        self.talk, self.auto, self.blocks, self.top = talk, False, [], None
+        for message in talk.messages[1:]:
+            self.show(message)
+        resume or self.note(self.greeting())
+
+    def greeting(self) -> str:
+        if self.talk.mode == "chat":
+            return f"Chat with {self.model}. It answers with text only. To let it run commands, switch to Code with Tab."
+        following = ", following its AGENTS.md" if self.talk.notes else ""
+        return f"Code in {tilde(self.talk.cwd)}{following}. It can run commands on this Mac, and asks before each one."
+
+    def switch(self):
+        """Between Chat and Code. The messages stay"""
+        talk = self.talk
+        if self.busy:
+            self.notice = ("Stop the answer first", time.time() + 2)
+            return
+        talk.mode, self.auto = "code" if talk.mode == "chat" else "chat", False
+        talk.prompt()
+        text = self.greeting()
+        if len(talk.messages) > 1:
+            talk.save()
+            speed = (self.stats.get("reading") or {}).get("tokens_per_second")
+            text += f" The next answer reads the whole chat again: {talk.used:,} tokens" + (f", about {live.span(talk.used / speed)}." if speed else ".")
+        else:
+            self.blocks = []
+        self.note(text)
+
+    def sessions(self) -> list[tuple[str, Path]]:
+        """Saved chats as (title, path), latest first."""
+        result = []
+        for path in sorted(CHATS.glob("*.json"), key=lambda p: p.stat().st_mtime, reverse=True):
+            try:
+                saved = json.loads(path.read_text())
+                first = next(m["content"] for m in saved["messages"][1:] if asked(m))
+                kind = "Chat" if saved["mode"] == "chat" else f"Code in {tilde(saved['cwd'])}"
+            except (OSError, ValueError, LookupError, TypeError, StopIteration):
+                continue
+            if path != self.talk.path:
+                when = time.strftime("%d %b %H:%M", time.localtime(path.stat().st_mtime))
+                result.append((f"{when}  {' '.join(first.split())[:40]}  ({kind})", path))
+            if len(result) == 20:
+                break
+        return result
+
+    def pick_session(self):
+        saved = self.sessions()
+        if not saved:
+            return self.note("No earlier chats.")
+        if path := self.choose("Earlier chats", saved):
+            self.new(resume=path)
+
+    def pick_folder(self):
+        at = self.talk.cwd
+        while True:
+            try:
+                inside = sorted((p for p in at.iterdir() if p.is_dir() and p.name[0] != "."), key=lambda p: p.name.lower())
+            except OSError:
+                inside = []
+            options = [("Work here", "here"), ("Up one folder", at.parent), *((f"{p.name}/", p) for p in inside)]
+            choice = self.choose(tilde(at), options)
+            if choice is None:
+                return
+            if choice == "here":
+                return self.new(at)
+            at = choice
+
+    def toggle_auto(self):
+        self.auto = not self.auto
 
     def watch(self):
         """Ask the server for its numbers: twice a second during an answer, and once after it"""
@@ -392,8 +955,7 @@ class UI:
             self.look.clear()
             try:
                 self.stats, self.dirty = self.server.get("/stats"), True
-                if self.busy and self.stats["state"] in ("reading", "writing") and not self.stats["waiting"]:
-                    self.talk.used = self.stats["chat"]["tokens"]  # the exact number comes with the end of the answer
+                self.seen = self.stats["chat"]["tokens"] if self.busy and self.stats["state"] in ("reading", "writing") and not self.stats["waiting"] else 0
             except (OSError, ValueError, LookupError, http.client.HTTPException):
                 self.stats, self.dirty = {}, True
             self.look.wait(0.5 if self.busy else None)
@@ -401,9 +963,21 @@ class UI:
                 time.sleep(0.5)  # memory goes back a little later
 
     def menu(self, slash: bool = False):
-        options = [("Stop the answer", self.stop)] if self.busy else [("New chat", self.new)]
+        code = self.talk.mode == "code"
+        if self.busy:
+            options = [("Stop", self.stop)]
+        else:
+            options = [
+                ("New chat", self.new),
+                ("Continue an earlier chat...", self.pick_session),
+                (f"Compact now ({self.talk.used:,} of {self.window:,} tokens used)", lambda: self.job(self.talk.compact_now)),
+                ("Switch to Chat (cannot run anything)" if code else "Switch to Code (can run commands)", self.switch),
+            ]
+            options += [("Work in another folder...", self.pick_folder)] if code else []
+        options += [("Ask before each command" if self.auto else "Run commands without asking", self.toggle_auto)] if code else []
+        what = "thoughts and outputs" if code else "thoughts"
         options += [
-            ("Fold thoughts" if self.unfolded else "Unfold thoughts", self.toggle_folds),
+            (f"{'Fold' if self.unfolded else 'Unfold'} {what}", self.toggle_folds),
             ("Copy the last answer", self.copy_reply),
             ("Quit", self.quit),
         ]
@@ -415,10 +989,10 @@ class UI:
     def toggle_folds(self):
         self.unfolded = not self.unfolded
         for block in self.blocks:
-            block.folded = block.kind == "thought" and not self.unfolded
+            block.folded = block.kind in FOLDS and not self.unfolded
 
     def copy_reply(self):
-        replies = [m["content"] for m in self.talk.messages if m["role"] == "assistant"]
+        replies = [m["content"] for m in self.talk.messages if m["role"] == "assistant" and m["content"].strip()]
         if replies:
             self.copy(replies[-1])
         else:
@@ -528,6 +1102,8 @@ class UI:
             self.on_question_key(key)
         elif key == "/" and not self.text and self.talk:
             self.start(self.menu, True)
+        elif key == "\t" and self.talk:
+            self.start(self.switch)
         else:
             self.on_input_key(key)
 
@@ -670,10 +1246,39 @@ class UI:
         self.blocks.append(Block(kind, visible(text)))
         self.dirty = True
 
-    def show(self, message: dict):
-        """Add a message of the user to the conversation on screen."""
-        self.blocks.append(Block("user", visible(message["content"])))
+    def show(self, message: dict, live: bool = False):
+        """Add a message to the conversation on screen. live: its thoughts and its text are there already"""
+        extra, content = message.get("extra", {}), message["content"]
+        if message["role"] == "user" and extra.get("kind") == "summary":
+            self.blocks.append(Block("summary", visible(content), extra["shown"], not self.unfolded))
+        elif message["role"] == "user":
+            self.blocks.append(Block(extra.get("kind", "user"), visible(extra.get("shown", content))))
+        elif message["role"] == "assistant":
+            if message.get("reasoning_content") and not live:
+                self.blocks.append(Block("thought", message["reasoning_content"], "Thought", not self.unfolded))
+            if content.strip() and not live:
+                self.blocks.append(Block("reply", content))
+            for call, command in self.talk.commands(message) if message.get("tool_calls") else ():
+                self.blocks.append(Block("command", visible(command), call=call))
+        elif message["role"] == "tool":
+            output = printed(extra["output"])
+            count = len(output.splitlines())
+            result = "Done" if extra["code"] == 0 else f"Failed with exit code {extra['code']}"
+            title = f"{extra['why'].strip('()').capitalize() or result}, {count} line{'s' * (count != 1)}"
+            place = [i for i, block in enumerate(self.blocks) if block.call == message["tool_call_id"]][-1:]
+            box = Block("output", output, title, count > 12 and not self.unfolded)
+            self.blocks.insert(place[0] + 1 if place else len(self.blocks), box)
         self.dirty = True
+
+    def give_back(self, text: str, why: str):
+        """A message that cannot be sent goes back to the input"""
+        for i in range(len(self.blocks) - 1, -1, -1):
+            if self.blocks[i].kind == "user":
+                del self.blocks[i]
+                break
+        self.note(why, "error")
+        if not self.text:
+            self.text, self.at, self.all = text, len(text), False
 
     def write(self, kind: str, more: str):
         """The next piece of an answer or of the thoughts before it"""
@@ -721,8 +1326,16 @@ class UI:
         state, reading, last = self.stats.get("state"), self.stats.get("reading") or {}, self.blocks[-1] if self.blocks else None
         writes = last and last.since
         text = f"{'Writing' if last.kind == 'reply' else 'Thinking'}..." if writes else "Asking..."
+        later = [wrap(visible(" ".join(q.split())), "d", width, "  Next: ")[0] for q in self.queue[:3]]
         if self.stopping.is_set():
             text = "Stopping..."
+        elif self.doing == "compact":
+            return [self.compacting(width), *later]
+        elif self.doing == "call":
+            text = "Writing a command..."
+        elif self.doing == "run":
+            text = f"Running, {live.span(time.time() - self.since)}"
+            later = (wrap(printed(self.output[-1500:]), "d", width, "  ")[-4:] if self.output.strip() else []) + later
         elif not writes and self.stats.get("waiting"):
             text = "Waiting for another request..."
         elif not writes and state == "reading":
@@ -731,8 +1344,27 @@ class UI:
                 left = f", {live.span(reading['seconds_left'])} left" if reading.get("seconds_left") is not None else ""
                 text = f"Reading   {reading['done']:,} / {reading['of']:,} tokens ({reading['done'] / reading['of']:.0%}{left})"
         text = f"{'|/-' + chr(92)}"[int(time.time() * 8) % 4] + f" {text}"
-        later = [wrap(visible(" ".join(q.split())), "d", width, "  Next: ")[0] for q in self.queue[:3]]
         return [(text, "d" * len(text)), *later]
+
+    def compacting(self, width: int) -> tuple[str, str]:
+        """How far a summary is. How long it gets is not known before, so its bar shows how much of the limit is used"""
+        reading, speed = self.stats.get("reading") or {}, (self.stats.get("writing") or {}).get("tokens_per_second")
+        if self.count:
+            share, what = self.count / self.most, "writing the summary" if self.wrote else "thinking"
+            texts = [f"{what}, {self.count:,} of at most {self.most:,} tokens" + (f", {speed:,.0f} tokens/s" if speed else ""), f"{what}, {self.count:,} of at most {self.most:,} tokens", f"{self.count:,} / {self.most:,}"]
+        elif self.stats.get("waiting"):
+            share, texts = 0, ["waiting for another request"]
+        elif reading.get("of") and self.stats.get("state") == "reading":
+            share = reading["done"] / reading["of"]
+            left = f", {live.span(reading['seconds_left'])} left" if reading.get("seconds_left") is not None else ""
+            texts = [f"reading {reading['done']:,} / {reading['of']:,} tokens ({share:.0%}{left})", f"reading, {share:.0%}{left}", f"{share:.0%}"]
+        else:
+            share, texts = 0, ["reading"]
+        size = max(4, min(20, width - 18 - len(texts[0]))) if width >= 60 else max(4, min(10, width - 16 - len(texts[-1])))
+        full = min(size, int(size * share + 0.5))
+        text = next((x for x in texts if len(x) <= width - size - 15), "")
+        head = "Compacting  ["
+        return head + "|" * full + " " * (size - full) + "] " + text, " " * len(head) + "c" * full + " " * (size - full + 2 + len(text))
 
     def status(self, width: int) -> tuple[str, str]:
         """The speed right now, the memory and the context, as in the section of pes serve. What has no room is left out"""
@@ -750,7 +1382,7 @@ class UI:
         used = f"{memory['used'] / 1e9:.1f} / {most / 1e9:.1f} GB"
         style = "y" if memory["used"] > 1.03 * most else "d"
         now = "b" if speed["now"] and n is not None else "d"
-        full = f"{self.talk.used:,} / {setup.short(self.window)}" if self.talk else "-"
+        full = f"{self.seen or self.talk.used:,} / {setup.short(self.window)}" if self.talk else "-"
         one = [(f"{what.capitalize()} ", "d"), (rate, now), (peak, "d")]
         two, three = [("   Memory ", "d"), (used, style)], [(f"   Context {full}", "d")]
         for parts in (one + two + three, one + two, one[:2] + two, one[1:2] + [("   ", "d")] + two[1:], one[1:2]):
@@ -764,6 +1396,7 @@ class UI:
             return "↑↓ Choose   enter Pick   esc Back   ^q Quit"
         keys = ["esc Stop"] if self.busy else []
         keys += ["^p Menu"] if self.talk else []
+        keys += [f"tab {'Chat' if self.talk.mode == 'code' else 'Code'}"] if self.talk and not self.busy else []
         if self.all:
             keys = ["type to replace   ⌫ Delete all   ^c Copy   esc Cancel"]
         elif self.text:
@@ -774,7 +1407,9 @@ class UI:
         width, height = self.size
         rule = ("─" * width, " " * width)
         bottom, first_option, cursor = self.bottom(width)
-        head = f"pes chat   {self.model}"
+        mode, code = self.talk.mode if self.talk else self.mode, self.talk and self.talk.mode == "code"
+        head = f"pes {mode}   {self.model}" + (f"   {tilde(self.talk.cwd)}" if code else "")
+        auto = "   Runs commands without asking" if code and self.auto else ""
         after = [*self.working(width), rule, *bottom, rule, self.status(width)]
         after.append((self.keys(), "d" * len(self.keys())))
 
@@ -783,14 +1418,14 @@ class UI:
         for block in list(self.blocks):
             part = block.lines(width)
             lines += part
-            owners += [block if block.kind == "thought" and i < 1 else None for i in range(len(part))]
+            owners += [block if block.kind in FOLDS and i < 1 else None for i in range(len(part))]
         last = max(0, len(lines) - view)
         if self.top is not None and self.top >= last:
             self.top = None
         top = last if self.top is None else self.top
         self.shown = (top, view)
         shown = lines[top : top + view]
-        rows = [(head, "d" * len(head)), ("", ""), *shown, *[("", "")] * (view - len(shown)), *after]
+        rows = [(head + auto, "d" * len(head) + "y" * len(auto)), ("", ""), *shown, *[("", "")] * (view - len(shown)), *after]
         self.targets = {2 + i: owner for i, owner in enumerate(owners[top : top + view]) if owner}
         base = 2 + view + len(after) - len(bottom) - 3  # the first row between the rules
         if first_option >= 0:
@@ -860,31 +1495,38 @@ class UI:
                 pass
 
 
-def main(args: list[str], folder: str | None) -> bool:
-    """`pes chat` before a model is loaded -> whether one has to be. folder: that of the model, if one was named"""
+def here() -> Path:
+    try:
+        return Path.cwd()
+    except OSError:  # it was deleted
+        return Path.home()
+
+
+def main(args: list[str], folder: str | None, mode: str) -> bool:
+    """`pes chat` and `pes code` before a model is loaded -> whether one has to be. folder: that of the model, if one was named"""
     import web
 
     if not (section.able() and section.front()):
-        raise Refuse("pes chat needs a terminal.")
+        raise Refuse(f"pes {mode} needs a terminal.")
     if any(x.split("=")[0] == "--host" for x in args):
-        raise Refuse("a chat only runs on this Mac. For --host use pes serve.")
+        raise Refuse(f"pes {mode} only runs on this Mac. For --host use pes serve.")
     found = running.running()
     if not found:
-        web.then = opens
+        web.then = functools.partial(opens, mode)
         return True
     port = next((args[i + 1] for i, x in enumerate(args[:-1]) if x == "--port"), next((x[7:] for x in args if x[:7] == "--port="), None))
     fit = [r for r in found if folder and r["model"] == os.path.realpath(folder)]
     if folder and not fit:
         raise Refuse(f"{found[0]['name']} is running at port {found[0]['ports'][0]}. End it first with: pes stop")
-    r = fit[0] if len(fit) == 1 and not port else running.choose(options.port(port) if port else None, "chat with")
+    r = fit[0] if len(fit) == 1 and not port else running.choose(options.port(port) if port else None, "chat with" if mode == "chat" else "work with")
     unused = [x for x in args if x[:2] == "--" and x.split("=")[0] != "--port"]
     notes = (f"It was running already, so this had no effect: {' '.join(unused)}",) if unused else ()
-    UI(Server(r["ports"][0]), r["name"], notes).run()
+    UI(Server(r["ports"][0]), r["name"], notes, mode).run()
     if running.alive(r):
         print(f"{r['name']} goes on at port {r['ports'][0]}. " + color.side("End it with: pes stop"))
     return False
 
 
-def opens(port: int, name: str, log: list[str], note: str):
+def opens(mode: str, port: int, name: str, log: list[str], note: str):
     """The chat, once the server in this program is ready"""
-    UI(Server(port, log), name, (plain(note),) if note else ()).run()
+    UI(Server(port, log), name, (plain(note),) if note else (), mode).run()
