@@ -2,7 +2,8 @@
 import json, os
 from computer import GB, Refuse, i8mm
 
-ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__))); HOME = os.environ.get('PES_MODELS') or os.path.join(ROOT, 'models')
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+PLACES = list(dict.fromkeys(os.path.abspath(os.path.expanduser(p)) for p in (os.environ.get('PES_MODELS'), '~/.pes/models', os.path.join(ROOT, 'models')) if p))      # where models are looked for, in this order. New ones go to the first place; until December 2026 they went to the last
 LONGEST, QUALITY = 1 << 20, 90                  # tokens, and the default of --quality: the same for all models so far
 
 # gb: size of the download   ram: memory it was measured with, in GB   least: bytes it needs besides the KV cache   kv: bytes of the KV cache per token   think: from least to most, the last one is the default   i8mm: it calculates on the processor and needs an M2 or newer   small: (GB, --quality) where less memory makes 90 too slow, in between a straight line
@@ -12,16 +13,47 @@ MODELS = dict(
 )
 
 
-def folder(k): return os.path.join(HOME, MODELS[k]['repo'].split('/')[1])
+def name(k): return MODELS[k]['repo'].split('/')[1]
 
 
-def state(k):
-    """'ready', 'part' (a download that was interrupted) or ''"""
-    f = folder(k)
+def look(f):
+    """What is in this folder: 'ready', 'part' (a download that was interrupted) or ''"""
     if os.path.isdir(os.path.join(f, '.pull')): return 'part'
     try: d = json.load(open(os.path.join(f, 'pes.json')))
     except (OSError, ValueError): return ''
     have = [os.path.exists(os.path.join(f, x)) for x in d.get('needs', [])]; return 'ready' if all(have) else 'part' if any(have) else ''      # pes.json alone comes with the program
+
+
+def found(k):
+    """(what is there, its folder) for the copy that is used: a complete one before a part, and then in the order of the places"""
+    L = [(look(f), f) for f in (os.path.join(p, name(k)) for p in PLACES)]
+    return next((x for s in ('ready', 'part') for x in L if x[0] == s), None) or ('', next((f for _, f in L if os.path.isfile(os.path.join(f, 'pes.json'))), L[0][1]))
+
+
+def state(k): return found(k)[0]
+def folder(k): return found(k)[1]
+
+
+def goal(k):
+    """Where a download goes. What was started somewhere is finished there."""
+    s, f = found(k); return f if s else os.path.join(PLACES[0], name(k))
+
+
+def size(f):
+    """Bytes that a folder takes on the SSD. The files of an unfinished download are longer than what is in them."""
+    n = 0
+    for p, _, F in os.walk(f):
+        for x in F:
+            try: n += os.stat(os.path.join(p, x)).st_blocks * 512
+            except OSError: pass                      # just renamed by a download
+    return n
+
+
+def foreign(f):
+    """Has this model other settings than the ones that came with this version of the program?"""
+    ours = os.path.join(ROOT, 'models', os.path.basename(os.path.realpath(f)), 'pes.json')
+    try: return json.load(open(ours)) != json.load(open(os.path.join(f, 'pes.json')))
+    except (OSError, ValueError): return False
 
 
 def chip(k): return '' if i8mm() or not MODELS[k].get('i8mm') else 'needs an M2 or newer, or a MacBook Neo'      # why this processor cannot run it

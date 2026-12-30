@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""pes pull MODEL: downloads a model.   pes serve MODEL: answers at http://127.0.0.1:8000/v1   pes bench MODEL: measures speed and top-1 on fixed texts.
+"""pes pull MODEL: downloads a model.   pes list: shows the models that are here.   pes serve MODEL: answers at http://127.0.0.1:8000/v1   pes bench MODEL: measures speed and top-1 on fixed texts.
 MODEL is qwen4, mistral5 or the path of a model folder. `pes serve` alone asks for everything, `pes pull` alone lists the models.
 serve and bench first decide what goes into memory and what stays on the SSD, show it, and stop if it would be too much for this computer. --dry-run stops there.
 Needs only Python and the Command Line Tools of Xcode. 1 GB = 1,000,000,000 bytes."""
@@ -35,7 +35,10 @@ def main():
     args = sys.argv[1:]
     try:
         if args[:1] == ['pull']: return pull.main(args[1:])
-        if args and args[0] in ('serve', 'bench'): args = model(args)
+        if args[:1] == ['list']: return pull.list_(args[1:])
+        if args and args[0] in ('serve', 'bench'):
+            args = model(args)
+            if len(args) > 1 and models.foreign(args[1]): print(f'The settings of this model are from another version of pes. Update pes, then run: pes pull {models.find(args[1])[1] or "MODEL"}', flush=True)
         engine(args).main(args, __doc__)
     except Refuse as e: sys.exit(f'Not possible: {e}')
     except KeyboardInterrupt: sys.exit('\nstopped')

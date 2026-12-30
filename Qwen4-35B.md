@@ -45,14 +45,14 @@ The options for all models are in the [README](README.md#run). These are for Qwe
 | `--cores 8` | processor cores to use | all but 2 |
 | `--no-gpu` | read prompts without the GPU, which frees 0.37 GB for the experts | |
 
-**Optional: the PLE table in BF16.** The PLE table is the n-gram table of the model, which stays on the SSD. The download above has it in 4.5 bits per weight (bpw). If you want the original one, `pes` can read it straight from the first 11 files of the original model (42 GB). Keep the two folders next to each other and start `pes` with `--ple BF16`:
+**Optional: the PLE table in BF16.** The PLE table is the n-gram table of the model, which stays on the SSD. The download above has it in 4.5 bits per weight (bpw). If you want the original one, `pes` can read it straight from the first 11 files of the original model (42 GB). The folder with these files must be next to the one that `pes list` shows for `qwen4`. Then start `pes` with `--ple BF16`:
 
 ```bash
 python3 -m pip install -U huggingface_hub
 ```
 
 ```bash
-hf download Qwen/Qwen4-35B-A3B --include "model-0000[1-9]-of-00033.safetensors" "model-0001[01]-of-00033.safetensors" --local-dir models/Qwen4-35B-A3B
+hf download Qwen/Qwen4-35B-A3B --include "model-0000[1-9]-of-00033.safetensors" "model-0001[01]-of-00033.safetensors" --local-dir ~/.pes/models/Qwen4-35B-A3B
 ```
 
 ## What speed to expect

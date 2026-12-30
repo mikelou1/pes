@@ -1,6 +1,6 @@
 """pes pull against a small copy of Hugging Face on this computer, which breaks connections and damages files.   python3 tests/test_pull.py"""
 import hashlib, http.server, json, os, random, re, shutil, signal, subprocess, sys, tempfile, threading, time, urllib.parse
-R = os.path.dirname(os.path.dirname(os.path.abspath(__file__))); T = tempfile.mkdtemp(); rnd = random.Random(1); bad = n = 0
+R = os.path.dirname(os.path.dirname(os.path.abspath(__file__))); T = os.path.realpath(tempfile.mkdtemp()); rnd = random.Random(1); bad = n = 0
 QWEN, MISTRAL = 'mikelou/Qwen4-35B-A3B-HiRound', 'mikelou/NemoChonk-Nano-95B-A7B-Preview-HiRound'
 big = lambda k: rnd.randbytes(k) if hasattr(rnd, 'randbytes') else bytes(rnd.getrandbits(8) for _ in range(k))
 FILES = {'pes.json': json.dumps(dict(engine='qwen4', needs=['experts.bin', 'core.bin'])).encode(), 'experts.bin': big(70 << 20), 'core.bin': big(33 << 20), 'tokens/merges.txt': big(5000), 'LICENSE': b'MIT\n', 'tokens/LICENSE': b'MIT\n', 'empty.txt': b'', '.gitattributes': b'x', 'README.md': b'# hello\n'}
@@ -39,8 +39,11 @@ class Server(http.server.ThreadingHTTPServer):
 
 
 W = Server(('127.0.0.1', 0), Hub); W.daemon_threads = True; threading.Thread(target=W.serve_forever, daemon=True).start()
-ENV = dict(os.environ, HF_ENDPOINT=f'http://127.0.0.1:{W.server_port}', PES_MODELS=T, HF_TOKEN='secret'); D = os.path.join(T, QWEN.split('/')[1])
-def pes(*a, **k): S['sent'], S['asked'] = 0, []; r = subprocess.run([sys.executable, R + '/app/pes.py', *a], env={**ENV, **k}, stdin=subprocess.DEVNULL, capture_output=True, text=True); return r.returncode, r.stdout + r.stderr
+def program(to):
+    """A copy of the program without models, like a fresh git clone"""
+    shutil.copytree(R, to, ignore=lambda d, F: {f for f in F if f in ('.git', '__pycache__', 'docs', 'tests', '.newest') or f.startswith('pes-engine') or f.endswith('.dylib') or os.path.dirname(d) == R + '/models' and f != 'pes.json'}); return to
+HOME = os.path.join(T, 'my home'); os.makedirs(HOME); PROG = program(os.path.join(T, 'a clone', 'pes')); ENV = dict(os.environ, HF_ENDPOINT=f'http://127.0.0.1:{W.server_port}', HOME=HOME, PES_MODELS=T, HF_TOKEN='secret'); D = os.path.join(T, QWEN.split('/')[1])
+def pes(*a, prog=None, **k): S['sent'], S['asked'] = 0, []; r = subprocess.run([sys.executable, (prog or PROG) + '/app/pes.py', *a], env={**ENV, **k}, stdin=subprocess.DEVNULL, capture_output=True, text=True); return r.returncode, r.stdout + r.stderr
 def ok(what, good, o=''):
     global bad, n; n += 1; bad += not good; print(('ok    ' if good else 'WRONG ') + what + ('' if good else '\n' + o), flush=True)
 def right(): return all(open(os.path.join(D, f), 'rb').read() == b for f, b in FILES.items() if f[0] != '.') and sorted(os.listdir(D)) == sorted({f.split('/')[0] for f in FILES if f[0] != '.'})
@@ -61,7 +64,7 @@ open(D + '/mine.txt', 'w').write('mine'); c, o = pes('pull', 'qwen4'); ok('a dam
 fresh(); S['cut'] = 5; c, o = pes('pull', 'qwen4'); ok('five broken connections', c == 0 and right() and S['sent'] == ALL, o)
 fresh(); S['damage'] = {'experts.bin': 1, 'LICENSE': 1}; c, o = pes('pull', 'qwen4'); ok('files that arrive damaged once', c == 0 and right() and 'downloaded again' in o, o)
 fresh(); S['damage'] = {'LICENSE': 99}; c, o = pes('pull', 'qwen4'); ok('a file that always arrives damaged: stops, model not marked as complete', c == 1 and not os.path.exists(D + '/pes.json') and 'damaged' in o, o)
-fresh(); S['slow'] = .02; S['sent'] = 0; q = subprocess.Popen([sys.executable, R + '/app/pes.py', 'pull', 'qwen4'], env=ENV, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+fresh(); S['slow'] = .02; S['sent'] = 0; q = subprocess.Popen([sys.executable, PROG + '/app/pes.py', 'pull', 'qwen4'], env=ENV, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
 while S['sent'] < 60 << 20: time.sleep(.01)
 c, o = pes('pull', 'qwen4'); ok('a second one at the same time is refused', c == 1 and 'another pes' in o, o); q.send_signal(signal.SIGINT); o = q.communicate(timeout=60)[0]; ok('Ctrl+C: says how to go on', q.returncode == 1 and 'continues' in o and 'Traceback' not in o, o)
 c, o = pes('pull'); ok('the list says not complete', 'not complete' in o, o); c, o = pes('serve', 'qwen4'); ok('serve does not start with half a model', c == 1 and 'pes pull qwen4' in o, o)
@@ -72,4 +75,40 @@ fresh(); c, o = pes('pull', 'qwen4', HF_ENDPOINT='http://127.0.0.1:9'); ok('no c
 fresh(); S['extra'] = [dict(type='file', path='huge.bin', size=10 ** 16, oid='0' * 40)]; c, o = pes('pull', 'qwen4'); ok('not enough room: stops before the download', c == 1 and 'free space' in o and S['sent'] == 0, o)
 S['extra'] = []; c, o = pes('pull', 'mistral5'); ok('a license of its own: not without a yes', c == 1 and '--accept-license' in o and S['sent'] == 0, o); c, o = pes('pull', 'mistral5', '--accept-license'); ok('with --accept-license', c == 0 and 'is complete' in o, o)
 os.makedirs(D, exist_ok=True); open(D + '/pes.json', 'wb').write(FILES['pes.json']); c, o = pes('pull'); ok('pes.json alone, as in a fresh copy of the repository, is no model', 'pes pull qwen4' in o and 'not complete' not in o, o)
+
+# ---- where the models are.   NEW: ~/.pes/models   OLD: models/ in the folder of the program   EXT: another drive
+fresh(); N = QWEN.split('/')[1]; ENV['PES_MODELS'] = ''; NEW, OLD, EXT = os.path.join(HOME, '.pes', 'models', N), os.path.join(PROG, 'models', N), os.path.join(T, 'other drive', 'models', N); LONE = open(OLD + '/pes.json', 'rb').read(); every = (NEW, OLD, EXT)
+def whole(d, **other): os.makedirs(d + '/tokens', exist_ok=True); [open(os.path.join(d, f), 'wb').write(other.get(f.split('.')[0], b)) for f, b in FILES.items() if f[0] != '.']
+def part(d): os.makedirs(d + '/.pull', exist_ok=True)
+def empty():
+    for d in every: shutil.rmtree(d, ignore_errors=True)
+    os.makedirs(OLD); open(OLD + '/pes.json', 'wb').write(LONE)
+def tree(d): return {os.path.relpath(os.path.join(p, f), d): (os.stat(os.path.join(p, f)).st_mtime_ns, os.path.getsize(os.path.join(p, f))) for p, _, F in os.walk(d) for f in F}
+def row(k='qwen4', **e): c, o = pes('list', **e); L = [l.split(None, 3) for l in o.splitlines()]; return next((l for l in L if l[0] == k), None) if c == 0 and len(L) == 2 else o
+empty(); r = row(); ok('list: nothing here, pes.json of the clone is no model', r == ['qwen4', 'missing', '-', '-'] and row('mistral5') == ['mistral5', 'missing', '-', '-'], str(r))
+c, o = pes('serve', 'qwen4', '--ram', '4GB', '--dry-run'); ok('--dry-run in a fresh clone still works without a download', c == 0 and 'With this memory' in o, o)
+before = tree(PROG); c, o = pes('pull', 'qwen4'); ok('a fresh clone: the download goes to ~/.pes/models', c == 0 and all(open(os.path.join(NEW, f), 'rb').read() == b for f, b in FILES.items() if f[0] != '.') and 'to    ' + NEW in o and 'is complete: ' + NEW in o, o); ok('nothing in the clone changes', {k: v for k, v in tree(PROG).items() if '__pycache__' not in k} == {k: v for k, v in before.items() if '__pycache__' not in k})
+r = row(); ok('list: ready, size, and a folder with a space', r[1] == 'ready' and r[2] == f'{ALL / 1e9:.1f}GB' and r[3] == NEW, str(r)); c, o = pes('pull'); ok('pes pull alone shows it, too', 'ready, ' + NEW in o, o)
+second = program(os.path.join(T, 'second clone')); r = subprocess.run([sys.executable, second + '/app/pes.py', 'list'], env=ENV, capture_output=True, text=True).stdout; ok('another copy of the program finds the same model', NEW in r, r)
+c, o = pes('serve', 'qwen4', '--ram', '4GB', '--dry-run'); ok('settings of another version: one line says so', o.count('from another version of pes') == 1 and 'pes pull qwen4' in o, o); open(NEW + '/pes.json', 'wb').write(LONE); c, o = pes('serve', 'qwen4', '--ram', '4GB', '--dry-run'); ok('the same settings: no such line', c == 0 and 'another version' not in o, o)
+empty(); whole(OLD); before = tree(OLD); r = row(); c, o = pes('pull', 'qwen4'); ok('a model that is already in the clone: found, only checked, not touched', r[1] == 'ready' and r[3] == OLD and c == 0 and S['sent'] == 0 and tree(OLD) == before and not os.path.exists(NEW), o)
+r = row(PES_MODELS=os.path.dirname(EXT)); c, o = pes('pull', 'qwen4', PES_MODELS=os.path.dirname(EXT)); ok('and also with PES_MODELS set', r[3] == OLD and c == 0 and S['sent'] == 0 and tree(OLD) == before and not os.path.exists(EXT), o)
+whole(NEW); ok('in both places: ~/.pes/models is used', row()[3] == NEW); whole(EXT); ok('in all three: PES_MODELS is used', row(PES_MODELS=os.path.dirname(EXT))[3] == EXT and row()[3] == NEW)
+empty(); whole(OLD); part(NEW); ok('a complete one wins over a part in a better place', row()[1::2] == ['ready', OLD]); empty(); whole(OLD); os.makedirs(NEW); open(NEW + '/pes.json', 'wb').write(LONE); ok('and over a lone pes.json', row()[1::2] == ['ready', OLD]); empty(); part(OLD); part(NEW); ok('two parts: the first place', row()[1::2] == ['partly', NEW])
+empty(); S['slow'] = .02; S['sent'] = 0; q = subprocess.Popen([sys.executable, '-c', f'import sys; sys.path.insert(0, {PROG + "/app"!r}); import models, pes; models.PLACES = models.PLACES[1:]; sys.argv = ["pes", "pull", "qwen4"]; pes.main()'], env=ENV, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)      # like the version before: into the clone
+while S['sent'] < 60 << 20: time.sleep(.01)
+q.send_signal(signal.SIGINT); q.communicate(timeout=60); S['slow'] = 0; r = row(); ok('list: partly, with what is really there', r[1] == 'partly' and r[3] == OLD and .03 < float(r[2][:-2]) < ALL / 1e9 - .005, str(r))
+shutil.copytree(OLD, EXT); c, o = pes('pull', 'qwen4', PES_MODELS=os.path.dirname(EXT)); ok(f'moved to another drive, it continues there ({S["sent"] >> 20} of {ALL >> 20} MB)', c == 0 and 0 < S['sent'] < .6 * ALL and 'is complete: ' + EXT in o, o); shutil.rmtree(EXT)
+c, o = pes('pull', 'qwen4'); ok(f'an old download in the clone continues there ({S["sent"] >> 20} of {ALL >> 20} MB)', c == 0 and 0 < S['sent'] < .6 * ALL and 'is complete: ' + OLD in o and not os.path.exists(NEW), o)
+empty(); part(OLD); S['extra'] = [dict(type='file', path='huge.bin', size=10 ** 16, oid='0' * 40)]; c, o = pes('pull', 'qwen4'); ok('no room for the rest of an old download: says how to continue elsewhere, and never to delete', c == 1 and 'The model is in ' + OLD in o and f'To continue in {os.path.dirname(NEW)}, move' in o and 'delete' not in o, o); S['extra'] = []
+empty(); c, o = pes('pull', 'qwen4', PES_MODELS=os.path.dirname(EXT)); ok('PES_MODELS: a new download goes there', c == 0 and os.path.isfile(EXT + '/core.bin') and not os.path.exists(NEW) and row(PES_MODELS=os.path.dirname(EXT))[3] == EXT, o); ok('without PES_MODELS that one is not known', row()[1] == 'missing')
+c, o = pes('list', PES_MODELS='~/x'); ok('PES_MODELS with ~', c == 0 and pes('pull', 'qwen4', PES_MODELS='~/x')[0] == 0 and row(PES_MODELS='~/x')[3] == os.path.join(HOME, 'x', N), o); shutil.rmtree(HOME + '/x')
+empty(); c, o = pes('pull', 'qwen4', PES_MODELS='/Volumes/a drive that is not there/models'); ok('a drive that is not connected: one line, no download', c == 1 and 'is it connected' in o and 'Traceback' not in o and S['sent'] == 0, o)
+shutil.rmtree(HOME + '/.pes', ignore_errors=True); os.makedirs(HOME + '/.pes'); os.symlink(T + '/gone', HOME + '/.pes/models'); c, o = pes('pull', 'qwen4'); ok('~/.pes/models is a link to a drive that is not connected: the same', c == 1 and 'is it connected' in o and 'Traceback' not in o, o)
+DISK = f'''import collections, os, shutil, sys; sys.path.insert(0, {PROG + "/app"!r}); import models, pes; seen = []; real = shutil.disk_usage
+def usage(p): seen.append(os.path.realpath(p)); return real(p)
+shutil.disk_usage = usage; sys.argv = ["pes", "pull", "qwen4"]; pes.main(); print("DISK", seen)'''
+os.makedirs(T + '/gone'); o = subprocess.run([sys.executable, '-c', DISK], env=ENV, stdin=subprocess.DEVNULL, capture_output=True, text=True); ok('the free space is measured where the link leads', f"DISK ['{T}/gone']" in o.stdout and os.path.isfile(f'{T}/gone/{N}/core.bin'), o.stdout + o.stderr); os.remove(HOME + '/.pes/models')
+o = subprocess.run([sys.executable, '-c', DISK], env=dict(ENV, PES_MODELS=T + '/other drive/new'), stdin=subprocess.DEVNULL, capture_output=True, text=True); ok('and with PES_MODELS on that drive', f"DISK ['{T}/other drive']" in o.stdout, o.stdout + o.stderr)
+c, o = pes('list', 'x'); ok('pes list takes no name', c == 2 and 'Traceback' not in o, o)
 shutil.rmtree(T); print(f'{n - bad} of {n} right'); sys.exit(bad > 0)

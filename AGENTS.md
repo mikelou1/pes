@@ -38,13 +38,15 @@ More: [Qwen4-35B](Qwen4-35B.md), [NemoChonk-Nano](NemoChonk-Nano.md) (Mistral 5 
 
 ## 3. Install
 
-The models are stored in this folder, too, so put it on a disk with enough space:
+The program is small. The models go to `~/.pes/models`, wherever the program is:
 
 ```bash
 git clone https://github.com/mikelou1/pes ~/pes && ~/pes/install.sh
 ```
 
 If it says that the shell does not look into `~/.local/bin`, ask before you add the line it shows, or write `~/pes/pes` instead of `pes`.
+
+If the disk of the home folder has too little space, ask the user for a folder on another drive. Then set `PES_MODELS` to it for every command below.
 
 ## 4. Get the model
 
@@ -59,6 +61,8 @@ For Mistral, show the user the [license](https://huggingface.co/mikelou/NemoChon
 ```bash
 pes pull mistral5 --accept-license
 ```
+
+`pes list` shows one line per model: its name, `ready`, `partly` or `missing`, its size on the SSD, and its folder.
 
 ## 5. Start it
 
@@ -104,6 +108,7 @@ Tell the user the address, how to start `pes` again, and which model and `--ram`
 | "needs an M2 or newer" | use `mistral5` |
 | "the download needs ... of free space" | ask the user to make room |
 | "cannot be reached" | Hugging Face is blocked: set `HF_ENDPOINT` to a copy of it that the user trusts |
+| "is it connected" | `PES_MODELS` names a drive that is not there: ask the user to connect it |
 | "there is another program called pes" | ask the user, and do not replace it |
 | "port 8000 cannot be used" | add `--port 8001`, and use it in the addresses above |
 
@@ -119,7 +124,9 @@ git -C ~/pes pull && ~/pes/install.sh
 ~/pes/install.sh --uninstall
 ```
 
-This removes only the command. The program and the models stay in `~/pes`. Delete that folder only if the user asks for it.
+After an update, run `pes pull` for the model again. It checks the files and downloads only those that have changed.
+
+`--uninstall` removes only the command and shows where the program and the models are. The program stays in `~/pes`, the models in `~/.pes/models`. Older versions saved models in `~/pes/models`, so look at `pes list` before you delete a folder, and delete one only if the user asks for it.
 
 ## If you change the code
 

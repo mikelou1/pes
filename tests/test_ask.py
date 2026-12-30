@@ -4,7 +4,7 @@ R = os.path.dirname(os.path.dirname(os.path.abspath(__file__))); T = tempfile.mk
 def model(name, engine): d = os.path.join(T, name); os.makedirs(d, exist_ok=True); json.dump(dict(engine=engine, needs=['x.bin']), open(d + '/pes.json', 'w')); open(d + '/x.bin', 'w').write('x'); return d
 START = f'''import sys, os; sys.path.insert(0, {R + "/app"!r}); import computer, models, ask
 GB = 10 ** 9; total, free = float(os.environ["TOTAL"]) * 1.073741824, float(os.environ["FREE"]); m = dict(ram_total=int(total * GB), ram_free=int(free * GB), unified=True, gpu=dict(limit=int(total * GB * (2 / 3 if total < 35 else 3 / 4))))      # as on real Macs
-ask.mac = lambda: m
+ask.mac = lambda: m; models.PLACES = models.PLACES[:1]      # only the made-up models, not those of this computer
 models.i8mm = lambda: not os.environ.get("M1")
 import pes; real = pes.engine
 def engine(args): s = real(args); s.serve = lambda o: print("STARTED", os.path.basename(s.HERE), vars(o)); return s

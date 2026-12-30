@@ -108,7 +108,7 @@ The parts of an expert lie next to each other, so any run of parts is a single r
 | `app/pes.py` | the commands: finds the model and starts its engine | nothing |
 | `app/computer.py` | processor, memory, graphics card and SSD speed of this computer | the system |
 | `app/memory.py` | how much memory may be used, and which quality it gives | nothing |
-| `app/models.py`, `options.py` | names, sizes and defaults of all models, the options of the commands | nothing |
+| `app/models.py`, `options.py` | names, sizes, defaults and folders of all models, the options of the commands | nothing |
 | `app/pull.py`, `ask.py`, `install.sh` | download, the questions of `pes serve`, the command `pes` | nothing |
 | `app/web.py` | the OpenAI-compatible addresses and tool calls | nothing |
 | `app/update.py`, `version.txt` | the notice about a newer version, and the number of this one | nothing |

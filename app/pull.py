@@ -112,16 +112,17 @@ def talk(): return sys.stdin.isatty() and sys.stdout.isatty()
 
 def look(k):
     """What is published and what is missing here, by size -> (version, all files, those to download)"""
-    M, d = models.MODELS[k], models.folder(k); rev, F = listing(M['repo']); at = lambda p: os.path.join(d, p); return rev, F, {p: v for p, v in F.items() if not os.path.isfile(at(p)) or os.path.getsize(at(p)) != v[0]}
+    M, d = models.MODELS[k], models.goal(k); rev, F = listing(M['repo']); at = lambda p: os.path.join(d, p); return rev, F, {p: v for p, v in F.items() if not os.path.isfile(at(p)) or os.path.getsize(at(p)) != v[0]}
 
 
 def ask(k, asked, accept, need, left):
     """Says what would be downloaded, checks the room, and asks what has to be asked. asked: the command itself was the yes"""
-    M, d = models.MODELS[k], models.folder(k); q = d
+    M, d = models.MODELS[k], models.goal(k); q = d
     if models.chip(k): raise Refuse(f'{M["name"]} {models.chip(k)}. This Mac could download it but not run it.')
-    while not os.path.isdir(q): q = os.path.dirname(q)
+    while not os.path.lexists(q): q = os.path.dirname(q)      # the disk that the model goes to
+    if not os.path.isdir(q) or not os.access(q, os.W_OK): raise Refuse(f'{d} cannot be created. If it is on another drive, is it connected?')
     free = shutil.disk_usage(q).free; print(f'\n{M["name"]}, {need / GB:.1f} GB' + (f' (still {left / GB:.1f} GB to download)' if left < .99 * need else '') + f'\n  from  {site()}/{M["repo"]}\n  to    {d}\n  free  {free / GB:.0f} GB on this disk')
-    if left + 2 * GB > free: raise Refuse(f'the download needs {(left + 2 * GB) / GB:.0f} GB of free space, and there are {free / GB:.0f} GB.')
+    if left + 2 * GB > free: raise Refuse(f'the download needs {(left + 2 * GB) / GB:.0f} GB of free space, and there are {free / GB:.0f} GB.' + (f' The model is in {d}. To continue in {models.PLACES[0]}, move that folder there.' if models.state(k) and os.path.dirname(d) != models.PLACES[0] else ''))
     if M['license'] and not accept and not models.state(k):
         print(f'  This model has a license of its own: {M["license"][0]}\n  {site()}/{M["repo"]}/blob/main/{M["license"][1]}')
         if not talk(): raise Refuse('read the license first, then add --accept-license.')
@@ -131,7 +132,7 @@ def ask(k, asked, accept, need, left):
 
 def pull(k, asked=True, accept=False, found=None):
     """Downloads what is missing and checks all files. Afterwards the model is complete, or this raises."""
-    M, d = models.MODELS[k], models.folder(k); rev, F, need = found or look(k); every = sum(s for s, _ in F.values()); tmp, stop = os.path.join(d, '.pull'), threading.Event()
+    M, d = models.MODELS[k], models.goal(k); rev, F, need = found or look(k); every = sum(s for s, _ in F.values()); tmp, stop = os.path.join(d, '.pull'), threading.Event()
     if not found and need: ask(k, asked, accept, every, sum(s for s, _ in need.values()) - parts(tmp))
     os.makedirs(tmp if need else d, exist_ok=True); lock = open(os.path.join(d, '.lock'), 'w')
     try: fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
@@ -170,6 +171,13 @@ def parts(tmp):
 def table():
     print(f'{"":2}{"Name":11}{"Model":17}{"Download":11}{"Memory":13}')
     for k, M in models.MODELS.items(): s = models.state(k); print(f'  {k:11}{M["name"]:17}{M["gb"]:>2} GB      {M["ram"][0]} to {M["ram"][1]} GB'.ljust(54) + {'ready': 'ready, ' + models.folder(k), 'part': f'not complete, `pes pull {k}` continues'}.get(s, models.chip(k) and 'this Mac cannot run it, it ' + models.chip(k) or f'pes pull {k}'))
+
+
+def list_(args):
+    """One line per model: name, ready / partly / missing, size on the SSD, folder"""
+    import argparse
+    argparse.ArgumentParser(prog='pes list', description='Lists the models: name, state (ready, partly = download not complete, missing = not here), size on the SSD, folder.').parse_args(args)
+    for k in models.MODELS: s, f = models.found(k); print(f'{k:10}' + (f'{"ready" if s == "ready" else "partly":9}{f"{models.size(f) / GB:.1f}GB":>7}  {f}' if s else f'{"missing":9}{"-":>7}  -'))
 
 
 def main(args):

@@ -23,5 +23,12 @@ mkdir -p $T/h4/.pes/models/x; echo 1 > $T/h4/.pes/models/x/f; echo old > $T/h4/.
 ok "again: new program, no old files, models stay" '[[ $c = 0 && $(cat $T/h4/.pes/models/x/f) = 1 && ! -e $T/h4/.pes/app/gone.py ]] && cmp -s $R/app/pes.py $T/h4/.pes/app/pes.py'
 go $T/h4 $T/h4/.local/bin:$S pes pull; ok "and it runs" '[[ $c = 0 && $o = *qwen4* ]]'
 mkdir -p $T/h5/.pes; echo mine > $T/h5/.pes/notes; go $T/h5 $T/h5/bin:$S /bin/sh -c $C; ok "a folder ~/.pes that is something else: stops" '[[ $c = 1 && $(ls $T/h5/.pes) = notes ]]'
+mkdir -p $T/h5/.pes/models; go $T/h5 $T/h5/bin:$S /bin/sh -c $C; ok "also if it has a folder models" '[[ $c = 1 && $(ls $T/h5/.pes | tr "\n" " ") = "models notes " ]]'
+H="$T/a home"; M="$H/.pes/models/Qwen4-35B-A3B-HiRound"; mkdir -p $M $H/bin; head -c 3000000 /dev/zero > $M/experts.bin; echo '{"needs": ["experts.bin"]}' > $M/pes.json; sums() { (cd $H/.pes/models; find . -type f -exec stat -f "%N %z %m %i" {} + | sort); }; was=$(sums)
+go $H $H/bin:$S /bin/sh $I; ok "a clone, next to models in ~/.pes: only the link" '[[ $c = 0 && $(ls $H/.pes) = models && $(readlink $H/bin/pes) = "$T/a copy/pes/pes" ]]'
+go $H $H/bin:$S /bin/sh $I --uninstall; ok "--uninstall of the clone: says where both are" '[[ $c = 0 && $o = *"program is still in $T/a copy/pes"*"Models are still in $H/.pes/models"* && $(sums) = $was ]]'
+go $H $H/bin:$S /bin/sh -c $C; ok "through curl into a ~/.pes with only models: installs, models untouched" '[[ $c = 0 && -f $H/.pes/app/pes.py && $(sums) = $was ]]'
+go $H $H/bin:$S pes list; ok "pes list shows that folder" '[[ $c = 0 && $o = *"qwen4 "*"$M"* ]]'
+go $H $H/bin:$S /bin/sh $H/.pes/install.sh --uninstall; ok "--uninstall there: the models once, untouched" '[[ $c = 0 && $(echo $o | grep -c "Models are still in") = 1 && $(sums) = $was && ! -L $H/bin/pes ]]'
 X="PES_ARCHIVE=http://127.0.0.1:$N/none.tar.gz"; go $T/h1 $T/h1/bin:$S /bin/sh -c $C; ok "no download: stops, nothing half done" '[[ $c = 1 && ! -e $T/h1/.pes ]]'
 echo "$((n - bad)) of $n right"; exit $((bad > 0))

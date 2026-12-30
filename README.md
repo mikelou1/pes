@@ -86,7 +86,16 @@ Then get a model:
 pes pull qwen4
 ```
 
-The same files serve every memory size. After an interruption, the same command continues where it stopped, and at the end it checks every file. `pes pull` alone lists the models. Mistral has a [license](https://huggingface.co/mikelou/NemoChonk-Nano-95B-A7B-Preview-HiRound/blob/main/LICENSE.md) of its own, which you accept first. If Hugging Face is blocked where you are, set `HF_ENDPOINT` to a copy of it.
+The same files serve every memory size. After an interruption, the same command continues where it stopped, and at the end it checks every file. `pes pull` alone shows what can be downloaded. Mistral has a [license](https://huggingface.co/mikelou/NemoChonk-Nano-95B-A7B-Preview-HiRound/blob/main/LICENSE.md) of its own, which you accept first. If Hugging Face is blocked where you are, set `HF_ENDPOINT` to a copy of it.
+
+**Where the models are:** in `~/.pes/models`, wherever the program is. For another drive, set `PES_MODELS` to a folder there, for the download and for every start. `pes list` shows what is on your Mac:
+
+```
+qwen4     ready     36.7GB  /Users/you/.pes/models/Qwen4-35B-A3B-HiRound
+mistral5  missing        -  -
+```
+
+`partly` means that a download is not complete. Models that an older version saved in the `models` folder of the program are still used. After an update of `pes`, run `pes pull` for your model again: it checks the files and downloads only those that have changed.
 
 ## Run
 

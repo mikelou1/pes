@@ -19,7 +19,7 @@ check() {
 }
 
 get() {                                         # the program from GitHub into $home. Everything else in there stays, above all models/
-    [ ! -e "$home" ] || [ -f "$home/app/pes.py" ] || [ -z "$(ls "$home")" ] || stop "$home is there already, but it is not pes."
+    [ ! -e "$home" ] || [ -f "$home/app/pes.py" ] || case $(ls "$home") in '' | models) true ;; *) false ;; esac || stop "$home is there already, but it is not pes."
     tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
     echo "Getting pes ..."
     curl -fsSL "$archive" | tar -xz -C "$tmp" --strip-components 1 || stop "the download failed. If GitHub cannot be reached, try again later."
@@ -36,7 +36,12 @@ main() {
     if [ "${1:-}" = --uninstall ]; then
         n=0; IFS=:; for d in $PATH:$HOME/.local/bin; do if ours "$d/pes" && [ "$(readlink "$d/pes")" = "$home/pes" ]; then rm "$d/pes"; echo "Removed $d/pes"; n=1; fi; done; unset IFS
         [ $n = 1 ] || echo "There is no link to remove."
-        echo "The program and the models are still in $home. Delete that folder to remove them, too."; return
+        echo "The program is still in $home"; seen=:
+        for d in "${PES_MODELS:-}" "$HOME/.pes/models" "$home/models"; do
+            case $seen in *":$d:"*) continue ;; esac; seen=$seen$d:
+            [ -z "$d" ] || [ -z "$(find "$d/" -size +1000k 2> /dev/null | head -n 1)" ] || echo "Models are still in $d"
+        done
+        echo "Delete these folders to remove them, too."; return
     fi
     [ $# = 0 ] || stop "the only option is --uninstall."
     check
