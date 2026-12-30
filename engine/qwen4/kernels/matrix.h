@@ -20,6 +20,8 @@
 #include <sys/mman.h>
 #include <pthread.h>
 #include <time.h>
+#include <unistd.h>
+#include "../../shared/load.h"
 static inline double now_ms() { timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return t.tv_sec * 1e3 + t.tv_nsec * 1e-6; }
 static uint8_t *huge(size_t n) { n = (n + (2 << 20) - 1) & ~(size_t)((2 << 20) - 1); uint8_t *p = (uint8_t *)mmap(nullptr, n + (2 << 20), PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0); p = (uint8_t *)(((uintptr_t)p + (2 << 20) - 1) & ~(uintptr_t)((2 << 20) - 1)); 
 #ifdef __linux__
@@ -122,7 +124,7 @@ struct Store { std::map<std::string, Mat> m; std::map<std::string, std::pair<con
 #ifdef __APPLE__
         fcntl(fileno(f), F_NOCACHE, 1);         // it stays in memory from here on, so the system need not keep a second copy
 #endif
-        fseek(f, 0, SEEK_END); const size_t n = ftell(f); rewind(f); uint8_t *b = huge(n + 4096); if (fread(b, 1, n, f) != n) exit(1); fclose(f); bytes += n; parts.push_back({b, n}); f = fopen((p + ".idx").c_str(), "r"); char k[4], nm[64]; long R, C, bt, S, o1, o2, o3;
+        fseek(f, 0, SEEK_END); const size_t n = ftell(f); rewind(f); uint8_t *b = huge(n + 4096); if (!loading.read(b, n, f)) { fprintf(stderr, "%s.bin cannot be read\n", p.c_str()); _exit(1); } fclose(f); bytes += n; parts.push_back({b, n}); f = fopen((p + ".idx").c_str(), "r"); char k[4], nm[64]; long R, C, bt, S, o1, o2, o3;
         while (fscanf(f, "%3s %63s %ld %ld %ld %ld %ld %ld %ld", k, nm, &R, &C, &bt, &S, &o1, &o2, &o3) == 9) { if (*k == 'V' || *k == 'H' || *k == 'I') { v[nm] = {b + o1, (int)R}; continue; } Mat &A = m[nm]; A.R = R; A.C = C; A.b = bt; A.S = S; A.c = b + o3; A.sc = (const float *)(b + o1);
             if (*k == 'G') A.z = (const float *)(b + o2); else { const float *lv = (const float *)(b + o2); const int nl = 1 << bt; float mx = 0; for (int i = 0; i < nl; i++) mx = std::max(mx, std::fabs(lv[i])); A.unit = mx / 127; for (int i = 0; i < 64; i++) A.lut[i] = 128 + (int)std::lround(lv[i % nl] / A.unit); } }
 #ifdef __aarch64__

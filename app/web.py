@@ -20,14 +20,20 @@ class Engine:
     """The running program. It answers one request at a time and keeps the text of earlier ones, so a conversation that goes on is not read again."""
     def __init__(s, exe, model, settings, ends, context, env=None):
         s.say, s.now, s.line, s.quiet, s.reads, s.meter = threading.Condition(), None, [], 0, None, live.Meter()
-        s.p = subprocess.Popen([exe, 'serve', model, settings, ','.join(map(str, ends)), str(context)], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE if section.able() else None, text=True, env=env); running.engine(s.p.pid); s.words = threading.Thread(target=lambda: [live.say(l.rstrip('\n')) for l in s.p.stderr or ()], daemon=True); s.words.start()      # its messages must not get into the lines of the section
+        s.p = subprocess.Popen([exe, 'serve', model, settings, ','.join(map(str, ends)), str(context)], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE if section.able() else None, text=True, env=live.asks(env)); running.engine(s.p.pid); s.words = threading.Thread(target=lambda: [live.say(l.rstrip('\n')) for l in s.p.stderr or ()], daemon=True); s.words.start()      # its messages must not get into the lines of the section
         try: l = s.ready()
         except BaseException: s.p.kill(); s.p.wait(); raise                # stopped while it was loading
         finally: os.path.exists(settings) and os.remove(settings)
-        if l.strip() != 'ready': s.words.join(1); raise Refuse('the program did not start (its message is above).')
+        if l.strip() != 'ready':
+            try: n = s.p.wait(5)
+            except subprocess.TimeoutExpired: s.p.kill(); n = 0
+            s.words.join(1); raise Refuse('the program did not start ' + ('(its message is above).' if n >= 0 else f'(it crashed, signal {-n}). Perhaps a file of the model is damaged.'))
 
     def ready(s):
         l = s.p.stdout.readline()
+        while l[:1] == 'l':                     # how much is loaded
+            if live.now and l[1:2] == ' ': live.now.loads(l)
+            l = s.p.stdout.readline()
         if l[:2] == 'w ':                       # both ways were timed at the start: who reads prompts, from how many tokens on, with how much memory
             v = l.split(' ', 4); l = s.p.stdout.readline(); s.reads = f'{v[4].strip()} from {v[2]} tokens on, with {v[3]} GB' if v[1] == 'gpu' else f'the CPU (faster here than {v[4].strip()})' if v[1] == 'slow' else 'the CPU'
         if l[:2] == 's ': s.meter.status(l); l = s.p.stdout.readline()
@@ -188,7 +194,16 @@ def unseen(r):
 
 def serve(o, d, form, engine, ready):
     """o: the options, d: pes.json of the model, engine(): starts the program, ready: what is said behind the address."""
-    ends = set(d['end_tokens']); said = collections.OrderedDict(); tok = form.Tokenizer(os.path.join(o.model, form.WORDS)); print('Loading ...', flush=True); name = d['model']; blind = sight(o); sees = not blind; born = int(time.time()); size = sum(e.stat().st_size for e in os.scandir(o.model) if e.is_file())
+    signal.signal(signal.SIGTERM, signal.default_int_handler); view = live.Live() if section.able() else None; live.seen() or print('Loading ...', flush=True); view and view.start()
+    try: run(o, d, form, engine, ready, view)
+    except KeyboardInterrupt:                      # while it was loading
+        if not view: raise
+        view.end(); raise SystemExit('stopped')
+    finally: view and view.end()
+
+
+def run(o, d, form, engine, ready, view):
+    ends = set(d['end_tokens']); said = collections.OrderedDict(); tok = form.Tokenizer(os.path.join(o.model, form.WORDS)); name = d['model']; blind = sight(o); sees = not blind; born = int(time.time()); size = sum(e.stat().st_size for e in os.scandir(o.model) if e.is_file())
 
     def about(path):
         """What other programs ask for before the first question. The fields are those of the OpenAI API, llama-server and LM Studio."""
@@ -313,17 +328,17 @@ def serve(o, d, form, engine, ready):
     if o.port != LMSTUDIO and not o.no_lmstudio:
         try: second = None if used(LMSTUDIO) else S(('127.0.0.1', LMSTUDIO), H)
         except OSError: pass
-    signal.signal(signal.SIGTERM, signal.default_int_handler); outdated = update.start(); running.begin(o, name, [o.port] + [LMSTUDIO] * bool(second))
+    outdated = update.start(); running.begin(o, name, [o.port] + [LMSTUDIO] * bool(second))
     try: engine = engine()
     except BaseException: running.end(); raise
-    if engine.reads: print(color.side(f'Prompts are read by {engine.reads}'))
-    print(color.ready('Ready') + ' at ' + color.copy(f'http://{o.host}:{o.port}/v1') + f'   ({ready})', flush=True)
-    print('Reads text and pictures' if sees else f'Reads only text: {blind}')
+    view and view.loaded()
+    if engine.reads: live.say(color.side(f'Prompts are read by {engine.reads}'))
+    live.say(color.ready('Ready') + ' at ' + color.copy(f'http://{o.host}:{o.port}/v1') + f'   ({ready})')
+    live.say('Reads text and pictures' if sees else f'Reads only text: {blind}')
     if second: threading.Thread(target=second.serve_forever, daemon=True).start()
-    print(color.side('Stop it with Ctrl+C, or from anywhere with: pes stop')); print(color.side((f'OpenCode and other programs that look for LM Studio (port {LMSTUDIO}) can find it by themselves. If it is not in the list of OpenCode' if second or o.port == LMSTUDIO else 'For OpenCode' if o.no_lmstudio else f'Port {LMSTUDIO} is in use (LM Studio?), so programs that look for LM Studio will not find pes. For OpenCode') + ': pes connect'), flush=True)
-    if o.host not in ('127.0.0.1', 'localhost', '::1'): print(color.warning('Everyone who can reach this address can use it: there is no password.'), flush=True)
-    if note := outdated(): print(note + '\n', flush=True)
-    lines = live.Live(engine, o, name, f'http://{o.host}:{o.port}/v1') if section.able() else None
-    try: lines and lines.start(); web.serve_forever()
-    except KeyboardInterrupt: lines and lines.end(); print('stopped' if lines else '\nstopped')
+    live.say(color.side('Stop it with Ctrl+C, or from anywhere with: pes stop')); live.say(color.side((f'OpenCode and other programs that look for LM Studio (port {LMSTUDIO}) can find it by themselves. If it is not in the list of OpenCode' if second or o.port == LMSTUDIO else 'For OpenCode' if o.no_lmstudio else f'Port {LMSTUDIO} is in use (LM Studio?), so programs that look for LM Studio will not find pes. For OpenCode') + ': pes connect'))
+    if o.host not in ('127.0.0.1', 'localhost', '::1'): live.say(color.warning('Everyone who can reach this address can use it: there is no password.'))
+    if note := outdated(): live.say(note + '\n')
+    try: view and view.serves(engine, o, name, f'http://{o.host}:{o.port}/v1'); web.serve_forever()
+    except KeyboardInterrupt: view and view.end(); print('stopped' if view else '\nstopped')
     finally: engine.p.stdin.close(); engine.p.terminate(); engine.p.wait(); running.end()

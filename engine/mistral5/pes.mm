@@ -24,6 +24,7 @@
 #include <unordered_map>
 #include <unistd.h>
 #include "policy.h"
+#include "../shared/load.h"
 using std::string; using std::vector; using namespace pes;
 #define die(...) (fprintf(stderr, __VA_ARGS__), fputc('\n', stderr), exit(1))
 static double now() { return clock_gettime_nsec_np(CLOCK_UPTIME_RAW) / 1e6; }      // ms; stands still while the Mac sleeps
@@ -92,7 +93,8 @@ static Reader rd;
 static int fileIn(const string &f, bool direct) { const int fd = open(f.c_str(), O_RDONLY); if (fd < 0) die("%s is missing", f.c_str()); if (direct) fcntl(fd, F_NOCACHE, 1); return fd; }
 struct Mat { int bits = 0, rows, groups; size_t c, s, t; float top = 0; };
 struct Pack { Ref m; std::map<string, Mat> mat; std::map<string, size_t> vec; string blocks;      // core.bin + core.idx, draft.bin + draft.idx
-    void load(const string &f) { std::ifstream in(f + ".idx"); if (!in) die("%s.idx is missing", f.c_str()); string l; while (std::getline(in, l)) { std::istringstream s(l); string k, n; s >> k >> n; if (k == "m") { Mat a; int cols; s >> a.bits >> a.rows >> cols >> a.c >> a.s >> a.t; a.groups = cols / 32; mat[n] = a; } else if (k == "v") { size_t c, o; s >> c >> o; vec[n] = o; } else if (k == "blocks") blocks = n; } const int fd = fileIn(f + ".bin", true); const size_t n = lseek(fd, 0, SEEK_END); m = g.mem(n); rd.add(0, Load{-1, 0, 0, 0}, fd, m.p(), n, 0); while (rd.live) { rd.collect([](const Load &) {}); usleep(100); } close(fd); for (auto &x : mat) { const float *t = (const float *)m.at(x.second.t).p(); for (int i = 0; i < 256; i++) x.second.top = std::max(x.second.top, std::fabs(t[i])); } }
+    string file; size_t size = 0; void open(const string &f) { file = f + ".bin"; std::ifstream in(f + ".idx"); if (!in) die("%s.idx is missing", f.c_str()); string l; while (std::getline(in, l)) { std::istringstream s(l); string k, n; s >> k >> n; if (k == "m") { Mat a; int cols; s >> a.bits >> a.rows >> cols >> a.c >> a.s >> a.t; a.groups = cols / 32; mat[n] = a; } else if (k == "v") { size_t c, o; s >> c >> o; vec[n] = o; } else if (k == "blocks") blocks = n; } const int fd = fileIn(file, true); size = lseek(fd, 0, SEEK_END); close(fd); m = g.mem(size); }      // only where everything lies; read() gets it
+    void read() { const int fd = fileIn(file, true); constexpr size_t P = 32 << 20; for (size_t i = 0; i < size; i += P) { const size_t k = std::min(P, size - i); rd.add(0, Load{-1, 0, 0, (int)k}, fd, m.p() + i, k, i); } while (rd.live) { rd.collect([](const Load &l) { loading.add(l.slot); }); usleep(100); } close(fd); for (auto &x : mat) { const float *t = (const float *)m.at(x.second.t).p(); for (int i = 0; i < 256; i++) x.second.top = std::max(x.second.top, std::fabs(t[i])); } }
     Ref v(const string &n) const { auto i = vec.find(n); if (i == vec.end()) die("%s is missing in the model file", n.c_str()); return m.at(i->second); }
     const Mat &w(const string &n) const { auto i = mat.find(n); if (i == mat.end()) die("%s is missing in the model file", n.c_str()); return i->second; }
 };
@@ -116,17 +118,20 @@ struct Model {
     int stood = 0, len = 0; float prompt = 6;                        // prompt: factor on the price while a prompt is read
     double tR = 0, tC = 0, tW = 0, tL = 0, tG = 0; long steps = 0; vector<float> chance;
     Ref slot(int p, int i) const { const auto &v = p ? poolB : poolA; const size_t per = p ? perB : perA; return v[i / per].at((i % per) * (size_t)(p ? BB : BA)); }
-    void open(const string &dir, int c, int chunk) {
-        core.load(dir + "/core"); ctx = c; NC = chunk; words = fileIn(dir + "/words.bin", false); wt.resize(256); if (pread(words, wt.data(), 1024, 0) != 1024) die("words.bin cannot be read");
-        int l = 0, m = 0, gd = 0, st = 0;
-        for (size_t i = 0; i + 1 < core.blocks.size(); i += 2) { Block b; b.star = core.blocks[i] == '*'; const char f = core.blocks[i + 1]; b.ffn = f != '.'; b.n = "b" + std::to_string(l++) + "."; if (f == 'E') b.moe = m++; auto rdv = [&](const char *k, float *o) { const float *q = (const float *)core.v(b.n + k).p(); for (int j = 0; j < 3; j++) o[j] = sg(q[j]); }; auto wr = [&](const char *k, float *o) { const float *q = (const float *)core.v(b.n + k).p(); for (int j = 0; j < 3; j++) { o[j] = 1 - .1f * sg(-q[3 + j]); o[3 + j] = 2 * sg(q[j]); } };
-            rdv("ar", b.rx); wr("aw", b.w1); if (b.ffn) { rdv("fr", b.ry); wr("fw", b.w2); } if (b.moe >= 0) { rdv("sr", b.sx); const float *q = (const float *)core.v(b.n + "bias").p(); b.bias.assign(q, q + NE); } if (b.star) st++; else gd++; if (b.moe >= 0) at.push_back(B.size()); B.push_back(b); }
-        if (m != NM) die("the model file has %d blocks with experts", m); { const float *q = (const float *)core.v("tap").p(); for (int i = 0; i < 4; i++) B[(int)q[i]].tap = i; const float *r = (const float *)core.v("read").p(); for (int j = 0; j < 3; j++) rf[j] = sg(r[j]); }
+    void open(const string &dir, int c, int chunk, bool later = false) {      // later: read() is called afterwards
+        core.open(dir + "/core"); ctx = c; NC = chunk; words = fileIn(dir + "/words.bin", false); wt.resize(256); if (pread(words, wt.data(), 1024, 0) != 1024) die("words.bin cannot be read");
+        int gd = 0, st = 0; for (size_t i = 0; i + 1 < core.blocks.size(); i += 2) (core.blocks[i] == '*' ? st : gd)++;
         const size_t F = 4, U = (size_t)NC * TOPK; h = g.mem(NC * H * 3 * F); x = g.mem(NC * H * 2); s = g.mem(NC * H * 2); raw = g.mem((size_t)NC * DQ * 2); cv = g.mem((size_t)NC * DQ * 2); bt = g.mem(NC * 72 * F); dc = g.mem(NC * 24 * F); rt = g.mem(NC * 96 * F); gt = g.mem(NC * 1536 * F); out = g.mem(NC * 1536 * F); og = g.mem(NC * 4096 * 2); y1 = g.mem(NC * H * F); y2 = g.mem(NC * H * F); hid = g.mem((size_t)NC * 12288 * 2); rl = g.mem((size_t)NC * NE * 3 * F); s1 = g.mem((size_t)NC * H * 2 * 2); z = g.mem(NC * 768 * 2);
         jobs = g.mem(U * 40); uses = g.mem(U * 8); list = g.mem(U * 4); eh = g.mem((U + 64) * 4096 * 2); if (g.units) ez = g.mem((U + 64) * 768 * 2); eo = g.mem(U * 768 * 2); zz = g.mem(NC * 768 * 2); qa = g.mem((size_t)NC * 4096 * 2); iq = g.mem(NC * 512 * 2); iw = g.mem(NC * 256); sc = g.mem((size_t)SC * F + 16); lim = g.mem((size_t)NC * (MOST + 1) * 4); kv = g.mem((size_t)NC * 640 * 2); lg = g.mem((size_t)ND * VOC * F); feat = g.mem((size_t)NC * NT * H * 2);
         for (int i = 0; i < gd; i++) { S.push_back(g.mem(24 * 64 * 128 * 4)); r0.push_back(g.mem(16 * DQ * 2)); r1.push_back(g.mem(16 * DQ * 2)); r2.push_back(g.mem(16 * 96 * 4)); } if (!fp4) { kvB = 512; ixB = 256; } room4 = room0 = std::min(room0, ctx); for (int i = 0; i < st; i++) { K.push_back(g.mem(room4 * kvB)); V.push_back(g.mem(room4 * kvB)); I.push_back(g.mem(room4 * ixB)); }
         { std::ifstream f(dir + "/policy.bin", std::ios::binary); pol.err.resize(NM * NE * 3); pol.prior.resize(NM * NE); f.read((char *)pol.err.data(), pol.err.size() * 4); f.read((char *)pol.prior.data(), pol.prior.size() * 4); if (!f) die("policy.bin is missing or too short"); }
-        own = {jobs, uses, list, eo}; fixed = g.used; folder = dir; }
+        own = {jobs, uses, list, eo}; fixed = g.used; folder = dir;
+        if (!later) read(); }
+    void read() {                                                    // the numbers of the core, and what is calculated from them once
+        core.read(); int l = 0, m = 0;
+        for (size_t i = 0; i + 1 < core.blocks.size(); i += 2) { Block b; b.star = core.blocks[i] == '*'; const char f = core.blocks[i + 1]; b.ffn = f != '.'; b.n = "b" + std::to_string(l++) + "."; if (f == 'E') b.moe = m++; auto rdv = [&](const char *k, float *o) { const float *q = (const float *)core.v(b.n + k).p(); for (int j = 0; j < 3; j++) o[j] = sg(q[j]); }; auto wr = [&](const char *k, float *o) { const float *q = (const float *)core.v(b.n + k).p(); for (int j = 0; j < 3; j++) { o[j] = 1 - .1f * sg(-q[3 + j]); o[3 + j] = 2 * sg(q[j]); } };
+            rdv("ar", b.rx); wr("aw", b.w1); if (b.ffn) { rdv("fr", b.ry); wr("fw", b.w2); } if (b.moe >= 0) { rdv("sr", b.sx); const float *q = (const float *)core.v(b.n + "bias").p(); b.bias.assign(q, q + NE); } if (b.moe >= 0) at.push_back(B.size()); B.push_back(b); }
+        if (m != NM) die("the model file has %d blocks with experts", m); { const float *q = (const float *)core.v("tap").p(); for (int i = 0; i < 4; i++) B[(int)q[i]].tap = i; const float *r = (const float *)core.v("read").p(); for (int j = 0; j < 3; j++) rf[j] = sg(r[j]); } }
     string folder;
     double room = 0, part1 = .75; vector<std::pair<double, double>> prices;      // room: GB for expert parts while the KV cache has its first size; part1: share of it for the first parts; prices: the price for some amounts of memory for experts
     void slots(double gb, int &a, int &b) const { a = std::min((int)(gb * 1e9 * part1 / BA), NM * NE); b = std::min((int)(gb * 1e9 * (1 - part1) / BB), 2 * NM * NE); }
@@ -147,12 +152,12 @@ struct Model {
     void fill(double gb, double share) {                             // room for expert parts, and the ones that ordinary text uses most
         const string &dir = folder; if (gb < .2) die("too little memory: %.2f GB are needed without experts", g.used / 1e9); room = gb; part1 = share; int a, b; slots(gb, a, b); const double all = (g.used + (double)a * BA + (double)b * BB) / 1e9, most = g.d.recommendedMaxWorkingSetSize / 1e9; if (all > most) die("%.1f GB is more than the graphics part may use on this computer (%.1f GB)", all, most); perA = 16; perB = 36; resize(0, a); resize(1, b); setPrice();
         have.assign(NM, false); for (int i = 0; i < NM; i++) { char f[300]; snprintf(f, sizeof f, "%s/experts/E%02d.bin", dir.c_str(), i); const int fd = ::open(f, O_RDONLY); if (fd >= 0) { fcntl(fd, F_NOCACHE, 1); have[i] = true; } else if (!getenv("PES_PARTIAL")) die("%s is missing", f); fx.push_back(fd); }
-        pol.init(na, nb); pol.have = have; pol.warm(); for (int k = 0; k < NM * NE; k++) for (int p = 0; p < 3; p++) if (pol.x[k].slot[p] >= 0) load({k / NE, k % NE, p, pol.x[k].slot[p]}, 0); while (rd.live) { collect(); usleep(200); } chance.assign(NC, 1.f); g.keepAll(); g.idle = [this] { collect(); }; }
+        pol.init(na, nb); pol.have = have; pol.warm(); size_t n = 0; for (int k = 0; k < NM * NE; k++) for (int p = 0; p < 3; p++) if (pol.x[k].slot[p] >= 0) { load({k / NE, k % NE, p, pol.x[k].slot[p]}, 0); n += Policy::size(p); } loading.all = loading.core + n; while (rd.live) { collect(); usleep(200); } loading.say("warming up"); chance.assign(NC, 1.f); g.keepAll(); loading.end(); g.idle = [this] { collect(); }; }
     vector<bool> have; size_t fixed = 0;
     void load(const Load &q, int c) { rd.add(c, q, fx[q.m], slot(q.part > 0, q.slot).p(), Policy::size(q.part), (off_t)q.e * (BA + 2 * BB) + (q.part ? BA + (off_t)(q.part - 1) * BB : 0)); }
     vector<int> busy; bool soon = true, spare = true; int far = 2;                // busy: experts the graphics part is working with, their parts must stay
     void release() { for (int k : busy) pol.x[k].lock--; busy.clear(); }
-    void collect() { rd.collect([&](const Load &l) { pol.arrived(l); }); Load q; while (spare && !full && rd.live < 2 && pol.next(q)) load(q, 3); }
+    void collect() { rd.collect([&](const Load &l) { pol.arrived(l); if (loading.on) loading.add(Policy::size(l.part)); }); Load q; while (spare && !full && rd.live < 2 && pol.next(q)) load(q, 3); }
     void reset() { for (auto &a : S) memset(a.p(), 0, 24 * 64 * 128 * 4); stood = len = 0; }
     void word(int t, float *o) const { uint8_t b[3168]; if (pread(words, b, 3168, 1024 + (off_t)t * 3168) != 3168) die("words.bin cannot be read"); for (int i = 0; i < 96; i++) { const float f = wt[b[3072 + i]]; for (int j = 0; j < 32; j++) o[i * 32 + j] = (b[i * 32 + j] - 127.5f) * f; } }
     void readmix(const float *a, Ref w, Ref o, int step, int n) { Par p{{step}, {a[0], a[1], a[2], 1e-5f}}; g.run(g.pipe("readmix"), {h, w, o}, p, n, 1, 768); }

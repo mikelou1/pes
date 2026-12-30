@@ -39,7 +39,7 @@ def pictures(e):
 
 def build(m, d):
     """Compiles the program for this processor when needed."""
-    e = HERE; b = os.path.join(e, 'pes-engine' + ('' if d.get('network', 'qwen4') == 'qwen4' else '-' + d['network'])); src = [os.path.join(p, f) for p, _, fs in os.walk(e) for f in fs if f.endswith(('.h', '.cpp'))] + [os.path.join(e, '..', 'shared', 'keep.h')]; net = d.get('network', 'qwen4')
+    e = HERE; b = os.path.join(e, 'pes-engine' + ('' if d.get('network', 'qwen4') == 'qwen4' else '-' + d['network'])); src = [os.path.join(p, f) for p, _, fs in os.walk(e) for f in fs if f.endswith(('.h', '.cpp'))] + [os.path.join(e, '..', 'shared', f) for f in ('keep.h', 'load.h')]; net = d.get('network', 'qwen4')
     if not i8mm(): raise Refuse(f'{d.get("model", "this model")} needs an M2 or newer, or a MacBook Neo.')
     if fresh(b, src): return b
     c = 'clang++'; print('Compiling the program for this processor ...', flush=True); q = subprocess.run([c, '-O3', '-mcpu=native', '-ffast-math', '-std=c++20', f'-DNETWORK="networks/{net}.h"', 'pes.cpp', '-o', b + '.new', '-lpthread', '-ldl'], cwd=e, capture_output=True, text=True)
@@ -84,12 +84,13 @@ def write_settings(s): f = tempfile.NamedTemporaryFile('w', suffix='.txt', prefi
 # ---------------------------------------------------------------- pes bench
 
 def bench(o):
+    import live
     d, m, P, ssd, n, exe = prepare(o); used = sum(b for _, b in P['levels'][0]['fixed']) + P['levels'][0]['experts']; sets, mu, q = settings(d, P, o.quality, ssd, bool(o.ssd_limit), True); T = sorted(int(re.search(r'txt_(\d+)', f)[1]) for f in os.listdir(os.path.join(o.model, 'bench')) if f.startswith('txt_')); step = max(1, len(T) // o.texts); T = T[::step][:o.texts]; R = []
     print(f'{n} cores, {len(T)} texts of {o.tokens} tokens, {aim(q, o.quality)}', flush=True)
     def go(f, T, tokens, say=True):
-        R, log, mem, j = [], [], 0, f + '.json'; p = subprocess.Popen([exe, 'run', o.model, ','.join(map(str, T)), f, str(tokens), j], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, env=env(o, P, o.model, n))
+        R, log, mem, j = [], [], 0, f + '.json'; p = subprocess.Popen([exe, 'run', o.model, ','.join(map(str, T)), f, str(tokens), j], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, env=live.asks(env(o, P, o.model, n)))
         try:
-            for l in p.stdout:
+            for l in live.through(p):
                 log.append(l)
                 if l[0] == '{': R.append(json.loads(l))
                 elif l.startswith('top1'): R[-1]['top1'] = float(l.split()[1])

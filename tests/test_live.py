@@ -80,7 +80,7 @@ from screen import Terminal
 import json, re, select, signal, socket, subprocess, tempfile, threading, time, urllib.request as u
 
 # One more look after the last event: memory goes back a little later
-L = live.Live(types.SimpleNamespace(meter=types.SimpleNamespace()), None, '', ''); real, live.lines, L.numbers, seen = live.lines, lambda x, u, w: x, lambda: dict(state=now_), []; now_ = 'waiting'; L.section = types.SimpleNamespace(old=[1], pen=threading.RLock(), size=lambda: (80, 24), draw=lambda x: seen.append(time.time()))
+L = live.Live(); real, live.lines, L.numbers, seen = live.lines, lambda x, u, w: x, lambda: dict(state=now_), []; now_ = 'waiting'; L.section = types.SimpleNamespace(old=[1], pen=threading.RLock(), size=lambda: (80, 24), draw=lambda x: seen.append(time.time()))
 L.thread.start(); L.poke(); time.sleep(3); ok('it looks once more 2 seconds after the last event', len(seen) == 2 and 1.9 < seen[1] - seen[0] < 2.8, seen); time.sleep(2.5); ok('and then sleeps', len(seen) == 2, seen); now_ = 'reading'; L.poke(); time.sleep(4); k = len(seen); now_ = 'waiting'; time.sleep(4); ok('while it works, it looks about once a second', 5 <= k <= 6 and k <= len(seen) <= k + 1, (k, seen)); L.over.set(); L.wake.put(False); L.thread.join(1); ok('and ends', not L.thread.is_alive()); live.lines = real
 
 T = os.path.realpath(tempfile.mkdtemp()); M = os.path.join(T, 'model'); os.makedirs(M); json.dump(dict(model='Stand-in', end_tokens=[1], sampling=dict(temperature=0, top_p=1, top_k=1), needs=[]), open(M + '/pes.json', 'w')); E = os.path.join(T, 'pes-engine')

@@ -1,4 +1,4 @@
-"""What goes on while `pes serve` runs: the last lines in the terminal, and GET /stats. Nothing is measured or drawn while nothing happens."""
+"""What goes on while `pes serve` runs: the last lines in the terminal, and GET /stats. Nothing is measured or drawn while nothing happens. Before that, and in `pes bench`, how much of the model is loaded."""
 import atexit, collections, os, queue, signal, threading, time
 import load, models, running, section
 from section import BOLD, CORE, EXPERTS, KV, PLAIN, SIDE, YELLOW
@@ -94,13 +94,43 @@ def lines(x, url, width):
     L.append(row(6, 'Saved', f'{k["chats"]} of {k["most"]} chats, {k["bytes"] / 1e9:.{1 + (0 < k["bytes"] < 1e9)}f} of {gb(k["limit"])} GB' + ' on the SSD' * full if k['limit'] else 'none, the disk has less than 10 GB left')); return L
 
 
+class Progress:
+    """How much of the model is loaded, from the lines `l` of the program, see engine/shared/load.h"""
+    SURE = 1                                    # seconds before the time that is left can be told
+    def __init__(s, now=time.monotonic): s.now, s.done, s.of, s.core, s.what, s.first, s.left = now, 0, 0, 0, '', None, None
+
+    def line(s, l):
+        v = l.split(None, 4); t = s.now(); s.of, s.core = float(v[2]) * 1e6, float(v[3]) * 1e6; s.done, s.what = min(s.of, max(s.done, float(v[1]) * 1e6)), v[4].strip() if len(v) > 4 else ''
+        if s.of and s.first is None: s.first = t, s.done
+        if s.first and t - s.first[0] >= s.SURE and s.done > s.first[1]:
+            left = (s.of - s.done) * (t - s.first[0]) / (s.done - s.first[1])
+            if s.left is None or left < s.left or left > 1.5 * s.left + 1: s.left = left      # it goes down. Up only if the SSD has become much slower, not with every pause
+
+
+def loading(x, width):
+    """The line for this progress, in the form of the bars below"""
+    gb = lambda b: f'{b / 1e9:.1f}'; ends = lambda done, of, t: (f' {gb(done)} / {gb(of)} GB ({t})', f' {t}', f' {t.split(",")[0]}'); more = x.what or (f'{span(x.left)} left' if x.left is not None else '')
+    most = [len(t) for t in ends(max(x.of, 1e10), max(x.of, 1e10), '100%, warming up')]; k = next((i for i, n in enumerate(most) if width - 15 - n >= 10), 2)      # the bar keeps its width while the text behind it changes
+    end = ends(x.done, x.of, f'{x.done / x.of:.0%}' + (', ' + more) * bool(more))[k] if x.of else ' ' + next((q for q in (more, 'starting') if q and len(q) < most[k]), ''); size = max(5, min(50, width - 15 - max(most[k], len(end))))
+    return [(0, [('  Loading   ', PLAIN)] + section.bar(size, max(x.of, 1), [(min(x.done, x.core), CORE, '#'), (max(0, x.done - x.core), EXPERTS, '|')]) + [(end, PLAIN)])]
+
+
 class Live:
-    """These lines, for as long as the program runs. A thread sleeps until something happens, or a second while it works, and draws at most four times a second"""
-    def __init__(s, engine, o, name, url): s.numbers, s.url, s.section, s.wake, s.due, s.over = lambda: stats(engine, o, name), url, section.Section(), queue.SimpleQueue(), False, threading.Event(); engine.meter.poke = s.poke; s.thread, s.before = threading.Thread(target=s.run, daemon=True), []
+    """These lines, for as long as the program runs: first the progress of loading, then what it does. A thread sleeps until something happens, or a second while it works, and draws at most four times a second"""
+    def __init__(s): s.progress, s.numbers, s.url, s.section, s.wake, s.due, s.over = Progress(), None, None, section.Section(), queue.SimpleQueue(), False, threading.Event(); s.thread, s.before = threading.Thread(target=s.run, daemon=True), []
+
+    def loads(s, line):
+        if s.progress: s.progress.line(line); s.poke()
+
+    def loaded(s):
+        """The bar goes, and what is said next stands in its place"""
+        with s.section.pen: s.progress = None; s.section.old and s.section.draw([])
+
+    def serves(s, engine, o, name, url): s.url, s.numbers, engine.meter.poke = url, lambda: stats(engine, o, name), s.poke; s.poke()
 
     def start(s):
         global now
-        now = s; s.before = [(k, signal.signal(k, f)) for k, f in ((signal.SIGWINCH, s.poke), (signal.SIGTSTP, s.pause), (signal.SIGCONT, s.poke))]; atexit.register(s.section.close); s.poke(); s.thread.start()
+        now = s; s.before = [(k, signal.signal(k, f)) for k, f in ((signal.SIGWINCH, s.poke), (signal.SIGTSTP, s.pause), (signal.SIGCONT, s.poke), (signal.SIGTERM, signal.default_int_handler))]; atexit.register(s.section.close); s.poke(); s.thread.start()
 
     def poke(s, *a):
         if not s.due: s.due = True; s.wake.put(True)      # this queue may also be used by a signal
@@ -115,7 +145,7 @@ class Live:
             with s.section.pen:
                 if s.over.is_set(): return
                 if not s.section.old and section.front(): s.section.open()
-                if s.section.old: x = s.numbers(); s.section.draw(lines(x, s.url, s.section.size()[0]))
+                if s.section.old: x, w = s.numbers and s.numbers(), s.section.size()[0]; s.section.draw(lines(x, s.url, w) if x else loading(s.progress, w) if s.progress else [])
             more = 1 if x and x['state'] in ('reading', 'writing') else 2 if event else None      # while it works, the load changes without an event. After the last event one more look, because memory goes back a little later
             s.over.wait(.25)
 
@@ -132,3 +162,16 @@ class Live:
 
 now = None
 def say(text): now.say(text) if now else print(text, flush=True)      # a line that stays, above the section if there is one
+def seen(): return section.able() and section.front()
+def asks(env=None): return {**(os.environ if env is None else env), 'PES_LOADING': '1'} if seen() else env      # the program then tells how much it has loaded
+
+
+def through(p):
+    """The lines that a program writes, for `pes bench`. Those about loading move the bar, and the others come out here"""
+    v = Live() if seen() else None; v and v.start()
+    try:
+        for l in p.stdout:
+            if l[:2] == 'l ': v and v.loads(l)
+            elif l.strip() == 'l': v and v.end(); v = None
+            else: yield l
+    finally: v and v.end()

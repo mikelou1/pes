@@ -10,7 +10,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 
 def build():
     """Compiles the program when needed. The part for the GPU is compiled by the system when the program starts."""
-    e = HERE; b = os.path.join(e, 'pes-engine'); src = [os.path.join(e, f) for f in os.listdir(e) if f.endswith(('.h', '.mm'))] + [os.path.join(e, '..', 'shared', 'keep.h')]
+    e = HERE; b = os.path.join(e, 'pes-engine'); src = [os.path.join(e, f) for f in os.listdir(e) if f.endswith(('.h', '.mm'))] + [os.path.join(e, '..', 'shared', f) for f in ('keep.h', 'load.h')]
     if os.path.exists(b) and os.path.getmtime(b) >= max(map(os.path.getmtime, src)): return b
     print('Compiling the program ...', flush=True)
     try: q = subprocess.run(['clang++', '-O3', '-std=c++20', '-fobjc-arc', 'pes.mm', '-o', 'pes-engine.new', *(x for f in ('Metal', 'Foundation', 'ImageIO', 'CoreGraphics') for x in ('-framework', f))], cwd=e, capture_output=True, text=True)
@@ -39,10 +39,11 @@ def write_settings(s): f = tempfile.NamedTemporaryFile('w', suffix='.txt', prefi
 # ---------------------------------------------------------------- pes bench
 
 def bench(o):
+    import live
     d, s, q, exe = prepare(o); s['context'] = o.context; f = write_settings(s); B = os.path.join(o.model, 'bench'); T = json.load(open(os.path.join(B, 'questions.json')))[:o.texts]; new = ms = peak = mb = 0; hits = []; ask = [f'{f}.{i}' for i in range(len(T))]
     def lines(*x):
-        nonlocal peak; err = tempfile.TemporaryFile('w+'); p = subprocess.Popen([exe, *map(str, x)], stdout=subprocess.PIPE, stderr=err, text=True)
-        for l in p.stdout:
+        nonlocal peak; err = tempfile.TemporaryFile('w+'); p = subprocess.Popen([exe, *map(str, x)], stdout=subprocess.PIPE, stderr=err, text=True, env=live.asks())
+        for l in live.through(p):
             r = json.loads(l)
             if 'peak_gb' in r: peak = max(peak, r['peak_gb'])
             else: yield r

@@ -115,7 +115,7 @@ The parts of an expert lie next to each other, so any run of parts is a single r
 | `app/models.py`, `options.py` | names, sizes, defaults and folders of all models, the options of the commands | nothing |
 | `app/pull.py`, `install.sh` | download, the command `pes` | nothing |
 | `app/web.py` | the OpenAI-compatible addresses and tool calls | nothing |
-| `app/live.py` | the last lines of `pes serve` and `/stats`: speed, reading progress, memory, cache hit rate and saved conversations right now | nothing |
+| `app/live.py` | the last lines of `pes serve` and `/stats`: how much of the model is loaded, then speed, reading progress, memory, cache hit rate and saved conversations right now | nothing |
 | `app/load.py` | how much of the processor and of the GPU `pes` itself uses | the system |
 | `app/update.py`, `version.txt` | the notice about a newer version, and the number of this one | nothing |
 | `app/running.py` | `pes stop`, and the notes about what is running | the system |
@@ -124,6 +124,7 @@ The parts of an expert lie next to each other, so any run of parts is a single r
 | `app/connect.py` | `pes connect`: the settings of OpenCode | nothing |
 | `app/color.py` | the five colors, only in a terminal | nothing |
 | `engine/shared/keep.h` | saves conversations on the SSD, so only what is new is read | nothing |
+| `engine/shared/load.h` | tells how much of the model is loaded, for the bar in the terminal | nothing |
 | `app/qwen4.json`, `mistral5.json` | sizes, bpw and quality table of each model, the same as `pes.json` in its folder. The program needs them before a model is here | the model |
 
 Both models have these files in `engine/qwen4/` and `engine/mistral5/`:
@@ -182,6 +183,7 @@ In `engine/qwen4/`, fill the functions in `gpu/gpu.h` as `metal.mm` does. The st
 - `tests/test_stop.py`: `pes stop` with real processes and a stand-in for the engine
 - `tests/test_setup.py`: the settings of `pes serve` in a made-up terminal (`tests/screen.py`), and random changes on random computers
 - `tests/test_live.py`: the live view and `/stats` while `pes serve` runs, in many widths and with a clock of its own
+- `tests/test_loading.py`: the bar while the model loads, also when the start is stopped or fails
 - `tests/test_connect.py`: the settings of OpenCode, with thousands of made-up files
 - `tests/test_color.py`: the same text with and without color
 - `tests/test_pes.py`: the memory plan on 20,000 made-up computers
