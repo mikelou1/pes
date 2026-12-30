@@ -95,7 +95,7 @@ qwen4     ready     36.7GB  /Users/you/.pes/models/Qwen4-35B-A3B-HiRound
 mistral5  missing        -  -
 ```
 
-`partly` means that a download is not complete. Models that an older version saved in the `models` folder of the program are still used. After an update of `pes`, run `pes pull` for your model again: it checks the files and downloads only those that have changed.
+`partly` means that a download is not complete, and `running` that `pes serve` uses the model right now. Models that an older version saved in the `models` folder of the program are still used. After an update of `pes`, run `pes pull` for your model again: it checks the files and downloads only those that have changed.
 
 ## Run
 
@@ -140,6 +140,14 @@ These options work for every model. For the values of `--quality` and `--think` 
 Close large programs first, because a Mac that has to swap becomes slow.
 
 In a terminal the output has a few colors. `NO_COLOR=1` turns them off.
+
+**Stop it** with Ctrl+C, or from any other terminal. This frees the memory:
+
+```bash
+pes stop
+```
+
+If several are running, it asks which one, or takes the one you name with `--port 8000`. It only stops what `pes` started.
 
 ## OpenCode and other programs
 

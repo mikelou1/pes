@@ -112,6 +112,7 @@ The parts of an expert lie next to each other, so any run of parts is a single r
 | `app/pull.py`, `ask.py`, `install.sh` | download, the questions of `pes serve`, the command `pes` | nothing |
 | `app/web.py` | the OpenAI-compatible addresses and tool calls | nothing |
 | `app/update.py`, `version.txt` | the notice about a newer version, and the number of this one | nothing |
+| `app/running.py` | `pes stop`, and the notes about what is running | the system |
 | `app/color.py` | the five colors, only in a terminal | nothing |
 | `engine/shared/keep.h` | saves conversations on the SSD, so only what is new is read | nothing |
 | `models/<name>/pes.json` | sizes, bpw and quality table of a model | the model |
@@ -168,6 +169,7 @@ In `engine/qwen4/`, fill the functions in `gpu/gpu.h` as `metal.mm` does. The st
 - `tests/test_web.py`, `test_tools.py`: the addresses and tool calls, without a model in memory
 - `tests/test_keep.cpp`, `test_keep.py`: saved conversations, with a toy model and with a running server
 - `tests/test_pull.py`, `test_ask.py`, `test_install.sh`, `test_update.py`: download, questions, installation and the notice about a newer version, nothing outside a temporary folder changes
+- `tests/test_stop.py`: `pes stop` with real processes and a stand-in for the engine
 - `tests/test_color.py`: the same text with and without color
 - `tests/test_pes.py`: the memory plan on 20,000 made-up computers
 - `tests/test_kernels.cpp`: every matrix loop against a slow version

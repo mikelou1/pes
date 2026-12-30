@@ -174,13 +174,13 @@ def table():
 
 
 def list_(args):
-    """One line per model: name, ready / partly / missing, size on the SSD, folder"""
-    import argparse
-    argparse.ArgumentParser(prog='pes list', description='Lists the models: name, state (ready, partly = download not complete, missing = not here), size on the SSD, folder.').parse_args(args)
+    """One line per model: name, running / ready / partly / missing, size on the SSD, folder"""
+    import argparse, running
+    argparse.ArgumentParser(prog='pes list', description='Lists the models: name, state (running, ready, partly = download not complete, missing = not here), size on the SSD, folder.').parse_args(args); busy = {r['model'] for r in running.running()}
     for k in models.MODELS:
         s, f = models.found(k)
         if not s: print(color.side(f'{k:10}{"missing":9}{"-":>7}  -')); continue
-        s = 'ready' if s == 'ready' else 'partly'; print(f'{k:10}' + (color.warning if s == 'partly' else color.ready)(s) + ' ' * (9 - len(s)) + f'{f"{models.size(f) / GB:.1f}GB":>7}  ' + color.side(f))
+        s = 'running' if os.path.realpath(f) in busy else 'ready' if s == 'ready' else 'partly'; print(f'{k:10}' + (color.warning if s == 'partly' else color.ready)(s) + ' ' * (9 - len(s)) + f'{f"{models.size(f) / GB:.1f}GB":>7}  ' + color.side(f))
 
 
 def main(args):

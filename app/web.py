@@ -2,7 +2,7 @@
 What differs between models (chat format, tool calls, thinking) is in the tokens.py of the model, here called `form`."""
 import collections, http.server, json, os, random, select, signal, socket, subprocess, sys, threading, time, uuid
 from computer import Refuse
-import color, update
+import color, running, update
 
 LMSTUDIO = 1234                                    # programs such as OpenCode look for LM Studio at this port, and ask it for context, tools and pictures
 
@@ -21,10 +21,17 @@ class Engine:
     """The running program. It answers one request at a time and keeps the text of earlier ones, so a conversation that goes on is not read again."""
     def __init__(s, exe, model, settings, ends, context, env=None):
         s.say, s.now, s.line, s.quiet, s.reads = threading.Condition(), None, [], 0, None
-        s.p = subprocess.Popen([exe, 'serve', model, settings, ','.join(map(str, ends)), str(context)], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, env=env); l = s.p.stdout.readline(); os.remove(settings)
+        s.p = subprocess.Popen([exe, 'serve', model, settings, ','.join(map(str, ends)), str(context)], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, env=env); running.engine(s.p.pid)
+        try: l = s.ready()
+        except BaseException: s.p.kill(); s.p.wait(); raise                # stopped while it was loading
+        finally: os.path.exists(settings) and os.remove(settings)
+        if l.strip() != 'ready': raise Refuse('the program did not start (its message is above).')
+
+    def ready(s):
+        l = s.p.stdout.readline()
         if l[:2] == 'w ':                       # both ways were timed at the start: who reads prompts, from how many tokens on, with how much memory
             v = l.split(' ', 4); l = s.p.stdout.readline(); s.reads = f'{v[4].strip()} from {v[2]} tokens on, with {v[3]} GB' if v[1] == 'gpu' else f'the CPU (faster here than {v[4].strip()})' if v[1] == 'slow' else 'the CPU'
-        if l.strip() != 'ready': raise Refuse('the program did not start (its message is above).')
+        return l
 
     def tell(s, x):
         if s.p.poll() is None: s.p.stdin.write(x + '\n'); s.p.stdin.flush()
@@ -286,13 +293,15 @@ def serve(o, d, form, engine, ready):
     if o.port != LMSTUDIO:
         try: second = None if used(LMSTUDIO) else S(('127.0.0.1', LMSTUDIO), H)
         except OSError: pass
-    signal.signal(signal.SIGTERM, signal.default_int_handler); outdated = update.start(); engine = engine()
+    signal.signal(signal.SIGTERM, signal.default_int_handler); outdated = update.start(); running.begin(o, name, [o.port] + [LMSTUDIO] * bool(second))
+    try: engine = engine()
+    except BaseException: running.end(); raise
     if engine.reads: print(color.side(f'Prompts are read by {engine.reads}'))
     print(color.ready('Ready') + ' at ' + color.copy(f'http://{o.host}:{o.port}/v1') + f'   ({ready})', flush=True)
     if second: threading.Thread(target=second.serve_forever, daemon=True).start()
-    print(color.side('OpenCode and other programs that look for LM Studio find it by themselves.' if second or o.port == LMSTUDIO else f'Port {LMSTUDIO} is in use (LM Studio?), so programs that look for LM Studio will not find pes.'), flush=True)
+    print(color.side('Stop it with Ctrl+C, or from anywhere with: pes stop')); print(color.side('OpenCode and other programs that look for LM Studio find it by themselves.' if second or o.port == LMSTUDIO else f'Port {LMSTUDIO} is in use (LM Studio?), so programs that look for LM Studio will not find pes.'), flush=True)
     if o.host not in ('127.0.0.1', 'localhost', '::1'): print(color.warning('Everyone who can reach this address can use it: there is no password.'), flush=True)
     if note := outdated(): print(note + '\n', flush=True)
     try: web.serve_forever()
     except KeyboardInterrupt: print('\nstopped')
-    finally: engine.p.stdin.close(); engine.p.terminate(); engine.p.wait()
+    finally: engine.p.stdin.close(); engine.p.terminate(); engine.p.wait(); running.end()
