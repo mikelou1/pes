@@ -62,9 +62,15 @@ Strata reads faster on macOS 26, which was not tested. On macOS 15 it takes only
 | Memory for the model | 4 GB | 5 GB | 6 GB | 7 GB | 8 GB |
 |---|---|---|---|---|---|
 | 1,000 tokens | 433 | 357 | 407 | 445 | 457 |
-| 8,000 tokens | 632 | 615 | 638 | 666 | 678 |
-| 32,000 tokens | 620 | 614 | 640 | 656 | 663 |
-| 128,000 tokens | 467 (106,000) | 546 | 590 | 604 | 614 |
+| 8,000 tokens | 657 | 664 | 672 | 688 | 678 |
+| 32,000 tokens | 655 | 658 | 663 | 662 | 666 |
+| 128,000 tokens | 531 (106,000) | 613 | 620 | 621 | 624 |
+
+The speed also depends on the text. The instructions of a coding agent need more experts than ordinary text. Tokens read per second, for the first 3,386 tokens that OpenCode 2.6.3 sends:
+
+| Memory for the model | 4 GB | 5 GB | 6 GB | 7 GB | 8 GB |
+|---|---|---|---|---|---|
+| Tokens per second | 461 | 530 | 551 | 615 | 651 |
 
 ### Missing experts come from the SSD
 

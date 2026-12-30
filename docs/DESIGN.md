@@ -30,7 +30,7 @@ A prompt is known from the start, so it needs no guesses and no second look. It 
 
 1. The layer calculates its core for all tokens of the prompt and finds out which experts they need.
 2. For every expert the damage of leaving it out is added up over all these tokens. If that is worth the reading time, the expert is loaded, once for all tokens.
-3. While the layer calculates, the SSD already reads what the next layers will most likely need.
+3. While the layer calculates, the SSD already reads what the next layers will most likely need. From 2,048 tokens on, up to 250 MB are free for this, with fewer tokens up to 160 MB. This memory comes from the least useful experts.
 4. The experts that are most useful stay in memory for the answer.
 
 The GPU and the processor share the work. The GPU part takes 0.37 GB, which counts towards `--ram`. On an M4 or newer, sharing the work needs about 0.09 GB more. That part is not in the plan, but the highest measured memory use with it stays below `--ram` at every size. At the start `serve` times both ways and prints from how many tokens on the GPU helps.

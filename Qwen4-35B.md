@@ -91,10 +91,18 @@ Before the answer starts, `pes` reads your question and any text that comes with
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/prefill_qwen4_dark.png">
-  <img src="docs/prefill_qwen4.png" alt="Tokens read per second on a Mac mini M4, by the length of the text. With 4 GB: 433 with 1,000 tokens, 632 with 8,000, 620 with 32,000 and 467 with 106,000. With 5 GB: 357, 615, 614 and 546 with 128,000. With 6 GB: 407, 638, 640 and 590. With 7 GB: 445, 666, 656 and 604. With 8 GB: 457, 678, 663 and 614. With 1,000 tokens and 6 GB, oMLX 0.8.9 reads 116, llama.cpp b13759 79 and Strata 0.2.44 10 tokens per second. With 8 GB, they read 126, 87 and 17.">
+  <img src="docs/prefill_qwen4.png" alt="Tokens read per second on a Mac mini M4, by the length of the text. With 4 GB: 433 with 1,000 tokens, 657 with 8,000, 655 with 32,000 and 531 with 106,000. With 5 GB: 357, 664, 658 and 613 with 128,000. With 6 GB: 407, 672, 663 and 620. With 7 GB: 445, 688, 662 and 621. With 8 GB: 457, 678, 666 and 624. With 1,000 tokens and 6 GB, oMLX 0.8.9 reads 116, llama.cpp b13759 79 and Strata 0.2.44 10 tokens per second. With 8 GB, they read 126, 87 and 17.">
 </picture>
 
-This is with 8 GB for the model. A text of 8,000 tokens takes about 12 seconds, one of 128,000 about 3.6 minutes. With 5 to 7 GB, texts of this length are read up to 11% more slowly. With 4 GB, the longest text that fits (106,000 tokens) is read at 467 tokens per second. The other programs were measured only with 1,000 tokens. Strata reads faster on macOS 26, which was not tested.
+This is with 8 GB for the model. A text of 8,000 tokens takes about 12 seconds, one of 128,000 about 3.5 minutes. With 5 to 7 GB it takes about as long. With 4 GB, the longest text that fits (106,000 tokens) is read at 531 tokens per second. The other programs were measured only with 1,000 tokens. Strata reads faster on macOS 26, which was not tested.
+
+**With OpenCode** 2.6.3 and 6 GB, for one small task with a file:
+
+| | First action | Whole answer |
+|---|---|---|
+| First session, reads 6,480 tokens of instructions | 14.9 s | 19.0 s |
+| New session in the same folder | 1.8 s | 4.9 s |
+| New session in another folder | 8.8 s | 12.9 s |
 
 ### What 90% means
 
@@ -134,9 +142,9 @@ The KV cache is what the model remembers of the text. It grows with the text and
 | 32,000 tokens | **42.7** | **35.8** | **42.0** | **48.0** | **53.8** |
 | 128,000 tokens | **33.0** (106,000) | **24.7** | **38.8** | **42.2** | **46.4** |
 | *Tokens read per second* | | | | | |
-| 8,000 tokens | 632 | 615 | 638 | 666 | 678 |
-| 32,000 tokens | 620 | 614 | 640 | 656 | 663 |
-| 128,000 tokens | 467 (106,000) | 546 | 590 | 604 | 614 |
+| 8,000 tokens | 657 | 664 | 672 | 688 | 678 |
+| 32,000 tokens | 655 | 658 | 663 | 662 | 666 |
+| 128,000 tokens | 531 (106,000) | 613 | 620 | 621 | 624 |
 
 | Tokens in the text | 8,000 | 32,000 | 128,000 | 1,000,000 |
 |---|---|---|---|---|
