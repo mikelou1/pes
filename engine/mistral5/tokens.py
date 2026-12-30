@@ -92,6 +92,7 @@ def picture(x):
 
 
 WORDS, FAMILY, LONGEST = 'tekken.json', 'mistral5', 1 << 20      # file with the tokens, name of the architecture, longest text of the model
+LEVELS = ('low', 'high', 'max')                    # how long it can think
 EFFORT = {'none': 'low', 'off': 'low', 'minimal': 'low', 'medium': 'high', 'xhigh': 'max'}      # other names for how long it thinks
 
 

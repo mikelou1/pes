@@ -75,7 +75,7 @@ class Reply:
     def add(s, t): return [('content', chr(t))]
     def rest(s): return []
 form = types.SimpleNamespace(WORDS='', LONGEST=1 << 20, FAMILY='x', Reply=Reply, Tokenizer=lambda f: types.SimpleNamespace(encode=lambda t: [ord(c) for c in t])); f = {M!r}; open(f + '/settings', 'w').close(); import json
-web.serve(argparse.Namespace(model=f, host='127.0.0.1', port=int(sys.argv[1]), context=5000, think='low', no_lmstudio=True, no_pictures=True, most=10 ** 9, normal=(6, 30, 34)), json.load(open(f + '/pes.json')), form, lambda: web.Engine({E!r}, f, f + '/settings', [1], 5000), 'test')"""
+web.serve(argparse.Namespace(model=f, host='127.0.0.1', port=int(sys.argv[1]), context=5000, think='low', think_fixed=False, no_lmstudio=True, no_pictures=True, most=10 ** 9, normal=(6, 30, 34)), json.load(open(f + '/pes.json')), form, lambda: web.Engine({E!r}, f, f + '/settings', [1], 5000), 'test')"""
 open(T + '/serve.py', 'w').write(SERVE); ENV = dict(HOME=T, PES_UPDATE_CHECK='0', PYTHONDONTWRITEBYTECODE='1', PYTHONUNBUFFERED='', TERM='xterm-256color', NO_COLOR='')
 def free():
     with socket.socket() as s: s.bind(('127.0.0.1', 0)); return s.getsockname()[1]

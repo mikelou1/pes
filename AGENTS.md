@@ -102,12 +102,12 @@ pes stop
 curl -s http://127.0.0.1:8000/v1/chat/completions -H "Content-Type: application/json" -d '{"messages": [{"role": "user", "content": "Why does it rain? One sentence."}], "reasoning_effort": "low"}'
 ```
 
-Without `"reasoning_effort"`, the model thinks for a long time before it answers.
+Without `"reasoning_effort"`, the model thinks for a long time before it answers. The levels are in `/v1/models` under `reasoning`. If a chat goes on with another level, it is read again once. With `--think-fixed`, requests cannot change the level.
 
 ## 7. Connect a program
 
 - Address: `http://127.0.0.1:8000/v1`, with any key. The name of the model is in `/v1/models`.
-- OpenCode finds it by itself through port 1234. If `pes` is not in its list: it has to be running, port 1234 can be taken, or the settings have a list `enabled_providers` without it. `pes connect` adds the running model, also to that list. Then restart OpenCode. Without a terminal it only shows the file and the lines, so ask the user to run it: it writes only after a yes. `pes connect --remove` undoes it.
+- OpenCode finds it by itself through port 1234. If `pes` is not in its list: it has to be running, port 1234 can be taken, or the settings have a list `enabled_providers` without it. `pes connect` adds the running model, also to that list. Then restart OpenCode. Without a terminal it only shows the file and the lines, so ask the user to run it: it writes only after a yes. It is also needed to choose in OpenCode how long the model thinks. `pes connect --remove` undoes it.
 
 Tell the user the address, how to start `pes` again, and which model and `--ram` you chose.
 

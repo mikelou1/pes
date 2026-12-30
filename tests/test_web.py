@@ -20,7 +20,7 @@ def free():
     with socket.socket() as s: s.bind(('127.0.0.1', 0)); return s.getsockname()[1]
 d = json.load(open(os.path.join(M, 'pes.json'))); P, web.LMSTUDIO = free(), free(); context = 3000; tok = tokens.Tokenizer(os.path.join(M, tokens.WORDS)); S = tok.special; END = d['end_tokens'][0]
 def start(port, **k):
-    f = tempfile.NamedTemporaryFile(delete=False).name; o = argparse.Namespace(model=M, host='127.0.0.1', port=port, context=context, think='low', **{**dict(no_lmstudio=False, no_pictures=False, most=6 * 10 ** 9, normal=(6, 30, 34)), **k}); return web.serve(o, d, tokens, lambda: web.Engine(X, M, f, d['end_tokens'], context), 'test')
+    f = tempfile.NamedTemporaryFile(delete=False).name; o = argparse.Namespace(model=M, host='127.0.0.1', port=port, context=context, think='low', **{**dict(think_fixed=False, no_lmstudio=False, no_pictures=False, most=6 * 10 ** 9, normal=(6, 30, 34)), **k}); return web.serve(o, d, tokens, lambda: web.Engine(X, M, f, d['end_tokens'], context), 'test')
 web.signal.signal = lambda *a: None; threading.Thread(target=start, args=(P,), daemon=True).start(); B, L = f'http://127.0.0.1:{P}', f'http://127.0.0.1:{web.LMSTUDIO}'; ok = tot = 0
 def check(n, c, x=''):
     global ok, tot; ok += bool(c); tot += 1; print(('ok    ' if c else 'WRONG ') + n, '' if c else x, flush=True)
@@ -82,6 +82,14 @@ s2, r2 = post(dict(messages=same + [now], reasoning_effort='low'), quiet + e('Fi
 s, r = post(dict(messages=[old[0], dict(role='user', content='Then without it')]), quiet + e('Fine.'), B=C); check('also right after a refusal', s == 200, r)
 for what, q in (('no list', dict(messages='x')), ('a number', dict(messages=[1])), ('nothing in it', dict(messages=[user()])), ('no messages', {})): s, r = post(q, e('Hm'), B=C); check(f'broken messages ({what}): no crash', s in (200, 400), r)
 eyes = os.path.exists(M + '/vision.bin'); s, r = post(dict(messages=old[:1]), quiet + e('Fine.')); check('the other server takes the picture' if eyes else 'without vision.bin: says how to get it', s == 200 if eyes else s == 400 and 'pes pull' in r['error']['message'], r)
+# ---- how long it thinks: a request may say it, unless --think-fixed
+s, r = get('/v1/models'); check('/v1/models: the levels, and the one without a word', r['data'][0]['reasoning'] == dict(supported=True, effort=list(tokens.LEVELS), default='low'), r['data'][0].get('reasoning')); F_ = free(); threading.Thread(target=start, args=(F_,), kwargs=dict(no_lmstudio=True, think_fixed=True), daemon=True).start(); A_ = f'http://127.0.0.1:{F_}'
+for _ in range(100):
+    try: get('/health', A_); break
+    except OSError: time.sleep(.1)
+def text_of(b, **k): post(dict(messages=U, **k), quiet + e('Fine.'), B=b); return open(SEEN).read().split()[7:]
+same = text_of(B); free_ = {x: text_of(B, reasoning_effort=x) for x in tokens.LEVELS}; check('every level is another text, the default is that of --think', len(set(map(tuple, free_.values()))) == len(tokens.LEVELS) and free_['low'] == same, free_)
+check('--think-fixed: a request cannot change it', all(text_of(A_, **k) == same for k in (dict(reasoning_effort=tokens.LEVELS[-1]), dict(reasoning_effort='none'), dict(chat_template_kwargs=dict(enable_thinking=False)), {})) and get('/v1/models', A_)[1]['data'][0]['reasoning']['effort'] == [])
 Y, LOG = os.path.join(D, 'slow'), os.path.join(D, 'log'); open(Y, 'w').write(f'''#!{sys.executable}
 import os, queue, sys, threading, time
 q = queue.Queue(); threading.Thread(target=lambda: ([q.put(l.split()) for l in sys.stdin], os._exit(0)), daemon=True).start(); print('ready', flush=True)

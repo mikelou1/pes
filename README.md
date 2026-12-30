@@ -108,14 +108,14 @@ pes serve qwen4
 **This first shows all settings** and what they mean for the memory:
 
 ```
-  pes 4   Apple M4, 16 GB
+  pes 5   Apple M4, 16 GB
 > Model       < Qwen4-35B-A3B >      ready
   Memory      < 6 GB >               9.1 GB can be used now, at most 11.4 GB
   Pictures    < on >                 no extra memory
   Context     < 128k tokens >        0.9 GB, 0.44 GB per 64k more
   KV cache    < nvfp4 >              fp16 needs 3.6 times as much
   Quality     < 90% >                lower is faster
-  Thinking    < xhigh >              better answers, but a longer wait
+  Effort      < starts at xhigh >    changing it rereads the chat (slow)
   LM Studio   < yes >                OpenCode can find it by itself
   Port        < 8000 >               http://127.0.0.1:8000/v1
 
@@ -159,7 +159,8 @@ These options work for every model. For the values of `--quality` and `--think` 
 | `--context 32k` | longest text in tokens | as long as `--ram` allows |
 | `--kv nvfp4` | numbers of the KV cache: `nvfp4` (4.5 bpw) or `fp16` (3.6 times larger) | nvfp4 |
 | `--quality 90` | percent of next tokens that should be the same as in the original; lower is faster | 90, for Qwen4 with 4 GB 86 |
-| `--think high` | how long it thinks before the answer. More thinking gives better answers, but you wait longer | the longest |
+| `--think high` | how long it thinks before the answer, if an app does not say it. More thinking gives better answers, but you wait longer | the longest |
+| `--think-fixed` | apps cannot change `--think` | they can |
 | `--port 8000`, `--host 127.0.0.1` | the address | |
 | `--no-pictures` | read only text | it reads pictures, too |
 | `--no-lmstudio` | do not also answer at port 1234, where OpenCode and other programs look for LM Studio | it answers there, too |
@@ -190,6 +191,8 @@ pes connect
 ```
 
 It shows the file and the lines first, and writes only after your yes. The old file is kept next to it, and `pes connect --remove` takes the lines out again. If the model is still missing, restart OpenCode.
+
+`pes connect` also lets you choose in OpenCode how long the model thinks. After a change in the middle of a chat, the chat is read again once. If you added the model with an older version, run `pes connect` again.
 
 For every other program that can use an OpenAI address, enter `http://127.0.0.1:8000/v1` and any key. Tool calls work in the format of the OpenAI API.
 

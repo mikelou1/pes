@@ -90,6 +90,7 @@ def picture(x):
 
 
 WORDS, FAMILY, LONGEST = 'tokenizer.json', 'qwen4', 1 << 20        # file with the tokens, name of the architecture, longest text of the model
+LEVELS = ('none', 'low', 'high', 'xhigh')          # how long it can think, with the names of the OpenAI API
 EFFORT = {'none': 'off', 'minimal': 'off', 'medium': 'high', 'max': 'xhigh'}      # other names for how long it thinks
 TOOLS = ('# Tools\n\nYou may call one or more functions to assist with the user query.\n\nYou are provided with function signatures within <tools></tools> XML tags:\n<tools>\n',
          '</tools>\n\nIf you choose to call a function, use exactly this format:\n', '<function={function-name}>\n<parameter={parameter-name}>\n{parameter-value}\n</parameter>\n</function>\n')

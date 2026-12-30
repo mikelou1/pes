@@ -27,7 +27,7 @@ SETUP = ('Esc quit', '(context full)', '< ')
 
 
 Q, M = model('Qwen4-35B-A3B-HiRound', 'qwen4', 'vision.bin'), os.path.join(T, 'NemoChonk-Nano-95B-A7B-Preview-HiRound')
-t = start(); o = t.screen.text(); print(o); ok('all rows, the bar and the keys', all(row(t, r) for r in ('Model', 'Memory', 'Pictures', 'Context', 'KV cache', 'Quality', 'Thinking', 'LM Studio', 'Port')) and re.search(r'\[#+\|+=+ *:? *\] [\d.]+ / 11\.4 GB', o), o); ok('history stays above it, the cursor is hidden', o.startswith(t.first) and t.screen.hidden, o)
+t = start(); o = t.screen.text(); print(o); ok('all rows, the bar and the keys', all(row(t, r) for r in ('Model', 'Memory', 'Pictures', 'Context', 'KV cache', 'Quality', 'Effort', 'LM Studio', 'Port')) and re.search(r'\[#+\|+=+ *:? *\] [\d.]+ / 11\.4 GB', o), o); ok('history stays above it, the cursor is hidden', o.startswith(t.first) and t.screen.hidden, o)
 t.type('enter'); o = t.read(until='STARTED'); ok('Enter: the section is gone, the command stays', t.code == 0 and re.search(r'^pes serve qwen4 --ram [\d.]+GB --kv nvfp4 --quality 90 --think xhigh --port 8000$', cmd(o)) and not any(x in o for x in SETUP) and clean(t), o)
 v = subprocess.run([sys.executable, '-c', START, *cmd(o).split()[1:]], env=dict(os.environ, PES_MODELS=T, TOTAL='16', FREE='9', USED=''), capture_output=True, text=True).stdout; ok('the command it prints starts the same', 'STARTED' in v and v.strip().split('STARTED')[1] == o.split('STARTED')[1], v + o); t.close()
 
@@ -43,7 +43,7 @@ v = direct('qwen4'); ok('a model without a terminal: starts at once', 'STARTED' 
 
 
 # ---- typed values
-t = start(); t.type('6', 'enter'); ok('memory typed', value(t, 'Memory') == '6 GB' and 'Port' in t.screen.text(), t.screen.text()); t.type('down', 'n', 'down', '3', '2', 'k', 'down', 'fp', 'down', '8', '5', 'down', 'off', 'down', 'no', 'down', '8123'); ok('while it is typed, it shows what is typed', '< 8123_ >' in row(t, 'Port') and 'Enter takes it' in t.screen.text(), t.screen.text()); t.type('enter', 'enter'); o = t.read(until='STARTED'); ok('own answers', cmd(o) == 'pes serve qwen4 --ram 6GB --context 32k --kv fp16 --quality 85 --think off --port 8123 --no-pictures --no-lmstudio' and "'no_pictures': True" in o and "'context': 32768" in o and clean(t), o); t.close()
+t = start(); t.type('6', 'enter'); ok('memory typed', value(t, 'Memory') == '6 GB' and 'Port' in t.screen.text(), t.screen.text()); t.type('down', 'n', 'down', '3', '2', 'k', 'down', 'fp', 'down', '8', '5', 'down', 'off', 'down', 'no', 'down', '8123'); ok('while it is typed, it shows what is typed', '< 8123_ >' in row(t, 'Port') and 'Enter takes it' in t.screen.text(), t.screen.text()); t.type('enter', 'enter'); o = t.read(until='STARTED'); ok('own answers', cmd(o) == 'pes serve qwen4 --ram 6GB --context 32k --kv fp16 --quality 85 --think off --think-fixed --port 8123 --no-pictures --no-lmstudio' and "'think_fixed': True" in o and "'no_pictures': True" in o and "'context': 32768" in o and clean(t), o); t.close()
 t = start(used='8124 1234'); W = []
 def wrong(r, typed, says):
     was = value(t, r); t.type(*typed, 'enter', wait=.05)
@@ -55,14 +55,14 @@ t.type('up', 'down', 'down', 'down', 'down')      # around the end
 for x, says in (('long', 'is not a number'), ('9000k', 'are too many'), ('0', 'is not a number')): wrong('Context', x, says)
 t.type('down'); wrong('KV cache', 'fp8', 'is not possible, write nvfp4 or fp16'); t.type('down')
 for x, says in (('0', 'is not a percentage'), ('abc', 'is not a percentage'), ('101', 'is not a percentage'), ('3', '80 to 92 was measured')): wrong('Quality', x, says)
-t.type('down'); wrong('Thinking', 'max', 'is not possible'); t.type('down'); wrong('LM Studio', 'yes', 'ort 1234 is used by another program'); t.type('down')
+t.type('down'); wrong('Effort', 'max', 'is not possible'); wrong('Effort', 'always max', 'is not possible'); t.type('down'); wrong('LM Studio', 'yes', 'ort 1234 is used by another program'); t.type('down')
 for x, says in (('99999', 'is not a port'), ('x', 'is not a port'), ('8124', 'ort 8124 is used by another program')): wrong('Port', x, says)
 ok('wrong answers: one line each, the value stays', not W, W); o = t.screen.text(); ok('LM Studio has its port: said in its row', value(t, 'LM Studio') == 'no' and 'port 1234 is used' in row(t, 'LM Studio'), o)
 t.type('8125', 'esc'); ok('Esc while typing: the old value', value(t, 'Port') == '8000' and 'Esc quit' in t.screen.text(), t.screen.text()); t.type('8', '1', '2', '7', 'back', '6', 'enter'); ok('a mistake can be taken back', value(t, 'Port') == '8126'); t.type('esc'); t.read(until='stopped'); ok('Esc: ends, and nothing is left on the screen', t.code == 1 and t.screen.text() == t.first.rstrip('\n') + '\n\nstopped' and clean(t), repr(t.screen.text())); t.close()
 
 
 # ---- the arrows, and the limits of the plan
-MB = model(os.path.basename(M), 'mistral5'); t = start(total=48, free=22); ok('both models are here', value(t, 'Model') == 'Qwen4-35B-A3B', t.screen.text()); t.type('up', 'right', 'left', 'down', 'up', 'mistral', 'enter'); ok('to the other model: its own values', value(t, 'Model') == 'Mistral 5 Nano' and value(t, 'Thinking') == 'max' and 'at most 38.6 GB' in row(t, 'Memory'), t.screen.text())
+MB = model(os.path.basename(M), 'mistral5'); t = start(total=48, free=22); ok('both models are here', value(t, 'Model') == 'Qwen4-35B-A3B', t.screen.text()); t.type('up', 'right', 'left', 'down', 'up', 'mistral', 'enter'); ok('to the other model: its own values', value(t, 'Model') == 'Mistral 5 Nano' and value(t, 'Effort') == 'starts at max' and 'at most 38.6 GB' in row(t, 'Memory'), t.screen.text())
 ok('without vision.bin: off, and how to get it', value(t, 'Pictures') == 'off' and 'pes pull mistral5' in row(t, 'Pictures'), t.screen.text()); t.type('down', '12', 'enter', 'down', 'down', 'left', 'left', 'left'); o = t.screen.text(); ok('the context in steps', value(t, 'Context') == '128k tokens' and '0.4 GB, 0.19 GB per 64k more' in row(t, 'Context'), o)
 def bars(t): return re.findall(r'\[([^\]]*)\] ([\d.]+) / ([\d.]+) GB', t.screen.text())[-1], [float(x) for x in re.findall(r'# Core and program ([\d.]+)   \| Experts ([\d.]+)   = KV cache ([\d.]+)', t.screen.text())[-1]]
 (b, used, most), P = bars(t); ok('bar and numbers fit together', used == '12.0' and most == '38.6' and abs(sum(P) - 12) < .11 and abs(len(re.findall('[#|=]', b)) - 12 / 38.6 * len(b)) <= 1 and b.count(':') == 1 and abs(b.index(':') / len(b) - (22 - 2.58) / 38.6) < .04, (b, P)); t.type('down', 'right'); (b, _, _), P2 = bars(t); ok('fp16: 3.6 times the KV cache, taken from the experts', value(t, 'KV cache') == 'fp16' and abs(P2[2] / P[2] - 3.5) < .4 and abs(sum(P2) - 12) < .11 and P2[1] < P[1], (P, P2)); t.type('left')
@@ -79,7 +79,7 @@ for i in range(200):
     total = rnd.choice((8, 16, 24, 32, 48, 128)) * 1.073741824; free = rnd.uniform(.5, total); m = dict(cpu='Apple M9 Ultra', ram_total=int(total * GB), ram_free=int(free * GB), unified=True, gpu=dict(kind='metal', limit=int(total * GB * (2 / 3 if total < 35 else 3 / 4)), piece=int(total * GB / 2))); setup.mac = lambda: m; models.i8mm = lambda: rnd.random() < 2; s = setup.Setup(['--no-gpu'] * (i % 5 == 0) + ['--context', '4k'] * (i % 7 == 0))
     for _ in range(80):
         r = rnd.choice(setup.ROWS); q = rnd.random(); k += 1
-        try: s.step(r, rnd.choice((-1, 1))) if q < .7 else s.take(r, dict(Model=rnd.choice(('qwen4', 'mistral5')), Memory=f'{rnd.uniform(0, 45):.1f}', Pictures='on', Context=f'{rnd.randrange(1, 1200)}k', Quality=str(rnd.randrange(70, 99)), Thinking='low', Port='9000').get(r, 'fp16' if r == 'KV cache' else 'no'))
+        try: s.step(r, rnd.choice((-1, 1))) if q < .7 else s.take(r, dict(Model=rnd.choice(('qwen4', 'mistral5')), Memory=f'{rnd.uniform(0, 45):.1f}', Pictures='on', Context=f'{rnd.randrange(1, 1200)}k', Quality=str(rnd.randrange(70, 99)), Effort=rnd.choice(('low', 'start', 'always high')), Port='9000').get(r, 'fp16' if r == 'KV cache' else 'no'))
         except setup.No as e: ('\n' in str(e) or len(str(e)) > 77) and wrong.append(e)
         try: P = s.plan(); wide = [x for x in (''.join(y for y, _ in l) for _, l in s.lines(width=80)) if len(x.rstrip()) > 80]; wide and wrong.append(wide); assert abs(P['core'] + P['experts'] + P['kv'] - s.ram) < 2e7 or P['core'] + P['experts'] + P['kv'] < s.ram
         except (Refuse, AssertionError, ValueError, StopIteration, KeyError) as e: wrong.append((total, free, r, s.command(), repr(e))); break
@@ -99,7 +99,7 @@ s = setup.Setup(['--ram', '12GB', '--context=256k']); s.model('mistral5'); P = s
 
 
 # ---- what was given, small computers, other states
-t = start('--ram', '6GB', '--port=8127', '--no-pictures', '--think', 'low'); o = t.screen.text(); ok('what stands in the command is where it starts', value(t, 'Memory') == '6 GB' and value(t, 'Port') == '8127' and value(t, 'Pictures') == 'off' and value(t, 'Thinking') == 'low', o); t.type('enter'); o = t.read(until='STARTED'); ok('and it is not there twice', cmd(o) == 'pes serve qwen4 --ram 6GB --kv nvfp4 --quality 90 --think low --port 8127 --no-pictures', o); t.close()
+t = start('--ram', '6GB', '--port=8127', '--no-pictures', '--think', 'low'); o = t.screen.text(); ok('what stands in the command is where it starts', value(t, 'Memory') == '6 GB' and value(t, 'Port') == '8127' and value(t, 'Pictures') == 'off' and value(t, 'Effort') == 'starts at low', o); t.type('enter'); o = t.read(until='STARTED'); ok('and it is not there twice', cmd(o) == 'pes serve qwen4 --ram 6GB --kv nvfp4 --quality 90 --think low --port 8127 --no-pictures', o); t.close()
 t = start('--ram', '4GB', '--no-gpu', '--host', '0.0.0.0'); ok('4 GB: the default of the quality is 86; the address of --host', value(t, 'Quality') == '86%' and 'http://0.0.0.0:8000' in row(t, 'Port'), t.screen.text()); ok('--no-gpu: no pictures, and more room for experts', value(t, 'Pictures') == 'off' and 'need the GPU' in row(t, 'Pictures') and bars(t)[1][0] == 2.2, t.screen.text()); t.type('enter'); o = t.read(until='STARTED'); ok('other options go along', cmd(o).endswith('--no-gpu --host 0.0.0.0') and "'vram': 0" in o, o); t.close()
 for a, says in ((('--ram', '40GB'), 'is too much'), (('--ram', '1GB'), 'needs at least'), (('--ram', 'x'), 'is not a size'), (('--ram', '4GB', '--context', '900k'), 'needs at least'), (('--kv', 'fp8'), 'nvfp4 or fp16'), (('--think', 'x'), '--think is')): t = start(*a); o = t.read(until='Not possible'); ok(f'{" ".join(a)}: says why, and does not start', t.code == 1 and says in o and clean(t), o); t.close()
 F = os.path.join(T, 'free'); open(F, 'w').write('3'); t = start(FREE=F); o = t.screen.text(); ok('too little free memory: starts at the smallest size with a warning', 'macOS swaps' in note(t) and float(value(t, 'Memory')[:-3]) < 4, o); open(F, 'w').write('11'); t.read(until='10.0 GB can be used now', most=8); ok('notices when other programs were closed', '10.0 GB can be used now' in row(t, 'Memory') and not note(t), t.screen.text()); t.close()
@@ -111,6 +111,15 @@ for free, want in ((13.2, '11 GB'), (15, '11.4 GB')): t = start(free=free); ok(f
 t = start(total=8, free=7); t.type('up', 'right'); ok('8 GB of RAM: Mistral is too large and says why', value(t, 'Model') == 'Qwen4-35B-A3B' and 'too large for this computer, which can give' in note(t), t.screen.text()); t.close()
 t = start(total=3, free=2); o = t.read(until='Not possible'); ok('a computer that is too small', t.code == 1 and 'no model fits' in o and clean(t), o); t.close()
 t = start(total=32, free=20, M1='1'); ok('an M1: starts with Mistral', value(t, 'Model') == 'Mistral 5 Nano', t.screen.text()); t.type('up', 'right'); ok('and says why Qwen4 cannot run', 'needs an M2 or newer' in note(t), t.screen.text()); t.close()
+
+
+# ---- effort
+t = start(); t.type(*['down'] * 5); E = []
+for keys, says in (((), 'starts at xhigh'), (('right',), 'always xhigh'), (('right',), 'always high'), (('right', 'right'), 'always off'), (('right',), 'always off'), (('left',) * 9, 'starts at xhigh'), ((*'high', 'enter'), 'always high'), ((*'start', 'enter'), 'starts at xhigh'), ((*'always low', 'enter'), 'always low'), ((*'always', 'enter'), 'always xhigh'), (('right',), 'always high')):
+    t.type(*keys, wait=.03); r = row(t, 'Effort'); value(t, 'Effort') == says and ('! changing it rereads the chat (slow)' in r) == says.startswith('starts') and ("apps can't change it" in r) == says.startswith('always') or E.append((keys, r))
+ok('the effort: free or fixed, with the arrows and typed', not E, E); t.type('enter'); o = t.read(until='STARTED'); ok('fixed: the command says so', '--think high --think-fixed --port' in cmd(o) and "'think_fixed': True" in o, o); t.close()
+t = start('--ram', '6GB', '--think', 'low', '--think-fixed'); ok('--think-fixed: starts there', value(t, 'Effort') == 'always low', t.screen.text()); t.type(*['down'] * 5, *['left'] * 5, wait=.03); ok('and becomes free at the highest level', '> Effort' in t.screen.text() and value(t, 'Effort') == 'starts at xhigh', t.screen.text()); t.close()
+t = start(NO_COLOR=''); o = t.screen.text(); ok('the warning is red', '31' in t.screen.colors and '! ' not in o and 'changing it rereads' in o, o); t.close()
 
 
 # ---- windows

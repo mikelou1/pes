@@ -90,9 +90,10 @@ def insert(t, n, name, value):
     piece = (inner + body + ',' * more + '\n' if own else '\n' + inner + body + (',\n' + inner if more else '\n' + outer)).replace('\n', nl); return t[:i] + piece + t[i:], piece, i
 
 
-def entry(model, port, host, context, pictures):
+def entry(model, port, host, context, pictures, effort=None):
+    """effort: the levels to choose from, [] if the server does not let anyone choose, None if it does not say"""
     known = next((M['name'] for M in models.MODELS.values() if model in M['repo']), model)
-    return dict(name='pes', package='@opencode/ai/providers/openai-compatible', settings=dict(baseURL=f'http://{host}:{port}/v1'), models={model: dict(name=known, capabilities=dict(tools=True, input=['text'] + ['image'] * pictures, output=['text']), limit=dict(context=context, output=min(32768, context // 2)))})
+    return dict(name='pes', package='@opencode/ai/providers/openai-compatible', settings=dict(baseURL=f'http://{host}:{port}/v1'), models={model: dict(name=known, capabilities=dict(tools=True, input=['text'] + ['image'] * pictures, output=['text'], **({} if effort is None else dict(reasoning=dict(supported=True, effort=effort)))), limit=dict(context=context, output=min(32768, context // 2)))})
 
 
 def without(d):
@@ -274,7 +275,7 @@ def main(args):
     host = '127.0.0.1' if r['host'] in ('0.0.0.0', 'localhost', '') else r['host']; port = r['ports'][0]
     try:
         with urllib.request.build_opener(urllib.request.ProxyHandler({})).open(f'http://{host}:{port}/v1/models', timeout=5) as h: m = json.load(h)['data'][0]
-        e = entry(m['id'], port, host, int(m['context_length']), 'image' in m['architecture']['input_modalities'])
+        e = entry(m['id'], port, host, int(m['context_length']), 'image' in m['architecture']['input_modalities'], L := (m.get('reasoning') or {}).get('effort'))
     except (OSError, ValueError, KeyError, IndexError, TypeError): raise Refuse(f'{r["name"]} at port {port} does not answer yet. Try again when it says Ready.')
     V = versions(); early = [v for v in V if v[:1].isdigit() and int(v.split('.')[0]) < 2]
     if early: raise Refuse(f'OpenCode {early[0]} is here, and its settings have another format. Update it to version 2, then try again.')
@@ -293,7 +294,7 @@ def main(args):
         for x in off: N[x] = leave(N[x], OFF); print(f'OpenCode hides the providers on a list in {short(x)}. pes goes out there:'); shown(listed(OFF), '-', color.no)
     except Refuse as x: raise Refuse(f'{short(f)}: {x}. Nothing was changed.')
     start = f'pes serve {next((k for k, M in models.MODELS.items() if m["id"] in M["repo"]), None) or shlex.quote(r["model"])} --port {port}'
-    print(f'\nIt is for port {port} and a text length of {m["context_length"]:,} tokens. After a change of either, run pes connect again.' + (f'\nOpenCode also finds pes as LM Studio, at port {options.LMSTUDIO}, so the model will be there twice. With pes serve --no-lmstudio it is there only as pes.' if studio and options.LMSTUDIO in r['ports'] else '') + ('' if V else '\nOpenCode was not found on this Mac. It will use the entry once it is here.'))
+    print(f'\nIt is for port {port} and a text length of {m["context_length"]:,} tokens. ' + (f'The effort can be changed in OpenCode: {", ".join(L)}. ' if L else '' if L is None else f'The effort is always {m["reasoning"]["default"]}. ') + 'After a change of these settings, run pes connect again.' + (f'\nOpenCode also finds pes as LM Studio, at port {options.LMSTUDIO}, so the model will be there twice. With pes serve --no-lmstudio it is there only as pes.' if studio and options.LMSTUDIO in r['ports'] else '') + ('' if V else '\nOpenCode was not found on this Mac. It will use the entry once it is here.'))
     if not asked('Write this?'): return
     kept = save([(x, T[x], N[x], Q[x]) for x in N if N[x] != T[x]])
     print(color.ready('Done.') + ' Choose the model in OpenCode (/models). If it is not there, restart OpenCode.' + old(kept) + '\nIt has to be running: ' + color.copy(start) + '\nTake it out again with: ' + color.copy('pes connect --remove'))

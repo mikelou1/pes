@@ -3,10 +3,10 @@ import argparse, importlib.util, json, os, signal, socket, time
 import color, models, options, pull
 from computer import GB, GIB, Refuse, mac
 from memory import ram_budget, usual
-from section import BOLD, CORE, EXPERTS, GREEN, KV, PLAIN, SIDE, YELLOW, Section, bar, names
+from section import BOLD, CORE, EXPERTS, GREEN, KV, PLAIN, SIDE, YELLOW, Section, bar, names, warn
 
 LENGTHS = [1 << i for i in range(13, 21)]       # the steps of the context
-ROWS = ('Model', 'Memory', 'Pictures', 'Context', 'KV cache', 'Quality', 'Thinking', 'LM Studio', 'Port')
+ROWS = ('Model', 'Memory', 'Pictures', 'Context', 'KV cache', 'Quality', 'Effort', 'LM Studio', 'Port')
 
 
 class No(Exception):
@@ -36,11 +36,12 @@ class Setup:
             if v is None: continue
             try: setattr(s, name[2:], f(v))
             except argparse.ArgumentTypeError as e: raise Refuse(f'{name}: {e}.')
-        for name, k in (('--no-pictures', 'pictures'), ('--no-lmstudio', 'studio')):
-            if name in s.args: s.args.remove(name); setattr(s, k, False)
+        s.fixed = False
+        for name, k, v in (('--no-pictures', 'pictures', False), ('--no-lmstudio', 'studio', False), ('--think-fixed', 'fixed', True)):
+            if name in s.args: s.args.remove(name); setattr(s, k, v)
         if s.kv not in models.MODELS[s.k]['kv']: raise Refuse(f'--kv is {" or ".join(models.MODELS[s.k]["kv"])}.')
         if s.think and not any(s.think in M['think'] for M in models.MODELS.values()): raise Refuse(f'--think is {" or ".join(models.MODELS[s.k]["think"])}.')
-        s.think = s.think if s.think in models.MODELS[s.k]['think'] else models.MODELS[s.k]['think'][-1]; s.ram = s.ram or s.start(); s.plan()      # says why, if something that was given is not possible
+        s.think = s.think if s.think in models.MODELS[s.k]['think'] else models.MODELS[s.k]['think'][-1]; s.first = models.MODELS[s.k]['think'][-1] if s.fixed else s.think; s.ram = s.ram or s.start(); s.plan()      # says why, if something that was given is not possible
 
     def given(s, name):
         for i, x in enumerate(s.args):
@@ -85,7 +86,8 @@ class Setup:
     def model(s, k):
         """Changes the model. Values that it does not have, or that do not fit, go back to the usual ones"""
         s.k = k; M = models.MODELS[k]
-        if s.think not in M['think']: s.think = M['think'][-1]
+        if s.first not in M['think']: s.first = M['think'][-1]
+        if s.think not in M['think']: s.think = M['think'][-1] if s.fixed else s.first
         if s.quality and not M['quality'][0] <= s.quality <= M['quality'][1] and s.ram: s.quality = None
         if not s.works(): s.ram = max(s.ram, s.least(context=None))
         if not s.works(): s.context = None
@@ -121,13 +123,15 @@ class Setup:
             lo, hi = M['quality']; q = s.quality or models.quality(s.k, s.ram); n = min(max((int(q) if q == int(q) or by < 0 else int(q)) + (by if q == int(q) else by > 0), lo), hi)
             if n == q: raise No(f'{lo} to {hi} was measured')
             s.quality = n
-        elif row == 'Thinking': s.think = near(list(M['think']), s.think)
+        elif row == 'Effort': s.fixed, s.think = near(s.efforts(), (s.fixed, s.think))
         elif row == 'LM Studio': s.door(not s.studio)
         elif row == 'Port':
             p = s.port + by
             while 1023 < p < 65536 and taken(p): p += by
             if not 1023 < p < 65536: raise No('there is no free port in this direction')
             s.port = p
+
+    def efforts(s): return [(False, s.first)] + [(True, x) for x in models.MODELS[s.k]['think'][::-1]]      # (requests cannot change it, how long it thinks)
 
     def cache(s, kv):
         if not s.works(kv=kv): p = s.works(kv=kv, context=None); raise No(f'with {kv}, {gb(s.ram)} GB have room for ' + (f'{short(p["context"])} tokens only' if p else 'no text at all'))
@@ -172,7 +176,7 @@ class Setup:
                 q = options.percent(t.rstrip('%')); lo, hi = M['quality']
                 if not lo <= q <= hi: raise No(f'{lo} to {hi} was measured')
                 s.quality = q
-            elif row == 'Thinking': s.think = one_of(list(M['think']))
+            elif row == 'Effort': s.fixed, s.think = (False, s.first) if t[:2] == 'st' else (True, one_of(list(M['think'])) if (t := t[6:].strip() if t[:6] == 'always' else t) else M['think'][-1])
             elif row == 'LM Studio': s.door(one_of(['yes', 'no', 'on', 'off']) in ('yes', 'on'))
             elif row == 'Port':
                 p = options.port(t)
@@ -190,7 +194,7 @@ class Setup:
             (f'{short(P["context"])} tokens', [(f'{gb(P["kv"])} GB, {each * 65536 / GB:.2f} GB per 64k more' + ('' if s.context else ' (the most)'), PLAIN)]),
             (s.kv, [(f'fp16 needs {ratio} times as much' if s.kv != 'fp16' else f'nvfp4 needs {ratio} times less', PLAIN)]),
             (f'{q:g}%', [('lower is faster' if P['top1'] is None or P['top1'] >= q - .05 else f'{P["top1"]:.1f}% is the most with this memory', PLAIN)]),
-            (s.think, [('better answers, but a longer wait' if s.think == M['think'][-1] else 'answers at once' if s.think == 'off' else 'higher is better, but a longer wait', PLAIN)]),
+            (f'{"always" if s.fixed else "starts at"} {s.think}', [("apps can't change it", PLAIN)] if s.fixed else warn('changing it rereads the chat (slow)')),
             ('yes' if s.studio else 'no', [('OpenCode can find it by itself' if s.studio else f'port {options.LMSTUDIO} is used by another program' if s.closed else 'for OpenCode: pes connect', PLAIN)]),
             (str(s.port), [(f'http://{s.host()}:{s.port}/v1', PLAIN)])]
         L = [(3, [(f'  {models.program()}   {s.m["cpu"]}, {s.m["ram_total"] / GIB:.0f} GB', SIDE)])]
@@ -232,7 +236,7 @@ class Setup:
 
     def command(s):
         """All values as options"""
-        q = s.quality or models.quality(s.k, s.ram); return ['--ram', f'{s.ram / GB:g}GB'] + (['--context', short(s.context) if s.context % 1024 == 0 and s.context < 1 << 20 else str(s.context)] if s.context else []) + ['--kv', s.kv, '--quality', f'{q:g}', '--think', s.think, '--port', str(s.port)] + ['--no-pictures'] * (not s.pictures) + ['--no-lmstudio'] * (not s.studio and not s.closed) + s.args
+        q = s.quality or models.quality(s.k, s.ram); return ['--ram', f'{s.ram / GB:g}GB'] + (['--context', short(s.context) if s.context % 1024 == 0 and s.context < 1 << 20 else str(s.context)] if s.context else []) + ['--kv', s.kv, '--quality', f'{q:g}', '--think', s.think] + ['--think-fixed'] * s.fixed + ['--port', str(s.port)] + ['--no-pictures'] * (not s.pictures) + ['--no-lmstudio'] * (not s.studio and not s.closed) + s.args
 
 
 def mac_free(m):

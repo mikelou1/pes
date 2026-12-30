@@ -4,7 +4,7 @@ import os, re, select, shutil, sys, termios, threading
 import color
 from computer import Refuse
 
-PLAIN, SIDE, BOLD, YELLOW, GREEN, CORE, EXPERTS, KV = '', '2', '1', '33', '32', '36', '94', '35'      # the last three: what is in memory, the same everywhere
+PLAIN, SIDE, BOLD, YELLOW, GREEN, RED, CORE, EXPERTS, KV = '', '2', '1', '33', '32', '31', '36', '94', '35'      # the last three: what is in memory, the same everywhere
 
 
 def able():
@@ -85,6 +85,9 @@ class Section:
             if c in '\x7f\b': return 'back'
             if c == '\x04': return 'esc'
             if c.isprintable(): return c
+
+
+def warn(t): return [(t if color.on(sys.stdout) else '! ' + t, RED)]      # a disadvantage of what was chosen
 
 
 def bar(width, whole, parts, mark=None):

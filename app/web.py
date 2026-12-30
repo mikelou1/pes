@@ -118,14 +118,14 @@ def functions(d):
     return ([] if want == 'none' else out), (None if want == 'required' else '')
 
 
-def request(form, tok, d, is_chat, think, context, sampling, said=None):
-    """What a request asks for -> token ids, settings, stop texts, the reader of the answer."""
+def request(form, tok, d, is_chat, think, context, sampling, said=None, fixed=False):
+    """fixed: a request cannot change how long it thinks. What a request asks for -> token ids, settings, stop texts, the reader of the answer."""
     if not isinstance(d, dict): raise Bad('the request must be a JSON object')
     for k in ('functions', 'logprobs', 'audio'):
         if d.get(k): raise Bad(f'{k} is not supported', param=k)
     if (d.get('response_format') or {}).get('type', 'text') != 'text': raise Bad('response_format is not supported', param='response_format')
     if number(d, 'n', 1, 1, 1, int) != 1: raise Bad('n must be 1', param='n')
-    effort, pics, tools = d.get('reasoning_effort') or ('none' if (d.get('chat_template_kwargs') or {}).get('enable_thinking') is False else think), [], []
+    effort, pics, tools = think if fixed else d.get('reasoning_effort') or ('none' if (d.get('chat_template_kwargs') or {}).get('enable_thinking') is False else think), [], []
     if is_chat:
         m = d.get('messages'); tools, call = functions(d)
         if not isinstance(m, list) or not m or not all(isinstance(x, dict) for x in m): raise Bad('messages must be a list with at least one message', param='messages')
@@ -193,7 +193,7 @@ def serve(o, d, form, engine, ready):
     def about(path):
         """What other programs ask for before the first question. The fields are those of the OpenAI API, llama-server and LM Studio."""
         kinds = ['text'] + ['image'] * sees
-        if path in ('/v1/models', '/models'): return dict(object='list', data=[dict(id=name, object='model', created=born, owned_by='pes', max_model_len=o.context, context_length=o.context, architecture=dict(input_modalities=kinds, output_modalities=['text']), meta=dict(n_ctx=o.context, n_ctx_train=form.LONGEST, size=size))])
+        if path in ('/v1/models', '/models'): return dict(object='list', data=[dict(id=name, object='model', created=born, owned_by='pes', max_model_len=o.context, context_length=o.context, architecture=dict(input_modalities=kinds, output_modalities=['text']), reasoning=dict(supported=True, effort=[] if o.think_fixed else list(form.LEVELS), default=o.think), meta=dict(n_ctx=o.context, n_ctx_train=form.LONGEST, size=size))])
         if path in ('/', '/health', '/v1/health'): return dict(status='ok', model=name, context=o.context)
         if path == '/stats': return live.stats(engine, o, name)
         if path == '/props': return dict(default_generation_settings=dict(n_ctx=o.context, params=d['sampling']), total_slots=1, model_path=name, model_alias=name, modalities=dict(vision=sees, audio=False), chat_template_caps=dict(supports_tools=True, supports_tool_calls=True, supports_parallel_tool_calls=True, supports_system_role=True), build_info='pes', is_sleeping=False)
@@ -221,7 +221,7 @@ def serve(o, d, form, engine, ready):
                 if n > 64 << 20: return s.error(413, 'the request is too large')
                 r = json.loads(s.rfile.read(n))
                 if blind and unseen(r): raise Bad(f'this server reads only text: {blind}')
-                ids, g, stop, reader = request(form, tok, r, is_chat, o.think, o.context, d['sampling'], said.get)
+                ids, g, stop, reader = request(form, tok, r, is_chat, o.think, o.context, d['sampling'], said.get, o.think_fixed)
             except Bad as e: return s.error(400, str(e), **e.more)
             except (ValueError, AttributeError): return s.error(400, 'the request is not valid JSON')
             Out(s, r, is_chat, ids, g, reader, stop).run()
