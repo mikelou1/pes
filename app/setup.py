@@ -29,7 +29,7 @@ class Setup:
     def __init__(s, args):
         s.args, s.plans, s.m, s.read = [x for x in args if x != '--accept-license'], {}, mac(), time.time(); s.now, s.hard = ram_budget(s.m, None); s.now = max(0, s.now); K = list(models.MODELS); fits = [k for k in K if not s.cannot(k)]
         if not fits: raise Refuse(f'no model fits into the {gb(s.hard)} GB that this computer can give.' if not all(map(models.chip, K)) else f'{models.MODELS[K[0]]["name"]} {models.chip(K[0])}.')
-        s.k = ([k for k in fits if models.state(k) == 'ready'] or fits)[0]; s.ram = None; s.context = s.quality = None; s.kv, s.think, s.pictures, s.studio = options.KV, None, True, not taken(options.LMSTUDIO); s.port = next(p for p in range(options.PORT, 65536) if not taken(p)); s.closed = not s.studio
+        s.k = ([k for k in fits if models.state(k) == 'ready'] or fits)[0]; s.ram = None; s.context = s.quality = None; s.kv, s.think, s.pictures, s.studio = options.KV, None, True, not taken(options.LMSTUDIO); s.port = next(p for p in range(options.PORT, 65536) if not taken(p)); s.closed = not s.studio; s.seen = None
         for name, f in (('--ram', options.size), ('--context', options.tokens), ('--kv', str), ('--quality', options.percent), ('--think', str), ('--port', options.port)):      # what was given is where the section starts
             v = s.given(name)
             if v is None: continue
@@ -74,7 +74,14 @@ class Setup:
             else: a = c
         return b * 10 ** 8
 
-    def start(s): return max(min(s.now, s.hard) // 10 ** 8 * 10 ** 8, s.least(context=s.context))
+    def start(s):
+        """The usual memory: leaves 1 GB of what is free, because that changes all the time"""
+        n = ram_budget({**s.m, 'ram_free': s.m['ram_free'] - GB}, None)[0]; one = 10 ** 8 if n >= s.hard else GB // 2; return max(n // one * one, s.least(context=s.context))
+
+    def over(s):
+        """Is it more than can be used now? What was fine when it was chosen may be up to half a GB too much later"""
+        if s.ram != s.seen: s.seen, s.much = s.ram, s.ram > s.now
+        return s.ram > s.now + (0 if s.much else GB // 2)
 
     def model(s, k):
         """Changes the model. Values that it does not have, or that do not fit, go back to the usual ones"""
@@ -104,8 +111,10 @@ class Setup:
             if s.blind(): raise No(s.blind())
             s.pictures = not s.pictures
         elif row == 'Context':
-            most = s.plan(context=None)['context']; L = [n for n in LENGTHS if n < most] + [None]; at = s.context if s.context in L else None if s.context is None or s.context >= most else next(n for n in L if n is None or n > s.context)
-            if by < 0 and s.context == L[0]: raise No(f'{short(L[0])} tokens is the shortest')
+            P = s.works(context=None); most = P['context'] if P else s.context      # without P not even the shortest usual text fits, only the one that was given
+            if by < 0 and (s.context or most) <= LENGTHS[0]: raise No(f'{short(s.context or most)} tokens is the shortest')
+            if not P: raise No(f'{short(most)} tokens is all that fits into {gb(s.ram)} GB')
+            L = [n for n in LENGTHS if n < most] + [None]; at = s.context if s.context in L else None if s.context is None or s.context >= most else next(n for n in L if n is None or n > s.context)
             if by > 0 and s.context is None: raise No(f'{short(most)} tokens is ' + ('the longest text of this model' if most >= models.LONGEST else f'all that fits into {gb(s.ram)} GB' + (' with fp16' if s.kv == 'fp16' else '')))
             s.context = at if by > 0 and at != s.context else near(L, at)
         elif row == 'KV cache': s.cache(next(x for x in M['kv'] if x != s.kv))
@@ -131,7 +140,7 @@ class Setup:
 
     def blind(s):
         """Why this model reads only text, or ''"""
-        return f'vision.bin is missing. Get it with: pes pull {s.k}' if models.state(s.k) == 'ready' and not os.path.exists(os.path.join(models.folder(s.k), 'vision.bin')) else 'pictures need the GPU, and --no-gpu turns it off' if '--no-gpu' in s.args else ''
+        return f'vision.bin is missing: pes pull {s.k}' if models.state(s.k) == 'ready' and not os.path.exists(os.path.join(models.folder(s.k), 'vision.bin')) else 'they need the GPU, and --no-gpu is set' if '--no-gpu' in s.args else ''
 
     # ---- a value that was typed
     def take(s, row, t):
@@ -156,7 +165,7 @@ class Setup:
                 if yes and s.blind(): raise No(s.blind())
                 s.pictures = yes
             elif row == 'Context':
-                n = options.tokens(str(int(float(t[:-1]) * (1 << 20))) if t[-1:] == 'm' and t[:-1].replace('.', '', 1).isdigit() else t); most = s.plan(context=None)['context']
+                n = options.tokens(str(int(float(t[:-1]) * (1 << 20))) if t[-1:] == 'm' and t[:-1].replace('.', '', 1).isdigit() else t); most = (s.works(context=None) or s.plan())['context']
                 if n > most: raise No(f'{n:,} tokens are too many, {gb(s.ram)} GB have room for {short(most)}' if most < models.LONGEST else f'{short(most)} tokens is the longest text of this model')
                 s.context = n
             elif row == 'KV cache': s.cache(one_of(list(M['kv'])))
@@ -174,22 +183,22 @@ class Setup:
 
     # ---- the section
     def lines(s, at=0, typed='', note='', width=100):
-        M, P = models.MODELS[s.k], s.plan(); state = models.state(s.k); q = s.quality or models.quality(s.k, s.ram); each = M['kv'][s.kv]; ratio = f'{M["kv"]["fp16"] / M["kv"]["nvfp4"]:.1f}'; used = P['core'] + P['experts'] + P['kv']; over = s.ram > s.now
+        M, P = models.MODELS[s.k], s.plan(); state = models.state(s.k); q = s.quality or models.quality(s.k, s.ram); each = M['kv'][s.kv]; ratio = f'{M["kv"]["fp16"] / M["kv"]["nvfp4"]:.1f}'; used = P['core'] + P['experts'] + P['kv']; over = s.over()
         eyes = s.pictures and not s.blind(); V = [
             (M['name'], [('ready', GREEN)] if state == 'ready' else [('download not complete' if state else f'{M["gb"]} GB to download', PLAIN)]),
             (f'{s.ram / GB:g} GB', [(f'{gb(min(s.now, s.hard) // 10 ** 8 * 10 ** 8)} GB can be used now, at most {gb(s.hard // 10 ** 8 * 10 ** 8)} GB', YELLOW if over else PLAIN)]),
             ('on' if eyes else 'off', [('' if not eyes else f'{M["look"]:g} GB more, only while it looks at one' if M['look'] else 'no extra memory', PLAIN)] if not s.blind() else [(s.blind(), PLAIN)]),
-            (f'{short(P["context"])} tokens', [(f'{gb(P["kv"])} GB, {each * 65536 / GB:.2f} GB for each 64k more' + ('' if s.context else ' (as long as fits)'), PLAIN)]),
+            (f'{short(P["context"])} tokens', [(f'{gb(P["kv"])} GB, {each * 65536 / GB:.2f} GB per 64k more' + ('' if s.context else ' (the most)'), PLAIN)]),
             (s.kv, [(f'fp16 needs {ratio} times as much' if s.kv != 'fp16' else f'nvfp4 needs {ratio} times less', PLAIN)]),
             (f'{q:g}%', [('lower is faster' if P['top1'] is None or P['top1'] >= q - .05 else f'{P["top1"]:.1f}% is the most with this memory', PLAIN)]),
-            (s.think, [('better answers, but a longer wait' if s.think == M['think'][-1] else 'answers at once' if s.think == 'off' else 'more gives better answers, but a longer wait', PLAIN)]),
+            (s.think, [('better answers, but a longer wait' if s.think == M['think'][-1] else 'answers at once' if s.think == 'off' else 'higher is better, but a longer wait', PLAIN)]),
             ('yes' if s.studio else 'no', [('OpenCode can find it by itself' if s.studio else f'port {options.LMSTUDIO} is used by another program' if s.closed else 'for OpenCode: pes connect', PLAIN)]),
             (str(s.port), [(f'http://{s.host()}:{s.port}/v1', PLAIN)])]
         L = [(3, [])]
         for i, (r, (v, more)) in enumerate(zip(ROWS, V)):
             v = f'< {typed}_ >' if i == at and typed else f'< {v} >'; L.append((0 if i == at else 1, [('> ' if i == at else '  ', BOLD), (f'{r:12}', BOLD if i == at else PLAIN), (f'{v:21}  ', BOLD if i == at else PLAIN)] + more))
         parts = [('Core', P['core'], CORE, '#'), ('Experts', P['experts'], EXPERTS, '|'), ('KV cache', P['kv'], KV, '=')]; end = f' {gb(used)} / {gb(s.hard // 10 ** 8 * 10 ** 8)} GB' + ('' if s.now >= s.hard else '   : now')
-        if over and not note: note = f'Only {gb(s.now)} GB can be used right now. With more, macOS swaps out other programs, and everything gets slow.'; tone = YELLOW
+        if over and not note: note = f'Only {gb(s.now // 10 ** 8 * 10 ** 8)} GB can be used now. With more, macOS swaps and gets slow.'; tone = YELLOW
         else: tone = PLAIN
         if not note and used < s.ram - .05 * GB: note = f'{gb(used)} GB are enough, more has no effect.' if P['all'] else f'Only {gb(used)} GB can be used, because the GPU takes no more in one piece.'
         return L + [(3, []), (0, [('  ', PLAIN)] + bar(max(10, min(50, width - len(end) - 6)), s.hard, [(b, c, x) for _, b, c, x in parts], s.now) + [(end, PLAIN)]), (1, [('  ', PLAIN)] + names(parts, '(when the context is full)')), (1, [(f'  {note}', tone)] if note else []), (3, []), (2, [('  Enter takes it   Esc keeps the old value' if typed else '  up/down row   left/right change   or type a value   Enter start   Esc quit', SIDE)])]

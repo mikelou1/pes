@@ -109,7 +109,7 @@ pes serve qwen4 --ram 6GB
 > Model       < Qwen4-35B-A3B >      ready
   Memory      < 6 GB >               9.1 GB can be used now, at most 11.4 GB
   Pictures    < on >                 no extra memory
-  Context     < 128k tokens >        0.9 GB, 0.44 GB for each 64k more
+  Context     < 128k tokens >        0.9 GB, 0.44 GB per 64k more
   KV cache    < nvfp4 >              fp16 needs 3.6 times as much
   Quality     < 90% >                lower is faster
   Thinking    < xhigh >              better answers, but a longer wait
