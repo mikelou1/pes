@@ -14,7 +14,7 @@ if os.environ.get('DEAF'): time.sleep(60)
 SERVE = f'''import argparse, json, os, signal, sys, types; sys.path.insert(0, {R + "/app"!r}); import web; web.LMSTUDIO = int(sys.argv[3])
 form = types.SimpleNamespace(WORDS='', LONGEST=1 << 20, FAMILY='x', Tokenizer=lambda f: None); f = sys.argv[1]; d = json.load(open(f + '/pes.json')); open(f + '/settings', 'w').close()
 if os.environ.get('DEAF'): real = signal.signal; signal.signal = lambda s, h: real(s, signal.SIG_IGN if s == signal.SIGTERM else h)
-import pes, models; models.find, models.foreign = lambda x: (x, None), lambda f: False; o = argparse.Namespace(model=f, host='127.0.0.1', port=int(sys.argv[2]), context=5000, think='low')
+import pes, models; models.find, models.foreign = lambda x: (x, None), lambda f: False; o = argparse.Namespace(model=f, host='127.0.0.1', port=int(sys.argv[2]), context=5000, think='low', no_lmstudio=bool(os.environ.get('ALONE')), no_pictures=False)
 pes.engine = lambda args: types.SimpleNamespace(main=lambda *a: web.serve(o, d, form, lambda: web.Engine({ENGINE!r}, f, f + '/settings', d['end_tokens'], 5000), 'test')); sys.argv = ['pes', 'serve', f]
 pes.main()'''
 
@@ -49,7 +49,10 @@ def typed(answers, *a):
 
 try:
     c, o = pes('stop'); ok('nothing runs: says so, exit code 0', c == 0 and o == 'No pes serve is running.\n', o); ok('and leaves nothing behind', not os.path.exists(H + '/.pes'))
-    p, a, b, e = serve(); r = notes()[0]; ok('serve leaves a note with process, start, port and model', (r['pid'], r['ports'], r['name'], r['model'], r['engine'][0]) == (p.pid, [a, b], 'Qwen4-35B-A3B', M[0], e) and r['born'] > 1.7e15, r); ok('and says how to stop it', 'pes stop' in p.said, p.said)
+    p, a, b, e = serve(); r = notes()[0]; ok('serve leaves a note with process, start, port and model', (r['pid'], r['ports'], r['name'], r['model'], r['engine'][0]) == (p.pid, [a, b], 'Qwen4-35B-A3B', M[0], e) and r['born'] > 1.7e15, r); ok('and says how to stop it', 'pes stop' in p.said, p.said); said = p.stdout.readline(); ok('and that programs which look for LM Studio can find it, else pes connect', 'can find it by themselves. If it is not in the list of OpenCode: pes connect' in said, said)
+    q, c, d, _ = serve(M[1], ALONE='1'); said = q.stdout.readline(); L = [x for x in notes() if x['pid'] == q.pid]
+    with socket.socket() as s: s.settimeout(1); away = s.connect_ex(('127.0.0.1', d))
+    ok('--no-lmstudio: only its own port', L[0]['ports'] == [c] and away and said == 'For OpenCode: pes connect\n', str(L) + said); q.terminate(); q.wait()
     c, o = pes('list'); L = [l.split(None, 3) for l in o.splitlines()]; ok('pes list: the same four columns, running instead of ready', L[0][:2] == ['qwen4', 'running'] and L[0][3] == M[0] and L[1][1] == 'ready', o)
     t = time.time(); c, o = pes('stop'); m = re.fullmatch(r'Stopped Qwen4-35B-A3B at port (\d+)\. It held ([\d.]+) GB of memory\.\n', o); ok(f'stop: model, port and memory ({time.time() - t:.1f} s)', c == 0 and m and int(m[1]) == a and .3 <= float(m[2]) < .5, o); ok('both processes ended, normally', p.wait(5) == 0 and 'stopped' in p.stdout.read() and not there(e)); ok('no note is left', notes() == [])
     c, o = pes('list'); ok('pes list: ready again', o.split()[1] == 'ready', o); c, o = pes('stop', '--port', '8000'); ok('with a port and nothing running: the same words', c == 0 and o == 'No pes serve is running.\n', o)

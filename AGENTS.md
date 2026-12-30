@@ -101,7 +101,7 @@ Without `"reasoning_effort"`, the model thinks for a long time before it answers
 ## 7. Connect a program
 
 - Address: `http://127.0.0.1:8000/v1`, with any key. The name of the model is in `/v1/models`.
-- OpenCode finds it by itself through port 1234. If that port is taken, `pes connect` can add the running model to its settings. Without a terminal it only shows the file and the lines. Ask the user to run it, because it writes only after a yes. `pes connect --remove` undoes it.
+- OpenCode finds it by itself through port 1234. If `pes` is not in its list: it has to be running, port 1234 can be taken, or the settings have a list `enabled_providers` without it. `pes connect` adds the running model, also to that list. Then restart OpenCode. Without a terminal it only shows the file and the lines, so ask the user to run it: it writes only after a yes. `pes connect --remove` undoes it.
 
 Tell the user the address, how to start `pes` again, and which model and `--ram` you chose.
 

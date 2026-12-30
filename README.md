@@ -133,6 +133,7 @@ These options work for every model. For the values of `--quality` and `--think` 
 | `--quality 90` | percent of next tokens that should be the same as in the original; lower is faster | 90, for Qwen4 with 4 GB 86 |
 | `--think high` | how long it thinks before the answer. More thinking gives better answers, but you wait longer | the longest |
 | `--port 8000`, `--host 127.0.0.1` | the address | |
+| `--no-lmstudio` | do not also answer at port 1234, where OpenCode and other programs look for LM Studio | it answers there, too |
 | `--dry-run` | only show what would go into memory | |
 
 `--ram` and `--quality` do not conflict: `--ram` says how much memory there is, and `--quality` how much of the SSD is used to make up for the rest. If the quality cannot be reached with this memory, `pes` takes the best it can and says so. If you ask for less than was ever measured, for example 3, it takes the lowest one that was measured.
@@ -153,13 +154,13 @@ If several are running, it asks which one, or takes the one you name with `--por
 
 Start `pes serve`, then OpenCode. The model is in its list without any setting, because `pes` also answers at the address where OpenCode looks for LM Studio (port 1234, if it is free). It learns from there how long a text can be, and that tools and pictures work.
 
-If port 1234 is taken, you can add the running model to the settings of OpenCode (version 2):
+**If `pes` is not in the list:** it has to be running. Some settings of OpenCode have a list `enabled_providers`, and then only the names on it are shown. This adds the running model under the name `pes`, also to that list (OpenCode 2):
 
 ```bash
 pes connect
 ```
 
-It shows the file and the lines first, and writes only after your yes. The old file is kept next to it, and `pes connect --remove` takes the lines out again.
+It shows the file and the lines first, and writes only after your yes. The old file is kept next to it, and `pes connect --remove` takes the lines out again. If the model is still missing, restart OpenCode.
 
 For every other program that can use an OpenAI address, enter `http://127.0.0.1:8000/v1` and any key. Tool calls work in the format of the OpenAI API.
 

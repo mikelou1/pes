@@ -3,8 +3,7 @@ What differs between models (chat format, tool calls, thinking) is in the tokens
 import collections, http.server, json, os, random, select, signal, socket, subprocess, sys, threading, time, uuid
 from computer import Refuse
 import color, running, update
-
-LMSTUDIO = 1234                                    # programs such as OpenCode look for LM Studio at this port, and ask it for context, tools and pictures
+from options import LMSTUDIO
 
 
 class Bad(Exception):
@@ -290,7 +289,7 @@ def serve(o, d, form, engine, ready):
         web = S((o.host, o.port), H)
     except OSError as e: raise Refuse(f'port {o.port} cannot be used: {e.strerror}. Choose another one with --port.')
     second = None
-    if o.port != LMSTUDIO:
+    if o.port != LMSTUDIO and not o.no_lmstudio:
         try: second = None if used(LMSTUDIO) else S(('127.0.0.1', LMSTUDIO), H)
         except OSError: pass
     signal.signal(signal.SIGTERM, signal.default_int_handler); outdated = update.start(); running.begin(o, name, [o.port] + [LMSTUDIO] * bool(second))
@@ -299,7 +298,7 @@ def serve(o, d, form, engine, ready):
     if engine.reads: print(color.side(f'Prompts are read by {engine.reads}'))
     print(color.ready('Ready') + ' at ' + color.copy(f'http://{o.host}:{o.port}/v1') + f'   ({ready})', flush=True)
     if second: threading.Thread(target=second.serve_forever, daemon=True).start()
-    print(color.side('Stop it with Ctrl+C, or from anywhere with: pes stop')); print(color.side('OpenCode and other programs that look for LM Studio find it by themselves.' if second or o.port == LMSTUDIO else f'Port {LMSTUDIO} is in use (LM Studio?), so programs that look for LM Studio will not find pes. For OpenCode: pes connect'), flush=True)
+    print(color.side('Stop it with Ctrl+C, or from anywhere with: pes stop')); print(color.side((f'OpenCode and other programs that look for LM Studio (port {LMSTUDIO}) can find it by themselves. If it is not in the list of OpenCode' if second or o.port == LMSTUDIO else 'For OpenCode' if o.no_lmstudio else f'Port {LMSTUDIO} is in use (LM Studio?), so programs that look for LM Studio will not find pes. For OpenCode') + ': pes connect'), flush=True)
     if o.host not in ('127.0.0.1', 'localhost', '::1'): print(color.warning('Everyone who can reach this address can use it: there is no password.'), flush=True)
     if note := outdated(): print(note + '\n', flush=True)
     try: web.serve_forever()

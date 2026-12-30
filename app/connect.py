@@ -4,14 +4,15 @@ import argparse, datetime, json, os, plistlib, re, shlex, shutil, stat, tempfile
 import color, models, options, pull, running
 from computer import Refuse
 
+ON, OFF = 'enabled_providers', 'disabled_providers'      # OpenCode shows only the providers on the first list, if there is one, and hides those on the second
 BLANK = '{\n  "$schema": "https://opencode.ai/config.json",\n}\n'
 RECORD = os.path.expanduser('~/.pes/.connected.json')      # what was put into which file, so that exactly this can be taken out
 WORD = re.compile(r'(?:-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?|true|false|null)(?![\w.+-])'); TEXT = re.compile(r'"(?:[^"\\\x00-\x1f]|\\(?:["\\/bfnrt]|u[0-9a-fA-F]{4}))*"'); GAP = re.compile(r'(?:[ \t\r\n]+|//[^\r\n]*|/\*.*?\*/)+', re.S)
 
 
 class Node:
-    """A value and where it is in the text. For objects also every member: name -> (start of the name, Node), and the comma after it, if there is one"""
-    def __init__(s, a): s.a, s.b, s.value, s.members, s.commas = a, a, None, None, {}
+    """A value and where it is in the text. For objects also every member: name -> (start of the name, Node), for lists every item, and for both the comma after it, if there is one"""
+    def __init__(s, a): s.a, s.b, s.value, s.members, s.items, s.commas = a, a, None, None, [], {}
 
 
 def parse(t):
@@ -28,11 +29,9 @@ def parse(t):
                     m = TEXT.match(t, i) or bad(i); k = json.loads(m[0]); at = i; i = gap(m.end())
                     if k in n.value or t[i:i + 1] != ':': bad(i)              # the same name twice: programs do not agree which one counts
                     v = one(gap(i + 1), deep + 1); n.members[k] = (at, v); n.value[k] = v.value
-                else: v = one(i, deep + 1); n.value.append(v.value)
+                else: k = len(n.items); v = one(i, deep + 1); n.value.append(v.value); n.items.append(v)
                 i = gap(v.b)
-                if t[i:i + 1] == ',':
-                    if c == '{': n.commas[k] = i
-                    i = gap(i + 1)
+                if t[i:i + 1] == ',': n.commas[k] = i; i = gap(i + 1)
                 elif t[i:i + 1] != end: bad(i)
             n.b = i + 1; return n
         m = TEXT.match(t, i) or WORD.match(t, i) or bad(i); n.value, n.b = json.loads(m[0]), m.end(); return n
@@ -52,15 +51,15 @@ def read(f):
     except OSError as e: raise Refuse(e.strerror)
 
 
-def write(f, old, new):
+def write(f, old, new, keep=True):
     """In one step, so that the file is never half written, and with a copy of the old one next to it -> the copy. new None: removes the file, which has nothing but the lines of pes"""
-    try: return write_(f, old, new)
+    try: return write_(f, old, new, keep)
     except OSError as e: raise Refuse(f'{short(f)} cannot be written: {e.strerror}.')
-def write_(f, old, new):
+def write_(f, old, new, keep):
     real = os.path.realpath(f); d = os.path.dirname(real); os.makedirs(d, exist_ok=True); copy = None
     if read(f) != old: raise Refuse(f'{short(f)} was changed by another program in the meantime. Nothing was written. Try again.')
     if new is None: os.remove(real); return None
-    if old is not None:
+    if old is not None and keep:
         copy = f'{real}.before-pes-{datetime.datetime.now():%Y%m%d-%H%M%S}'; n = 1
         while os.path.lexists(copy): n += 1; copy = re.sub(r'(-\d{6})(-\d+)?$', rf'\1-{n}', copy)
         shutil.copy2(real, copy)
@@ -97,10 +96,24 @@ def entry(model, port, host, context, pictures):
 
 
 def without(d):
-    """The settings without the entry of pes, to compare: nothing else may have changed"""
+    """The settings without pes, to compare: nothing else may have changed"""
     d = json.loads(json.dumps(d)); p = d.get('providers')
     if isinstance(p, dict): p.pop('pes', None); p or d.pop('providers')
+    for k in (ON, OFF):
+        if isinstance(d.get(k), list): d[k] = [x for x in d[k] if x != 'pes']
     return d
+
+
+def cut(t, a, b, after, before):
+    """Takes what is at a to b out of an object or a list, with the comma after it, else the one before it -> new text, the piece that goes"""
+    if after is None and before is not None and not t[before + 1:a].strip(): return t[:before] + t[b:], t[before:b]
+    if after is not None: b = after + 1
+    s = t.rfind('\n', 0, a) + 1; m = re.compile(r'[ \t]*\r?\n').match(t, b)
+    if m and not t[s:a].strip(): a, b = s, m.end()
+    elif after is not None and t[b:b + 1] == ' ' and t[a - 1:a] in (' ', '[', '{'): b += 1
+    new = t[:a] + t[b:]
+    if after is None and before is not None: new = new[:before] + new[before + 1:]
+    return new, t[a:b]
 
 
 def add(t, e):
@@ -122,13 +135,33 @@ def take(t, r):
             if without(parse(new).value) == without(n.value) and 'pes' not in parse(new).value.get('providers', {}): return new, r['piece']
         except Refuse: pass
     o = n.members['providers'][1]; a, v = o.members['pes']; b, c = v.b, o.commas.get('pes'); L = [k for k in o.members]; i = L.index('pes')      # the lines around it were changed: only the entry itself goes
-    if c is not None: b = c + 1
-    s = t.rfind('\n', 0, a) + 1; m = re.compile(r'[ \t]*\r?\n').match(t, b)
-    if m and not t[s:a].strip(): a, b = s, m.end()
-    new = t[:a] + t[b:]; x = o.commas.get(L[i - 1]) if i and c is None else None
-    if x is not None: new = new[:x] + new[x + 1:]
+    new, piece = cut(t, a, b, c, o.commas.get(L[i - 1]) if i else None)
     if without(parse(new).value) != without(n.value) or 'pes' in parse(new).value['providers']: raise Refuse('pes could not take its lines out safely')
-    return new, t[a:b]
+    return new, piece
+
+
+def join(t):
+    """`t` with pes on the list of enabled providers -> new text, the piece that was put in"""
+    n = parse(t); l = n.members[ON][1]; line = lambda i: re.match(r'[ \t]*', t[t.rfind('\n', 0, i) + 1:i])[0]; i, own = place(l, t)
+    if own: outer = line(l.a); inner = line(l.items[0].a) if l.items and len(line(l.items[0].a)) > len(outer) else outer + '  '; piece = inner + '"pes"' + ',' * bool(l.items) + ('\r\n' if '\r\n' in t else '\n')
+    elif l.items: i, piece = l.items[-1].b, ', "pes"'
+    else: piece = '"pes"'
+    new = t[:i] + piece + t[i:]; now = parse(new).value
+    if 'pes' not in now[ON] or without(now) != without(n.value): raise Refuse('pes could not add itself to a list safely')
+    return new, piece
+
+
+def leave(t, k, piece=''):
+    """`t` without pes on the list k. piece: what `join` put in"""
+    while 'pes' in (n := parse(t)).value[k]:
+        l = n.members[k][1]; i = l.value.index('pes'); v = l.items[i]; at = v.a - piece.find('"pes"')
+        new = t[:at] + t[at + len(piece):] if piece and t[at:at + len(piece)] == piece else None
+        try: good = new is not None and without(parse(new).value) == without(n.value) and len(parse(new).value[k]) == len(l.value) - 1
+        except Refuse: good = False
+        if not good: new, _ = cut(t, v.a, v.b, l.commas.get(i), l.commas.get(i - 1))      # the text around it was changed
+        if without(parse(new).value) != without(n.value) or len(parse(new).value[k]) != len(l.value) - 1: raise Refuse('pes could not be taken off a list safely')
+        t = new
+    return t
 
 
 # ---------------------------------------------------------------- OpenCode
@@ -169,7 +202,7 @@ def files():
 
 def records():
     try:
-        with open(RECORD) as f: return {k: r for k, r in json.load(f).items() if isinstance(r['piece'], str) and r['piece'] and isinstance(r['entry'], dict)}
+        with open(RECORD) as f: return {k: r for k, r in json.load(f).items() if isinstance(r['piece'], str) and isinstance(r['item'], str) and isinstance(r['entry'], dict)}
     except (OSError, ValueError, KeyError, TypeError, AttributeError): return {}
 
 
@@ -193,16 +226,43 @@ def asked(q):
     return ok
 
 
+def save(L):
+    """Writes all files [(file, old text, new text, record)] or none -> the copies of the old ones"""
+    R, done, kept = records(), [], []
+    try:
+        for f, old, new, r in L: record(f, r); c = write(f, old, new); done.append((f, old, new)); kept += [c] * bool(c)
+    except Refuse:
+        for f, old, new in done: write(f, new, old, False)
+        for c in kept: os.remove(c)
+        for f, *_ in L: record(f, R.get(f))
+        raise
+    return kept
+
+
+def hidden(F):
+    """What keeps pes out of the list of models -> the file where enabled_providers needs it, or None; the files where disabled_providers has it; whether LM Studio is shown. The first list counts only once, opencode.json before the other, the second one in both files"""
+    on = next(((f, d[ON]) for f, _, d in F if isinstance(d.get(ON), list)), (None, ['pes', 'lmstudio'])); off = [(f, d[OFF]) for f, _, d in F if isinstance(d.get(OFF), list)]
+    return on[0] if 'pes' not in on[1] else None, [f for f, l in off if 'pes' in l], 'lmstudio' in on[1] and not any('lmstudio' in l for _, l in off)
+
+
+def listed(k): return f'"{k}": [ ... "pes" ... ]'
+def old(kept): return f' The old file is kept as {" and ".join(map(short, kept))}' if kept else ''
+
+
 def remove():
-    R, F = records(), files(); hit = [(f, t) for f, t, d in F if 'pes' in d.get('providers', {})]
-    if not hit: print('OpenCode has no entry of pes. Nothing to remove.'); [record(f, None) for f, _, _ in F if f in R]; return
-    for f, t in hit:
-        if f not in R: raise Refuse(f'the entry `pes` in {short(f)} was not made by pes connect, so it stays.')
-        try: new, piece = take(t, R[f])
-        except Refuse as e: raise Refuse(f'{short(f)}: {e}. Nothing was changed.')
-        gone = R[f].get('created') and new == BLANK      # pes made this file, and nobody put anything else in it
-        print(f'These lines go out of {short(f)}' + (', and as nothing else is in it, the file, too:' if gone else ':')); shown(piece, '-', color.no)
-        if asked('Remove them?'): copy = write(f, t, None if gone else new); record(f, None); print(color.ready('Removed.') + (f' The old file is kept as {short(copy)}' if copy else ''))
+    R, F, L = records(), files(), []
+    for f, t, d in F:
+        r = R.get(f, {}); new, piece = t, ''; item = r.get('item') and isinstance(d.get(ON), list) and 'pes' in d[ON]
+        if 'pes' in d.get('providers', {}):
+            if not r.get('piece'): raise Refuse(f'the entry `pes` in {short(f)} was not made by pes connect, so it stays.')
+            try: new, piece = take(new, r)
+            except Refuse as e: raise Refuse(f'{short(f)}: {e}. Nothing was changed.')
+        if item: new = leave(new, ON, r['item'])
+        if new == t: continue
+        gone = r.get('created') and new == BLANK      # pes made this file, and nobody put anything else in it
+        print(f'These lines go out of {short(f)}' + (', and as nothing else is in it, the file, too:' if gone else ':')); piece and shown(piece, '-', color.no); item and shown(listed(ON), '-', color.no); L.append((f, t, None if gone else new, None))
+    if not L: print('OpenCode has no entry of pes. Nothing to remove.'); [record(f, None) for f, _, _ in F if f in R]; return
+    if asked('Remove them?'): print(color.ready('Removed.') + old(save(L)))
 
 
 def main(args):
@@ -216,24 +276,24 @@ def main(args):
         with urllib.request.build_opener(urllib.request.ProxyHandler({})).open(f'http://{host}:{port}/v1/models', timeout=5) as h: m = json.load(h)['data'][0]
         e = entry(m['id'], port, host, int(m['context_length']), 'image' in m['architecture']['input_modalities'])
     except (OSError, ValueError, KeyError, IndexError, TypeError): raise Refuse(f'{r["name"]} at port {port} does not answer yet. Try again when it says Ready.')
-    V = versions(); old = [v for v in V if v[:1].isdigit() and int(v.split('.')[0]) < 2]
-    if old: raise Refuse(f'OpenCode {old[0]} is here, and its settings have another format. Update it to version 2, then try again.')
-    F, R = files(), records()
+    V = versions(); early = [v for v in V if v[:1].isdigit() and int(v.split('.')[0]) < 2]
+    if early: raise Refuse(f'OpenCode {early[0]} is here, and its settings have another format. Update it to version 2, then try again.')
+    F, R = files(), records(); made = lambda f: bool(R.get(f, {}).get('piece'))
     for f, _, d in F:
-        if 'pes' in d.get('provider', {}) or 'pes' in d.get('providers', {}) and f not in R: raise Refuse(f'{short(f)} already has an entry `pes` that pes connect did not make. Nothing was changed.')
-    f, t, d = max(F, key=lambda x: (4 * ('pes' in x[2].get('providers', {})) + 2 * ('providers' in x[2]) + (x[1] is not None), x[0].endswith('json'))); had = 'pes' in d.get('providers', {}); base, gone = t, ''
-    if had:
-        if d['providers']['pes'] == e: print(f'OpenCode already has this entry, in {short(f)}. Nothing to change.'); return
-        try: base, gone = take(t, R[f])
-        except Refuse as x: raise Refuse(f'{short(f)}: {x}. Nothing was changed.')
-    try: new, piece = add(base, e)
+        if 'pes' in d.get('provider', {}) or 'pes' in d.get('providers', {}) and not made(f): raise Refuse(f'{short(f)} already has an entry `pes` that pes connect did not make. Nothing was changed.')
+    f, t, d = max(F, key=lambda x: (4 * ('pes' in x[2].get('providers', {})) + 2 * ('providers' in x[2]) + (x[1] is not None), x[0].endswith('json'))); had = d.get('providers', {}).get('pes'); T = {x: y for x, y, _ in F}; N = dict(T); Q = {x: dict(dict(piece='', item='', entry={}, created=False), **R.get(x, {})) for x in N}; need, off, studio = hidden(F)
+    if had == e and not need and not off: print(f'OpenCode already has this entry, in {short(f)}. Nothing to change.'); return
+    try:
+        if had != e:
+            base, gone = take(t, R[f]) if had else (t, ''); N[f], piece = add(base, e); Q[f].update(piece=piece, entry=e, created=t is None or bool(had) and bool(Q[f]['created']))
+            print(f'This changes in {short(f)}:' if had else f'These lines go into {short(f)}' + (', a new file:' if t is None else ':'))
+            if had: shown(gone, '-', color.no)
+            shown(piece if t is not None else N[f], '+', color.ready)
+        if need: N[need], Q[need]['item'] = join(N[need]); print(f'OpenCode shows only the providers on a list in {short(need)}. pes goes there, too:'); shown(listed(ON), '+', color.ready)
+        for x in off: N[x] = leave(N[x], OFF); print(f'OpenCode hides the providers on a list in {short(x)}. pes goes out there:'); shown(listed(OFF), '-', color.no)
     except Refuse as x: raise Refuse(f'{short(f)}: {x}. Nothing was changed.')
-    print(f'This changes in {short(f)}:' if had else f'These lines go into {short(f)}' + (', a new file:' if t is None else ':'))
-    if had: shown(gone, '-', color.no)
-    shown(piece if t is not None else new, '+', color.ready); start = f'pes serve {next((k for k, M in models.MODELS.items() if m["id"] in M["repo"]), None) or shlex.quote(r["model"])} --port {port}'
-    print(f'\nWhile pes has port 1234, OpenCode finds it without this. The entry also works when that port is taken.\nIt is for port {port} and a text length of {m["context_length"]} tokens. After a change of either, run pes connect again.' + ('' if V else '\nOpenCode was not found on this Mac. It will use the entry once it is here.'))
+    start = f'pes serve {next((k for k, M in models.MODELS.items() if m["id"] in M["repo"]), None) or shlex.quote(r["model"])} --port {port}'
+    print(f'\nIt is for port {port} and a text length of {m["context_length"]:,} tokens. After a change of either, run pes connect again.' + (f'\nOpenCode also finds pes as LM Studio, at port {options.LMSTUDIO}, so the model will be there twice. With pes serve --no-lmstudio it is there only as pes.' if studio and options.LMSTUDIO in r['ports'] else '') + ('' if V else '\nOpenCode was not found on this Mac. It will use the entry once it is here.'))
     if not asked('Write this?'): return
-    record(f, dict(piece=piece, entry=e, created=t is None or had and bool(R[f].get('created'))))
-    try: copy = write(f, t, new)
-    except Refuse: record(f, R.get(f)); raise
-    print(color.ready('Done.') + ' Choose the model in OpenCode (/models).' + (f' The old file is kept as {short(copy)}' if copy else '') + '\nIt has to be running: ' + color.copy(start) + '\nTake it out again with: ' + color.copy('pes connect --remove'))
+    kept = save([(x, T[x], N[x], Q[x]) for x in N if N[x] != T[x]])
+    print(color.ready('Done.') + ' Choose the model in OpenCode (/models). If it is not there, restart OpenCode.' + old(kept) + '\nIt has to be running: ' + color.copy(start) + '\nTake it out again with: ' + color.copy('pes connect --remove'))

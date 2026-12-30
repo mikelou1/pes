@@ -42,6 +42,27 @@ for what, t in {'a broken one': '{"a": 1', 'a text without end': '{"a": "b}', 't
     except Refuse as e: ok('refuses ' + what, t == '' or 'yes' not in str(e), e)
 
 
+# ---- the list of enabled providers, and that of disabled ones
+LISTS = ['[]', '[ ]', '["a"]', '["a", "b"]', '[ "a", "b" ]', '["a", "b",]', '[\n    "a",\n    "b"\n  ]', '[\n    "a", // one\n    /* two */ "b", // three\n  ]', '[ // mine\n    "a"\n  ]', '[\n    // nobody\n  ]', '["a",\n   "b"]', '[\r\n    "a"\r\n  ]', '["a" /* "pes" */]']
+wrong = []
+for l in LISTS:
+    for t in ('{\n  "enabled_providers": ' + l + ',\n  "model": "a/b"\n}\n', '{"disabled_providers": ["x"], "enabled_providers": ' + l + '}'):
+        new, piece = connect.join(t); v, w = connect.parse(t).value, connect.parse(new).value
+        if sorted(w[connect.ON]) != sorted(v[connect.ON] + ['pes']) or {**w, connect.ON: 0} != {**v, connect.ON: 0} or connect.leave(new, connect.ON, piece) != t or new.replace(piece, '', 1) != t: wrong.append(new)
+        k = connect.parse(new).members[connect.ON][1]; more = new[:k.a + 1] + '"z",' + new[k.a + 1:]; x = connect.parse(connect.leave(more, connect.ON, piece)).value      # someone else adds one in front
+        if sorted(x[connect.ON]) != sorted(['z'] + v[connect.ON]): wrong.append(more)
+        if connect.parse(connect.leave(new, connect.ON)).value != v: wrong.append('without the record: ' + new)
+ok(f'{2 * len(LISTS)} lists, over several lines and with comments: pes goes in, and taking it out gives the same bytes', not wrong, '\n===\n'.join(wrong))
+ok('a list over lines gets a line, one in a line a word', '\n    "pes",\n    "a",\n' in connect.join('{\n  "enabled_providers": ' + LISTS[6] + '\n}')[0] and '["a", "b", "pes"]' in connect.join('{"enabled_providers": ["a", "b"]}')[0])
+OFFS = {'["pes"]': '[]', '["a", "pes"]': '["a"]', '["pes", "a"]': '["a"]', '["a", "pes", "b"]': '["a", "b"]', '[\n    "a",\n    "pes",\n    "b"\n  ]': '[\n    "a",\n    "b"\n  ]', '["pes", "a", "pes"]': '["a"]', '[\n    "a", // one\n    "pes" // two\n  ]': None}
+for l, good in OFFS.items(): new = connect.leave('{"disabled_providers": ' + l + '}', connect.OFF); ok('off the other list: ' + ' '.join(l.split()), (new == '{"disabled_providers": ' + good + '}') if good else connect.parse(new).value == {connect.OFF: ['a']}, new)
+wrong = []; k = 0
+for i in range(3000):
+    L = rnd.sample('abcd', rnd.randrange(4)); t = gap() + '{' + gap() + '"enabled_providers"' + gap() + ':' + gap() + '[' + gap() + ','.join(gap() + json.dumps(x) + gap() for x in L) + (',' + gap() if L and rnd.random() < .3 else '') + ']' + gap() + rnd.choice(('', ',"model": "x"')) + gap() + '}'; old = connect.parse(t).value; new, piece = connect.join(t)
+    if connect.leave(new, connect.ON, piece) != t or connect.parse(connect.leave(new, connect.ON)).value != old: wrong.append(t)
+ok('3,000 random lists: the same', not wrong, wrong[:2])
+
+
 # ---------------------------------------------------------------- the command
 LIVE = dict(id='NemoChonk-Nano-95B-A7B-Preview', context_length=262144, architecture=dict(input_modalities=['text', 'image']))
 class Web(http.server.BaseHTTPRequestHandler):
@@ -96,5 +117,19 @@ c, o = typed('y', meanwhile=lambda: put(t + '\n', clean=False)); ok('changed by 
 B = T + '/bin'; os.makedirs(B + '/pkg/bin'); open(B + '/pkg/bin/opencode', 'w').write('#!/bin/sh\ntouch "$HOME/was started"\n'); os.chmod(B + '/pkg/bin/opencode', 0o755); os.symlink('pkg/bin/opencode', B + '/opencode'); P = dict(PATH=B + ':/usr/bin:/bin'); put(t)
 for v, good in (('1.4.0', False), ('2.3.0', True), ('2.10.1', True)): json.dump(dict(name='opencode-ai', version=v), open(B + '/pkg/package.json', 'w')); c, o = pes(**P); ok(f'OpenCode {v}: ' + ('fine' if good else 'too old, refused'), (c == 0 and 'Nothing was changed' in o and 'not found' not in o) if good else (c == 1 and 'OpenCode 1.4.0' in o), o)
 ok('it was not started for that', not os.path.exists(H + '/was started'))
+# ---- the lists in the files
+SHOWN = 'OpenCode shows only the providers on a list in ~/.config/opencode/opencode.json'; both = lambda: [connect.parse(get(f)).value if os.path.exists(f) else None for f in (J, JC)]
+for l in ('["anthropic", "openai"]', '[\n    "anthropic", // mine\n    "openai"\n  ]', '[]'):
+    t = '{\n  "enabled_providers": ' + l + '\n}\n'; put(t); c, o = pes(); ok(f'a list {" ".join(l.split())}: is asked about, too', c == 0 and '+ "enabled_providers": [ ... "pes" ... ]' in o and SHOWN in o and 'anthropic' not in o and get() == t, o); c, o = typed('y'); d = both()[0]; ok('yes: both are written, with one copy', c == 0 and 'pes' in d['providers'] and sorted(d[connect.ON]) == sorted(connect.parse(t).value[connect.ON] + ['pes']) and len(have()) == 2, o)
+    c, o = pes(); ok('then there is nothing to change', 'Nothing to change' in o, o); c, o = typed('y', '--remove'); ok('--remove: the same bytes as before', c == 0 and get() == t and '- "enabled_providers"' in o and connect.records() == {}, o)
+put('{"enabled_providers": ["a", "pes"]}'); c, o = typed('y'); ok('pes is on the list already: only the entry is new', c == 0 and connect.ON not in o and both()[0][connect.ON] == ['a', 'pes'], o); typed('y', '--remove'); ok('and it stays there, as pes connect did not put it there', get() == '{"enabled_providers": ["a", "pes"]}', get())
+t, v = FILES['providers'], '{\n  // both\n  "enabled_providers": ["a"]\n}\n'; put(t); put(v, JC, clean=False); c, o = typed('y'); x, y = both(); ok('the entry in one file, the list in the other', c == 0 and 'pes' in x['providers'] and y[connect.ON] == ['a', 'pes'] and 'opencode.jsonc. pes goes there' in o and len(have()) == 4 and ' and ' in o.split('kept as')[1], o); c, o = typed('y', '--remove'); ok('and back, both', c == 0 and get() == t and get(JC) == v and connect.records() == {}, o)
+put(t); put(v, JC, clean=False); c, o = typed('y', meanwhile=lambda: put(v + '\n', JC, clean=False)); ok('the second file was changed in the meantime: neither is written', c == 1 and 'in the meantime' in o and get() == t and get(JC) == v + '\n' and have() == ['opencode.json', 'opencode.jsonc'] and connect.records() == {}, o)
+put(v, JC); c, o = typed('y', meanwhile=lambda: put(v + ' ', JC, clean=False)); ok('the same with one file', c == 1 and get(JC) == v + ' ' and have() == ['opencode.jsonc'] and connect.records() == {}, o)
+put('{"enabled_providers": ["pes"]}'); put(v, JC, clean=False); c, o = pes(); ok('a list in both files: only the one in opencode.json counts', c == 0 and connect.ON not in o, o); put('{"enabled_providers": ["b"]}'); put('{"enabled_providers": ["pes"]}', JC, clean=False); c, o = typed('y'); ok('also the other way round', both()[0][connect.ON] == ['b', 'pes'] and both()[1][connect.ON] == ['pes'], o)
+put('{"enabled_providers": "a"}'); c, o = pes(); ok('something that is no list does not count', c == 0 and '... "pes"' not in o, o)
+put('{"disabled_providers": ["x", "pes"]}'); put('{"disabled_providers": ["pes", "y"]}', JC, clean=False); c, o = typed('y'); ok('hidden in both files: goes out of both', c == 0 and o.count('- "disabled_providers": [ ... "pes" ... ]') == 2 and [d[connect.OFF] for d in both()] == [['x'], ['y']], o); c, o = typed('y', '--remove'); ok('--remove does not hide it again', [d[connect.OFF] for d in both()] == [['x'], ['y']] and not any('pes' in d.get('providers', {}) for d in both()), o)
+def twice(t, more=[1234], v=None): put(t); v and put(v, JC, clean=False); shutil.rmtree(running.NOTES); os.makedirs(running.NOTES); json.dump(dict(pid=os.getpid(), born=running.born(os.getpid()), engine=None, model='/m', name='x', host='127.0.0.1', ports=[PORT] + more), open(f'{running.NOTES}/{os.getpid()}.json', 'w')); return '--no-lmstudio' in pes()[1]
+ok('says when the model will be there twice', twice('{}') and twice('{"enabled_providers": ["lmstudio"]}') and twice('{"disabled_providers": ["x"]}')); ok('and only then', not twice('{}', []) and not twice('{"enabled_providers": ["a"]}') and not twice('{"disabled_providers": ["lmstudio"]}') and not twice('{}', [1234], '{"disabled_providers": ["lmstudio"]}')); note()
 LIVE.clear(); c, o = pes(); ok('the model is still loading: says so', c == 1 and 'does not answer yet' in o and 'Traceback' not in o, o)
 shutil.rmtree(T); print(f'{n - bad} of {n} right'); sys.exit(bad > 0)

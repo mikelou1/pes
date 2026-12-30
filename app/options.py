@@ -3,7 +3,8 @@ import argparse, re
 from models import MODELS, QUALITY
 
 PORT, KV = 8000, 'nvfp4'
-FLAGS = ('--dry-run', '--no-gpu', '--no-draft', '--help', '-h')      # options without a value
+LMSTUDIO = 1234                                 # programs such as OpenCode look for LM Studio at this port, and ask it for context, tools and pictures
+FLAGS = ('--dry-run', '--no-gpu', '--no-draft', '--no-lmstudio', '--help', '-h')      # options without a value
 
 
 def size(s):                                    # "10GB", "512MB", "10GiB" or plain bytes
@@ -40,5 +41,5 @@ def parsers(k, doc, context):
         p.add_argument('--context', type=tokens, default=context if p is b else None, help='longest text in tokens, for example 32k' + (f' (default {context // 1024}k)' if p is b else ' (default: as long as the memory allows)')); p.add_argument('--kv', choices=tuple(M['kv']), default=KV, help=f'numbers of the KV cache: nvfp4 (default) needs {M["kv"]["fp16"] / M["kv"]["nvfp4"]:.1f} times less memory than fp16')
         p.add_argument('--quality', type=percent, help=f'how many percent of the tokens should be the same as in the original model; lower is faster (default {QUALITY}' + (f', {less}' if less else '') + f'; about {lo} to {hi} is possible)'); p.add_argument('--dry-run', action='store_true', help='only show what would go where')
     b.add_argument('--json', help='write the results to this file')
-    v.add_argument('--host', default='127.0.0.1'); v.add_argument('--port', type=port, default=PORT); v.add_argument('--think', choices=M['think'], default=M['think'][-1], help=f'how long it thinks before the answer, if a request does not say (default {M["think"][-1]})')
+    v.add_argument('--host', default='127.0.0.1'); v.add_argument('--port', type=port, default=PORT); v.add_argument('--no-lmstudio', action='store_true', help=f'do not also answer at port {LMSTUDIO}, where OpenCode and others look for LM Studio'); v.add_argument('--think', choices=M['think'], default=M['think'][-1], help=f'how long it thinks before the answer, if a request does not say (default {M["think"][-1]})')
     return a, b, v
