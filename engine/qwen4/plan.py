@@ -42,6 +42,11 @@ def plan(m, d, ram=None, vram=None, context=None, cpu=False, helper=None, kv='nv
     return P
 
 
+def parts(m, d, ram, context, kv, quality, args=()):
+    """For the section of `pes serve`: what is in memory when the context is full, and the top-1 to expect"""
+    P = plan(m, d, ram, None, context, True, None if '--no-gpu' in args else m.get('gpu'), kv); return dict(core=P['base'], experts=P['long'], kv=P['context'] * KV[kv], context=P['context'], all=P['long'] == P['whole'], top1=price(d, P['base'] + P['levels'][0]['experts'], quality)[1])
+
+
 def show(m, d, P, speed):
     g = m.get('gpu'); f = lambda b: f'{b / GB:6.1f} GB'
     print(f'\nComputer   {m["cpu"]}, {m["ram_total"] / GIB:.0f} GB {"unified memory" if m.get("unified") else "RAM"}, {m["ram_free"] / GB:.1f} GB free' + (f', {m["swap_used"] / GB:.1f} GB already swapped out' if m.get('swap_used', 0) > GB else ''))

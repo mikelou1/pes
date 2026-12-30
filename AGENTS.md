@@ -66,7 +66,7 @@ pes pull mistral5 --accept-license
 
 ## 5. Start it
 
-Always give the model and `--ram`, because `pes serve` alone asks questions. First look at the plan:
+Always give the model and `--ram`, because `pes serve` alone waits for keys. First look at the plan:
 
 ```bash
 pes serve qwen4 --ram 8GB --dry-run
@@ -141,6 +141,6 @@ After an update, run `pes pull` for the model again. It checks the files and dow
 
 ## If you change the code
 
-How it works is in [docs/DESIGN.md](docs/DESIGN.md). These tests need no model: `tests/test_pes.py`, `tests/test_ask.py`, `tests/test_pull.py`, `tests/test_update.py`, `tests/test_stop.py`, `tests/test_color.py`, `tests/test_connect.py` and `tests/test_install.sh`.
+How it works is in [docs/DESIGN.md](docs/DESIGN.md). These tests need no model: `tests/test_pes.py`, `tests/test_setup.py`, `tests/test_pull.py`, `tests/test_update.py`, `tests/test_stop.py`, `tests/test_color.py`, `tests/test_connect.py` and `tests/test_install.sh`.
 
 When the program changes (`app/`, `engine/`, `pes` or `install.sh`), raise the number in `app/version.txt` by one in the same push. Everyone with a lower number then sees the notice, so do not raise it for pages, charts or tests.

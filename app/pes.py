@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """pes pull MODEL: downloads a model.   pes list: shows the models that are here.   pes serve MODEL: answers at http://127.0.0.1:8000/v1   pes stop: ends it   pes connect: adds it to OpenCode   pes bench MODEL: measures speed and top-1 on fixed texts.
-MODEL is qwen4, mistral5 or the path of a model folder. `pes serve` alone asks for everything, `pes pull` alone lists the models.
+MODEL is qwen4, mistral5 or the path of a model folder. `pes serve` alone shows all settings, `pes pull` alone lists the models.
 serve and bench first decide what goes into memory and what stays on the SSD, show it, and stop if it would be too much for this computer. --dry-run stops there.
 Needs only Python and the Command Line Tools of Xcode. 1 GB = 1,000,000,000 bytes."""
 import json, os, platform, re, subprocess, sys
@@ -17,7 +17,7 @@ def other():
 
 if __name__ == '__main__' and sys.argv[1:] and not {'-h', '--help'} & set(sys.argv) and other(): sys.exit(color.no('Not possible:', sys.stderr) + f' {other()}')      # before anything else is loaded, because some of it is missing on other systems
 from computer import Refuse
-import connect, models, options, pull, running
+import connect, models, options, pull, running, section
 
 
 def engine(args):
@@ -34,8 +34,8 @@ def model(args):
     rest = args[1:i] + args[i + 1:]
     if {'-h', '--help'} & set(args): return args
     if i >= len(args):
-        if args[0] == 'serve' and pull.talk(): import ask; return ['serve'] + ask.questions(args[1:])
-        raise Refuse(f'which model? For example: pes {args[0]} qwen4' + (' (pes serve alone asks for everything, but only in a terminal)' if args[0] == 'serve' else ''))
+        if args[0] == 'serve' and section.able(): import setup; return ['serve'] + setup.setup(args[1:])
+        raise Refuse(f'which model? For example: pes {args[0]} qwen4' + (' (pes serve alone shows all settings, but only in a terminal)' if args[0] == 'serve' else ''))
     f, k = models.find(args[i])
     if k and models.state(k) != 'ready' and '--dry-run' not in rest:
         if not pull.talk(): raise Refuse(f'{models.MODELS[k]["name"]} is not here yet. Get it with: pes pull {k}')

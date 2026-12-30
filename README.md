@@ -103,17 +103,26 @@ mistral5  missing        -  -
 pes serve qwen4 --ram 6GB
 ```
 
-**`pes serve` alone asks for everything**, and Enter takes the suggestion:
+**`pes serve` alone shows all settings** and what they mean for the memory:
 
 ```
-Model [qwen4]:
-Memory for the model, at most 11.5 GB [8GB, what is free now]:
-Longest text in tokens [as long as fits: 702,464]:
-KV cache, nvfp4 (small) or fp16 [nvfp4]:
-Quality, 80 to 92, lower is faster [90]:
-Thinking before the answer, off, low, high or xhigh [xhigh]:
-Port [8000]:
+> Model       < Qwen4-35B-A3B >      ready
+  Memory      < 6 GB >               9.1 GB can be used now, at most 11.4 GB
+  Pictures    < on >                 no extra memory
+  Context     < 128k tokens >        0.9 GB, 0.44 GB for each 64k more
+  KV cache    < nvfp4 >              fp16 needs 3.6 times as much
+  Quality     < 90% >                lower is faster
+  Thinking    < xhigh >              better answers, but a longer wait
+  LM Studio   < yes >                OpenCode can find it by itself
+  Port        < 8000 >               http://127.0.0.1:8000/v1
+
+  [||||||||||||||||||||||||||              :         ] 6.0 / 11.4 GB   : now
+  Core 2.4   Experts 2.7   KV cache 0.9   (when the context is full)
+
+  up/down row   left/right change   or type a value   Enter start   Esc quit
 ```
+
+The arrow keys stop where a setting is not possible, and it says why. The `:` marks how much memory can be used right now.
 
 The first start compiles the program, which takes under a minute. Then the model answers at **http://127.0.0.1:8000/v1**. Any program that can use an OpenAI address works with it. No key is needed.
 

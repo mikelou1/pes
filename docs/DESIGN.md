@@ -109,10 +109,12 @@ The parts of an expert lie next to each other, so any run of parts is a single r
 | `app/computer.py` | processor, memory, graphics card and SSD speed of this computer | the system |
 | `app/memory.py` | how much memory may be used, and which quality it gives | nothing |
 | `app/models.py`, `options.py` | names, sizes, defaults and folders of all models, the options of the commands | nothing |
-| `app/pull.py`, `ask.py`, `install.sh` | download, the questions of `pes serve`, the command `pes` | nothing |
+| `app/pull.py`, `install.sh` | download, the command `pes` | nothing |
 | `app/web.py` | the OpenAI-compatible addresses and tool calls | nothing |
 | `app/update.py`, `version.txt` | the notice about a newer version, and the number of this one | nothing |
 | `app/running.py` | `pes stop`, and the notes about what is running | the system |
+| `app/section.py` | lines at the bottom of the terminal that are written again, and the keys | nothing |
+| `app/setup.py` | the settings that `pes serve` shows without a model | nothing |
 | `app/connect.py` | `pes connect`: the settings of OpenCode | nothing |
 | `app/color.py` | the five colors, only in a terminal | nothing |
 | `engine/shared/keep.h` | saves conversations on the SSD, so only what is new is read | nothing |
@@ -169,8 +171,9 @@ In `engine/qwen4/`, fill the functions in `gpu/gpu.h` as `metal.mm` does. The st
 - `tests/test_prompt.py`: long prompts, follow-up questions, hanging up. With `long`, one text of about 14,500 tokens with 12 facts, for a server with `--no-gpu`
 - `tests/test_web.py`, `test_tools.py`: the addresses and tool calls, without a model in memory
 - `tests/test_keep.cpp`, `test_keep.py`: saved conversations, with a toy model and with a running server
-- `tests/test_pull.py`, `test_ask.py`, `test_install.sh`, `test_update.py`: download, questions, installation and the notice about a newer version, nothing outside a temporary folder changes
+- `tests/test_pull.py`, `test_install.sh`, `test_update.py`: download, installation and the notice about a newer version, nothing outside a temporary folder changes
 - `tests/test_stop.py`: `pes stop` with real processes and a stand-in for the engine
+- `tests/test_setup.py`: the settings of `pes serve` in a made-up terminal (`tests/screen.py`), and random changes on random computers
 - `tests/test_connect.py`: the settings of OpenCode, with thousands of made-up files
 - `tests/test_color.py`: the same text with and without color
 - `tests/test_pes.py`: the memory plan on 20,000 made-up computers

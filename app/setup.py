@@ -1,0 +1,239 @@
+"""`pes serve` without a model: one section for all settings, with what they mean for the memory. Every number comes from the plan of the model (engine/<name>/plan.py), calculated again after each change."""
+import argparse, importlib.util, json, os, signal, socket, time
+import color, models, options, pull
+from computer import GB, Refuse, mac
+from memory import ram_budget
+from section import BOLD, CORE, EXPERTS, GREEN, KV, PLAIN, SIDE, YELLOW, Section, bar, names
+
+LENGTHS = [1 << i for i in range(13, 21)]       # the steps of the context
+ROWS = ('Model', 'Memory', 'Pictures', 'Context', 'KV cache', 'Quality', 'Thinking', 'LM Studio', 'Port')
+
+
+class No(Exception):
+    """Why a value cannot be taken, in one line"""
+
+
+def taken(p):
+    with socket.socket() as s:
+        s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        try: s.bind(('127.0.0.1', p)); return False
+        except OSError: return True
+
+
+def short(n): return f'{n >> 20}M' if n % (1 << 20) == 0 else f'{n / 1024:g}k' if n % 1024 == 0 else f'{n:,}'
+def gb(b): return f'{b / GB:.1f}'
+
+
+class Setup:
+    """All values, and what the plan makes of them. context and quality are None as long as they follow the memory"""
+    def __init__(s, args):
+        s.args, s.plans, s.m, s.read = [x for x in args if x != '--accept-license'], {}, mac(), time.time(); s.now, s.hard = ram_budget(s.m, None); s.now = max(0, s.now); K = list(models.MODELS); fits = [k for k in K if not s.cannot(k)]
+        if not fits: raise Refuse(f'no model fits into the {gb(s.hard)} GB that this computer can give.' if not all(map(models.chip, K)) else f'{models.MODELS[K[0]]["name"]} {models.chip(K[0])}.')
+        s.k = ([k for k in fits if models.state(k) == 'ready'] or fits)[0]; s.ram = None; s.context = s.quality = None; s.kv, s.think, s.pictures, s.studio = options.KV, None, True, not taken(options.LMSTUDIO); s.port = next(p for p in range(options.PORT, 65536) if not taken(p)); s.closed = not s.studio
+        for name, f in (('--ram', options.size), ('--context', options.tokens), ('--kv', str), ('--quality', options.percent), ('--think', str), ('--port', options.port)):      # what was given is where the section starts
+            v = s.given(name)
+            if v is None: continue
+            try: setattr(s, name[2:], f(v))
+            except argparse.ArgumentTypeError as e: raise Refuse(f'{name}: {e}.')
+        for name, k in (('--no-pictures', 'pictures'), ('--no-lmstudio', 'studio')):
+            if name in s.args: s.args.remove(name); setattr(s, k, False)
+        if s.kv not in models.MODELS[s.k]['kv']: raise Refuse(f'--kv is {" or ".join(models.MODELS[s.k]["kv"])}.')
+        if s.think and not any(s.think in M['think'] for M in models.MODELS.values()): raise Refuse(f'--think is {" or ".join(models.MODELS[s.k]["think"])}.')
+        s.think = s.think if s.think in models.MODELS[s.k]['think'] else models.MODELS[s.k]['think'][-1]; s.ram = s.ram or s.start(); s.plan()      # says why, if something that was given is not possible
+
+    def given(s, name):
+        for i, x in enumerate(s.args):
+            if x == name and i + 1 < len(s.args): v = s.args[i + 1]; del s.args[i:i + 2]; return v
+            if x.startswith(name + '='): del s.args[i]; return x.split('=', 1)[1]
+
+    # ---- the plan
+    def cannot(s, k):
+        """Why this computer cannot run a model, or ''"""
+        M = models.MODELS[k]
+        if models.chip(k): return f'{M["name"]} {models.chip(k)}'
+        try: s.plan(k=k, ram=s.hard, context=None, kv='nvfp4', quality=None); return ''
+        except Refuse: return f'{M["name"]} is too large for this computer, which can give {gb(s.hard)} GB'
+
+    def plan(s, **new):
+        """The plan of the model with the values as they are, or with some others. Refuse if it is not possible"""
+        v = {**{x: getattr(s, x, None) for x in ('k', 'ram', 'context', 'kv', 'quality')}, **new}; k = v['k']
+        if k not in s.plans:
+            d = json.load(open(os.path.join(models.ROOT, 'models', models.name(k), 'pes.json'))); q = importlib.util.spec_from_file_location('plan_' + k, os.path.join(models.ROOT, 'engine', d.get('engine', 'qwen4'), 'plan.py')); p = importlib.util.module_from_spec(q); q.loader.exec_module(p); s.plans[k] = p, d
+        p, d = s.plans[k]; return p.parts(s.m, d, v['ram'], v['context'], v['kv'], v['quality'] or models.quality(k, v['ram']), s.args)
+
+    def works(s, **new):
+        try: return s.plan(**new)
+        except Refuse: return None
+
+    def least(s, **new):
+        """The smallest memory that the plan takes, in steps of 0.1 GB"""
+        a, b = 0, int(s.hard // 10 ** 8)
+        while b - a > 1:
+            c = (a + b) // 2
+            if s.works(ram=c * 10 ** 8, **new): b = c
+            else: a = c
+        return b * 10 ** 8
+
+    def start(s): return max(min(s.now, s.hard) // 10 ** 8 * 10 ** 8, s.least(context=s.context))
+
+    def model(s, k):
+        """Changes the model. Values that it does not have, or that do not fit, go back to the usual ones"""
+        s.k = k; M = models.MODELS[k]
+        if s.think not in M['think']: s.think = M['think'][-1]
+        if s.quality and not M['quality'][0] <= s.quality <= M['quality'][1] and s.ram: s.quality = None
+        if not s.works(): s.ram = max(s.ram, s.least(context=None))
+        if not s.works(): s.context = None
+
+    def refresh(s):
+        """Reads again what is free, now and then, because other programs may have been closed meanwhile"""
+        if time.time() - s.read > 3: s.m.update(ram_free=mac_free(s.m)); s.read = time.time(); s.now = max(0, ram_budget(s.m, None)[0])
+
+    # ---- one value to the left or right
+    def step(s, row, by):
+        M = models.MODELS[s.k]; near = lambda L, x: L[min(max(L.index(x) + by, 0), len(L) - 1)]
+        if row == 'Model':
+            K = list(models.MODELS); k = K[(K.index(s.k) + by) % len(K)]
+            if s.cannot(k): raise No(s.cannot(k))
+            s.model(k)
+        elif row == 'Memory':
+            low, high = s.least(), s.hard // 10 ** 8 * 10 ** 8; one = GB if s.ram >= 10 * GB + (by < 0) else GB // 2; n = (s.ram // one + 1) * one if by > 0 else (s.ram - 1) // one * one
+            if by > 0 and s.ram >= high: raise No(f'{gb(high)} GB is the most. The rest stays free for macOS')
+            if by < 0 and s.ram <= low: raise No(f'{short(s.context)} tokens need at least {gb(low)} GB. For less, first take a shorter context' if s.context and s.least(context=None) < low else f'{M["name"]} needs at least {gb(low)} GB')
+            s.ram = min(max(n, low), high)
+        elif row == 'Pictures':
+            if s.blind(): raise No(s.blind())
+            s.pictures = not s.pictures
+        elif row == 'Context':
+            most = s.plan(context=None)['context']; L = [n for n in LENGTHS if n < most] + [None]; at = s.context if s.context in L else None if s.context is None or s.context >= most else next(n for n in L if n is None or n > s.context)
+            if by < 0 and s.context == L[0]: raise No(f'{short(L[0])} tokens is the shortest')
+            if by > 0 and s.context is None: raise No(f'{short(most)} tokens is ' + ('the longest text of this model' if most >= models.LONGEST else f'all that fits into {gb(s.ram)} GB' + (' with fp16' if s.kv == 'fp16' else '')))
+            s.context = at if by > 0 and at != s.context else near(L, at)
+        elif row == 'KV cache': s.cache(next(x for x in M['kv'] if x != s.kv))
+        elif row == 'Quality':
+            lo, hi = M['quality']; q = s.quality or models.quality(s.k, s.ram); n = min(max((int(q) if q == int(q) or by < 0 else int(q)) + (by if q == int(q) else by > 0), lo), hi)
+            if n == q: raise No(f'{lo} to {hi} was measured')
+            s.quality = n
+        elif row == 'Thinking': s.think = near(list(M['think']), s.think)
+        elif row == 'LM Studio': s.door(not s.studio)
+        elif row == 'Port':
+            p = s.port + by
+            while 1023 < p < 65536 and taken(p): p += by
+            if not 1023 < p < 65536: raise No('there is no free port in this direction')
+            s.port = p
+
+    def cache(s, kv):
+        if not s.works(kv=kv): p = s.works(kv=kv, context=None); raise No(f'with {kv}, {gb(s.ram)} GB have room for ' + (f'{short(p["context"])} tokens only' if p else 'no text at all'))
+        s.kv = kv
+
+    def door(s, yes):
+        if yes and s.closed: raise No(f'port {options.LMSTUDIO} is used by another program (LM Studio?)')
+        s.studio = yes
+
+    def blind(s):
+        """Why this model reads only text, or ''"""
+        return f'vision.bin is missing. Get it with: pes pull {s.k}' if models.state(s.k) == 'ready' and not os.path.exists(os.path.join(models.folder(s.k), 'vision.bin')) else 'pictures need the GPU, and --no-gpu turns it off' if '--no-gpu' in s.args else ''
+
+    # ---- a value that was typed
+    def take(s, row, t):
+        M = models.MODELS[s.k]; t = t.strip().lower()
+        def one_of(L):
+            hit = [x for x in L if x == t] or [x for x in L if x.startswith(t)]
+            if len(hit) != 1: raise No(f'"{t}" is not possible, write {", ".join(L[:-1])} or {L[-1]}')
+            return hit[0]
+        try:
+            if row == 'Model':
+                K = list(models.MODELS); near = [k for k in K if t in (k, models.MODELS[k]['name'].lower()) or k.startswith(t) or models.MODELS[k]['name'].lower().startswith(t)]
+                if len(near) != 1: raise No(f'"{t}" is not in the list, write {models.names()}')
+                if s.cannot(near[0]): raise No(s.cannot(near[0]))
+                s.model(near[0])
+            elif row == 'Memory':
+                n = options.size(t + 'gb' if t.replace('.', '', 1).isdigit() else t); low = s.least()
+                if n > s.hard: raise No(f'{gb(n)} GB is too much, the most is {gb(s.hard // 10 ** 8 * 10 ** 8)} GB. The rest stays free for macOS')
+                if n < low: raise No(f'{short(s.context) + " tokens need" if s.context else M["name"] + " needs"} at least {gb(low)} GB')
+                s.ram = n
+            elif row == 'Pictures':
+                yes = one_of(['on', 'off', 'yes', 'no']) in ('on', 'yes')
+                if yes and s.blind(): raise No(s.blind())
+                s.pictures = yes
+            elif row == 'Context':
+                n = options.tokens(str(int(float(t[:-1]) * (1 << 20))) if t[-1:] == 'm' and t[:-1].replace('.', '', 1).isdigit() else t); most = s.plan(context=None)['context']
+                if n > most: raise No(f'{n:,} tokens are too many, {gb(s.ram)} GB have room for {short(most)}' if most < models.LONGEST else f'{short(most)} tokens is the longest text of this model')
+                s.context = n
+            elif row == 'KV cache': s.cache(one_of(list(M['kv'])))
+            elif row == 'Quality':
+                q = options.percent(t.rstrip('%')); lo, hi = M['quality']
+                if not lo <= q <= hi: raise No(f'{lo} to {hi} was measured')
+                s.quality = q
+            elif row == 'Thinking': s.think = one_of(list(M['think']))
+            elif row == 'LM Studio': s.door(one_of(['yes', 'no', 'on', 'off']) in ('yes', 'on'))
+            elif row == 'Port':
+                p = options.port(t)
+                if taken(p): raise No(f'port {p} is used by another program')
+                s.port = p
+        except argparse.ArgumentTypeError as e: raise No(str(e))
+
+    # ---- the section
+    def lines(s, at=0, typed='', note='', width=100):
+        M, P = models.MODELS[s.k], s.plan(); state = models.state(s.k); q = s.quality or models.quality(s.k, s.ram); each = M['kv'][s.kv]; ratio = f'{M["kv"]["fp16"] / M["kv"]["nvfp4"]:.1f}'; used = P['core'] + P['experts'] + P['kv']; over = s.ram > s.now
+        eyes = s.pictures and not s.blind(); V = [
+            (M['name'], [('ready', GREEN)] if state == 'ready' else [('download not complete' if state else f'{M["gb"]} GB to download', PLAIN)]),
+            (f'{s.ram / GB:g} GB', [(f'{gb(s.now)} GB can be used now, at most {gb(s.hard // 10 ** 8 * 10 ** 8)} GB', YELLOW if over else PLAIN)]),
+            ('on' if eyes else 'off', [('' if not eyes else f'{M["look"]:g} GB more, only while it looks at one' if M['look'] else 'no extra memory', PLAIN)] if not s.blind() else [(s.blind(), PLAIN)]),
+            (f'{short(P["context"])} tokens', [(f'{gb(P["kv"])} GB, {each * 65536 / GB:.2f} GB for each 64k more' + ('' if s.context else ' (as long as fits)'), PLAIN)]),
+            (s.kv, [(f'fp16 needs {ratio} times as much' if s.kv != 'fp16' else f'nvfp4 needs {ratio} times less', PLAIN)]),
+            (f'{q:g}%', [('lower is faster' if P['top1'] is None or P['top1'] >= q - .05 else f'{P["top1"]:.1f}% is the most with this memory', PLAIN)]),
+            (s.think, [('better answers, but a longer wait' if s.think == M['think'][-1] else 'answers at once' if s.think == 'off' else 'more gives better answers, but a longer wait', PLAIN)]),
+            ('yes' if s.studio else 'no', [('OpenCode can find it by itself' if s.studio else f'port {options.LMSTUDIO} is used by another program' if s.closed else 'for OpenCode: pes connect', PLAIN)]),
+            (str(s.port), [(f'http://{s.host()}:{s.port}/v1', PLAIN)])]
+        L = [(3, [])]
+        for i, (r, (v, more)) in enumerate(zip(ROWS, V)):
+            v = f'< {typed}_ >' if i == at and typed else f'< {v} >'; L.append((0 if i == at else 1, [('> ' if i == at else '  ', BOLD), (f'{r:12}', BOLD if i == at else PLAIN), (f'{v:21}  ', BOLD if i == at else PLAIN)] + more))
+        parts = [('Core', P['core'], CORE, '#'), ('Experts', P['experts'], EXPERTS, '|'), ('KV cache', P['kv'], KV, '=')]; end = f' {gb(used)} / {gb(s.hard // 10 ** 8 * 10 ** 8)} GB' + ('' if s.now >= s.hard else '   : now')
+        if over and not note: note = f'Only {gb(s.now)} GB can be used right now. With more, macOS swaps out other programs, and everything gets slow.'; tone = YELLOW
+        else: tone = PLAIN
+        if not note and used < s.ram - .05 * GB: note = f'{gb(used)} GB are enough, more has no effect.' if P['all'] else f'Only {gb(used)} GB can be used, because the GPU takes no more in one piece.'
+        return L + [(3, []), (0, [('  ', PLAIN)] + bar(max(10, min(50, width - len(end) - 6)), s.hard, [(b, c, x) for _, b, c, x in parts], s.now) + [(end, PLAIN)]), (1, [('  ', PLAIN)] + names(parts, '(when the context is full)')), (1, [(f'  {note}', tone)] if note else []), (3, []), (2, [('  Enter takes it   Esc keeps the old value' if typed else '  up/down row   left/right change   or type a value   Enter start   Esc quit', SIDE)])]
+
+    def host(s): return next((s.args[i + 1] for i, x in enumerate(s.args[:-1]) if x == '--host'), next((x.split('=', 1)[1] for x in s.args if x.startswith('--host=')), '127.0.0.1'))
+
+    def run(s):
+        """Until Enter. Esc and Ctrl+C end pes"""
+        at, typed, note = 1, '', ''; before = signal.signal(signal.SIGTERM, signal.default_int_handler)
+        try:
+            with Section(keys=True) as z:
+                while True:
+                    z.draw(s.lines(at, typed, note, z.size()[0])); k = z.key(.2)
+                    if k is None: s.refresh(); continue
+                    try:
+                        if typed and k in ('enter', 'up', 'down'):
+                            t, typed = typed, ''; note = ''; s.take(ROWS[at], t)
+                            if k == 'enter': continue
+                        if k == 'enter':
+                            if taken(s.port): raise No(f'port {s.port} is used by another program now')
+                            return
+                        note = ''
+                        if k == 'esc':
+                            if not typed: raise KeyboardInterrupt
+                            typed = ''
+                        elif k == 'back': typed = typed[:-1]
+                        elif k in ('up', 'down'): at = (at + (1 if k == 'down' else -1)) % len(ROWS)
+                        elif k in ('left', 'right'): typed = ''; s.step(ROWS[at], 1 if k == 'right' else -1)
+                        elif len(k) == 1 and len(typed) < 16: typed += k
+                    except No as e: note = f'{str(e)[0].upper()}{str(e)[1:]}.'
+        finally: signal.signal(signal.SIGTERM, before)
+
+    def command(s):
+        """All values as options"""
+        q = s.quality or models.quality(s.k, s.ram); return ['--ram', f'{s.ram / GB:g}GB'] + (['--context', short(s.context) if s.context % 1024 == 0 and s.context < 1 << 20 else str(s.context)] if s.context else []) + ['--kv', s.kv, '--quality', f'{q:g}', '--think', s.think, '--port', str(s.port)] + ['--no-pictures'] * (not s.pictures) + ['--no-lmstudio'] * (not s.studio and not s.closed) + s.args
+
+
+def mac_free(m):
+    try: return mac()['ram_free']
+    except (KeyError, ValueError): return m['ram_free']
+
+
+def setup(args):
+    """args: options that were given already -> all arguments of the command, with the model"""
+    s = Setup(args); s.run(); k = s.k; found = None
+    if models.state(k) != 'ready': found = pull.look(k); pull.ask(k, False, '--accept-license' in args, sum(x for x, _ in found[1].values()), sum(x for x, _ in found[2].values()) - pull.parts(os.path.join(models.folder(k), '.pull'))); pull.pull(k, found=found)
+    a = s.command(); print('\nNext time without this:\n  ' + color.copy(f'pes serve {" ".join([k] + a)}') + '\n', flush=True); return [models.folder(k)] + a
