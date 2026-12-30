@@ -3,9 +3,21 @@
 MODEL is qwen4, mistral5 or the path of a model folder. `pes serve` alone asks for everything, `pes pull` alone lists the models.
 serve and bench first decide what goes into memory and what stays on the SSD, show it, and stop if it would be too much for this computer. --dry-run stops there.
 Needs only Python and the Command Line Tools of Xcode. 1 GB = 1,000,000,000 bytes."""
-import json, os, re, sys
+import json, os, platform, re, subprocess, sys
+import color
+
+
+def other():
+    """Why this computer cannot run pes, or nothing"""
+    if sys.platform != 'darwin': return 'this version of pes is only for Macs with an Apple chip.'
+    if platform.machine() == 'arm64': return ''
+    if subprocess.run(['sysctl', '-n', 'hw.optional.arm64'], capture_output=True, text=True).stdout.strip() == '1': return 'this Python was made for Macs with an Intel chip. Use another one, for example /usr/bin/python3.'
+    return 'this Mac has an Intel chip, and pes needs one from Apple.'
+
+
+if __name__ == '__main__' and sys.argv[1:] and not {'-h', '--help'} & set(sys.argv) and other(): sys.exit(color.no('Not possible:', sys.stderr) + f' {other()}')      # before anything else is loaded, because some of it is missing on other systems
 from computer import Refuse
-import color, connect, models, options, pull, running
+import connect, models, options, pull, running
 
 
 def engine(args):

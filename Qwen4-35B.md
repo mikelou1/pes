@@ -10,7 +10,7 @@
 - **Yes:** other Macs with an M2 or newer and at least 16 GB
 - **Borderline:** Macs with 8 GB (M2, M3 or MacBook Neo), with 4 or 5 GB for the model. It fits, but leaves less than 5 GB for macOS and everything else, so close other programs first. A MacBook Neo has fewer cores than the Mac mini, so it will be slower.
 - **Not supported:** the M1, which lacks an instruction (I8MM), and Intel Macs
-- **Free space on the SSD:** 40 GB (80 GB with both PLE tables). The download has 37 GB.
+- **Free space on the SSD:** 50 GB (90 GB with both PLE tables). The download has 37 GB, and 10 GB stay free.
 
 ## How much memory to give it
 

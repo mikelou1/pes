@@ -23,12 +23,12 @@ sysctl -n machdep.cpu.brand_string hw.memsize hw.optional.arm64 hw.optional.arm.
 
 | RAM of the Mac | Model | `--ram` | Free space needed |
 |---|---|---|---|
-| 8 GB | `qwen4` | `4GB` | 40 GB |
-| 12 GB | `qwen4` | `7GB` | 40 GB |
-| 16 GB | `qwen4` | `8GB` | 40 GB |
-| 18 GB | `mistral5` | `11GB` | 55 GB |
-| 24 GB | `mistral5` | `15GB` | 55 GB |
-| 32 GB or more | `mistral5` | `17GB` | 55 GB |
+| 8 GB | `qwen4` | `4GB` | 50 GB |
+| 12 GB | `qwen4` | `7GB` | 50 GB |
+| 16 GB | `qwen4` | `8GB` | 50 GB |
+| 18 GB | `mistral5` | `11GB` | 65 GB |
+| 24 GB | `mistral5` | `15GB` | 65 GB |
+| 32 GB or more | `mistral5` | `17GB` | 65 GB |
 
 - `qwen4` with `8GB` also runs on larger Macs. It is the smaller model and needs less space. On a Mac mini M4 with 16 GB, it was more than twice as fast as `mistral5`.
 - An M1 with 16 GB: `mistral5` with `8GB`. An M1 with 8 GB cannot run either model.
@@ -112,7 +112,9 @@ Tell the user the address, how to start `pes` again, and which model and `--ram`
 | "is too much for this computer" | use a smaller `--ram`. The message says how much is possible |
 | "Close other programs" | ask the user to close some, or use a smaller `--ram` |
 | "needs an M2 or newer" | use `mistral5` |
-| "the download needs ... of free space" | ask the user to make room |
+| "the download needs ... are missing" | ask the user to make room. 10 GB of the disk always stay free |
+| "only for Macs" or "an Intel chip" | `pes` cannot run on this computer |
+| "this Python was made for Macs with an Intel chip" | put `/usr/bin` first in `PATH`, or install a Python for Apple chips |
 | "cannot be reached" | Hugging Face is blocked: set `HF_ENDPOINT` to a copy of it that the user trusts |
 | "is it connected" | `PES_MODELS` names a drive that is not there: ask the user to connect it |
 | "there is another program called pes" | ask the user, and do not replace it |

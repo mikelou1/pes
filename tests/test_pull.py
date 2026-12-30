@@ -72,8 +72,27 @@ S['slow'] = 0; c, o = pes('pull', 'qwen4'); ok(f'the next one continues ({S["sen
 fresh(); S['gone'] = {'core.bin'}; t = time.time(); c, o = pes('pull', 'qwen4'); ok('a file that is not there: stops soon', c == 1 and 'does not give out core.bin' in o and time.time() - t < 20, o)
 for p in ('../evil', '/etc/evil', 'a/../../evil'): fresh(); S['extra'] = [dict(type='file', path=p, size=1, oid='0' * 40)]; c, o = pes('pull', 'qwen4'); ok(f'a strange name is refused: {p}', c == 1 and 'strange' in o and not os.path.exists(os.path.join(T, 'evil')), o)
 fresh(); c, o = pes('pull', 'qwen4', HF_ENDPOINT='http://127.0.0.1:9'); ok('no connection: one line', c == 1 and 'HF_ENDPOINT' in o and 'Traceback' not in o and not os.path.exists(D), o)
-fresh(); S['extra'] = [dict(type='file', path='huge.bin', size=10 ** 16, oid='0' * 40)]; c, o = pes('pull', 'qwen4'); ok('not enough room: stops before the download', c == 1 and 'free space' in o and S['sent'] == 0, o)
-S['extra'] = []; c, o = pes('pull', 'mistral5'); ok('a license of its own: not without a yes', c == 1 and '--accept-license' in o and S['sent'] == 0, o); c, o = pes('pull', 'mistral5', '--accept-license'); ok('with --accept-license', c == 0 and 'is complete' in o, o)
+fresh(); S['extra'] = [dict(type='file', path='huge.bin', size=10 ** 16, oid='0' * 40)]; c, o = pes('pull', 'qwen4'); ok('not enough room: stops before the download', c == 1 and 'are missing' in o and S['sent'] == 0, o)
+# ---- other systems, and the space that stays free. LIKE: the program on a computer that says other things about itself
+LIKE = """import collections, concurrent.futures, ctypes.util, http.server, os, platform, runpy, shutil, socket, ssl, subprocess, sys, tempfile, urllib.request
+who, chip, free, *a = sys.argv[1:]; sys.platform, platform.machine = who, lambda: chip; run = subprocess.run
+if who == 'win32': sys.modules['fcntl'] = sys.modules['termios'] = None
+if chip != 'arm64': subprocess.run = lambda x, **k: run(['echo', chip[7:]], **k) if x[-1] == 'hw.optional.arm64' else run(x, **k)
+platform.machine = lambda: chip[:6] if chip != 'arm64' else chip
+if free != '-': shutil.disk_usage = lambda p: collections.namedtuple('U', 'total used free')(0, 0, int(free))
+sys.argv = [P := os.environ['PROG'] + '/app/pes.py', *a]; sys.path.insert(0, os.path.dirname(P)); runpy.run_path(P, run_name='__main__')"""
+def like(who, chip, free, *a): S['sent'], S['asked'] = 0, []; r = subprocess.run([sys.executable, '-c', LIKE, who, chip, str(free), *a], env=dict(ENV, PROG=PROG), stdin=subprocess.DEVNULL, capture_output=True, text=True); return r.returncode, r.stdout, r.stderr
+S['extra'] = []; fresh()
+for who, chip, what in (('linux', 'x86_64 ', 'only for Macs'), ('linux', 'arm64', 'only for Macs'), ('win32', 'AMD64  ', 'only for Macs'), ('darwin', 'x86_64 0', 'Intel chip, and pes'), ('darwin', 'x86_64 1', 'Use another one, for example /usr/bin/python3')):
+    for a in ('pull qwen4', 'pull', 'list', 'stop', 'serve', 'serve qwen4', 'bench qwen4', 'nonsense'): c, o, e = like(who, chip, '-', *a.split()); ok(f'{who}, {chip.strip()}, pes {a}: one sentence', c == 1 and not o and what in e and e.count('\n') == 1 and e.startswith('Not possible: ') and not S['asked'] and not os.path.exists(D), o + e)
+    for a in ('', '--help', 'pull --help', 'serve --help', 'stop --help'): c, o, e = like(who, chip, '-', *a.split()); ok(f'{who}, {chip.strip()}, pes {a or "alone"}: the help', c == 0 and 'usage: pes' in o and not e, o + e)
+G = 10 ** 9; c, o, e = like('darwin', 'arm64', 10 * G + ALL - 1, 'pull', 'qwen4'); ok('one byte too few: stops before the download', c == 1 and 'the download needs 0.1 GB, and 10 GB of the disk have to stay free. Only 10.1 GB are free now, so 0.1 GB are missing.' in e and S['sent'] == 0 and not os.path.exists(D), o + e)
+c, o, e = like('darwin', 'arm64', 4 * G, 'pull', 'qwen4'); ok('says how much is missing', c == 1 and 'Only 4.0 GB are free now, so 6.2 GB are missing.' in e and 'after the download' not in o, o + e)
+c, o, e = like('darwin', 'arm64', 10 * G + ALL, 'pull', 'qwen4'); ok('just enough room, and how much stays free', c == 0 and right() and '10.1 GB on this disk, 10.0 GB after the download' in o, o + e)
+os.remove(D + '/experts.bin'); rest = len(FILES['experts.bin']); c, o, e = like('darwin', 'arm64', 10 * G + rest - 1, 'pull', 'qwen4'); ok('the rest of a download, too little room', c == 1 and 'the rest of the download needs 0.1 GB' in e and S['sent'] == 0, o + e)
+c, o, e = like('darwin', 'arm64', 10 * G + rest, 'pull', 'qwen4'); ok('the rest of a download, just enough room', c == 0 and right() and S['sent'] == rest, o + e)
+c, o, e = like('darwin', 'arm64', 0, 'pull', 'qwen4'); ok('a complete model is checked on a full disk, too', c == 0 and S['sent'] == 0, o + e); fresh()
+c, o = pes('pull', 'mistral5'); ok('a license of its own: not without a yes', c == 1 and '--accept-license' in o and S['sent'] == 0, o); c, o = pes('pull', 'mistral5', '--accept-license'); ok('with --accept-license', c == 0 and 'is complete' in o, o)
 os.makedirs(D, exist_ok=True); open(D + '/pes.json', 'wb').write(FILES['pes.json']); c, o = pes('pull'); ok('pes.json alone, as in a fresh copy of the repository, is no model', 'pes pull qwen4' in o and 'not complete' not in o, o)
 
 # ---- where the models are.   NEW: ~/.pes/models   OLD: models/ in the folder of the program   EXT: another drive

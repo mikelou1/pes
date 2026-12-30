@@ -9,7 +9,7 @@
 - **Tested:** MacBook Pro M5 Max with 48 GB, with 8 to 17 GB for the model
 - **Yes:** other Macs with an Apple chip, also the M1. With 16 or 18 GB, the model gets 8 to 11 GB, with 24 GB or more 8 to 17 GB. In a short test, a Mac mini M4 with 16 GB wrote 18 to 20 tokens per second with 8 GB for the model.
 - **Not supported:** Macs with 8 GB, because the model needs at least 8 GB for itself, and Intel Macs
-- **Free space on the SSD:** 55 GB. The download has 54 GB.
+- **Free space on the SSD:** 65 GB. The download has 54 GB, and 10 GB stay free.
 - **License:** the model has a [license](https://huggingface.co/mikelou/NemoChonk-Nano-95B-A7B-Preview-HiRound/blob/main/LICENSE.md) of its own. `pes pull` asks you to accept it first.
 
 ## How much memory to give it

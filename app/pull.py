@@ -1,9 +1,10 @@
 """pes pull: downloads a model, continues after an interruption, and checks every file at the end. Needs no other program."""
-import array, concurrent.futures as cf, fcntl, hashlib, json, os, shutil, ssl, sys, threading, time, urllib.error, urllib.request as u
+import array, concurrent.futures as cf, hashlib, json, os, shutil, ssl, sys, threading, time, urllib.error, urllib.request as u
 import color, models
 from computer import GB, Refuse
 
 PIECE, LINES, TRIES = 32 << 20, 8, 7            # bytes of a request, requests at once, tries per piece
+SPARE = 10 * GB                                 # a download leaves this much of the disk free
 
 
 def site(): return (os.environ.get('HF_ENDPOINT') or 'https://huggingface.co').rstrip('/')
@@ -121,8 +122,8 @@ def ask(k, asked, accept, need, left):
     if models.chip(k): raise Refuse(f'{M["name"]} {models.chip(k)}. This Mac could download it but not run it.')
     while not os.path.lexists(q): q = os.path.dirname(q)      # the disk that the model goes to
     if not os.path.isdir(q) or not os.access(q, os.W_OK): raise Refuse(f'{d} cannot be created. If it is on another drive, is it connected?')
-    free = shutil.disk_usage(q).free; print(f'\n{M["name"]}, {need / GB:.1f} GB' + (f' (still {left / GB:.1f} GB to download)' if left < .99 * need else '') + f'\n  from  {site()}/{M["repo"]}\n  to    {d}\n  free  {free / GB:.0f} GB on this disk')
-    if left + 2 * GB > free: raise Refuse(f'the download needs {(left + 2 * GB) / GB:.0f} GB of free space, and there are {free / GB:.0f} GB.' + (f' The model is in {d}. To continue in {models.PLACES[0]}, move that folder there.' if models.state(k) and os.path.dirname(d) != models.PLACES[0] else ''))
+    free = shutil.disk_usage(q).free; print(f'\n{M["name"]}, {need / GB:.1f} GB' + (f' (still {left / GB:.1f} GB to download)' if left < .99 * need else '') + f'\n  from  {site()}/{M["repo"]}\n  to    {d}\n  free  {free / GB:.1f} GB on this disk' + (f', {(free - left) / GB:.1f} GB after the download' if free >= left + SPARE else ''))
+    if left + SPARE > free: raise Refuse(f'the {"rest of the " if left < .99 * need else ""}download needs {left / GB:.1f} GB, and {SPARE // GB} GB of the disk have to stay free. Only {free / GB:.1f} GB are free now, so {-(-(left + SPARE - free) // 10 ** 8) / 10:.1f} GB are missing.' + (f' The model is in {d}. To continue in {models.PLACES[0]}, move that folder there.' if models.state(k) and os.path.dirname(d) != models.PLACES[0] else ''))
     if M['license'] and not accept and not models.state(k):
         print(f'  This model has a license of its own: {M["license"][0]}\n  {site()}/{M["repo"]}/blob/main/{M["license"][1]}')
         if not talk(): raise Refuse('read the license first, then add --accept-license.')
@@ -135,6 +136,7 @@ def pull(k, asked=True, accept=False, found=None):
     M, d = models.MODELS[k], models.goal(k); rev, F, need = found or look(k); every = sum(s for s, _ in F.values()); tmp, stop = os.path.join(d, '.pull'), threading.Event()
     if not found and need: ask(k, asked, accept, every, sum(s for s, _ in need.values()) - parts(tmp))
     os.makedirs(tmp if need else d, exist_ok=True); lock = open(os.path.join(d, '.lock'), 'w')
+    import fcntl                                # not on Windows, where only the help works
     try: fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
     except OSError: raise Refuse(f'{M["name"]} is being downloaded by another pes right now.')
     try:
