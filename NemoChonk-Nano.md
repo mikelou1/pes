@@ -49,8 +49,10 @@ MacBook Pro M5 Max with 48 GB, macOS 26.5, its own SSD (about 13 GB/s), where `p
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/mistral5_dark.png">
-  <img src="docs/mistral5.png" alt="Tokens per second against the share of next tokens that are the same as in the original model. With 8, 10, 11 and 17 GB, pes writes 89.5, 106.5, 113.2 and 130.4 tokens per second near 90%.">
+  <img src="docs/mistral5.png" alt="Average tokens per second against the share of next tokens that are the same as in the original model. With 8, 10, 11 and 17 GB, pes writes 89.5, 106.5, 113.2 and 130.4 tokens per second near 90%.">
 </picture>
+
+**These are average speeds, not peak speeds:** all tokens of the answers to eight questions, divided by the time for writing them. With 8 GB, single answers had 55 to 124 tokens per second.
 
 Further up is faster, further right is closer to the original model. Every point of `pes` is one setting of `--quality`, and the large one is the default. It aims at 90%, and reached 89.9 to 90.3%.
 
@@ -60,7 +62,7 @@ The dashed lines are the speed on code alone, all others are **mostly text**: si
 
 These are the speeds to expect with each `--quality`. Between two measured settings they are calculated as a straight line. The thoughts are written first, so you wait longer for the answer:
 
-| Tokens per second | 8 GB | 10 GB | 11 GB | 17 GB |
+| Average tokens per second | 8 GB | 10 GB | 11 GB | 17 GB |
 |---|---|---|---|---|
 | `--quality 92` | 75 | 93 | 99 | 119 |
 | `--quality 91` | 83 | 100 | 107 | 124 |
@@ -101,7 +103,7 @@ The longer the text, the slower `pes` writes:
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/long_mistral5_dark.png">
-  <img src="docs/long_mistral5.png" alt="Tokens per second of the answer after texts of different lengths, on a MacBook Pro M5 Max. With 8 GB: 89.5 after a short question, 86.7 after 8,000 tokens, 84.2 after 32,000 and 82.0 after 128,000. With 10 GB: 106.5, 101.9, 97.0 and 93.2. With 11 GB: 113.2, 106.0, 105.3 and 94.5. With 17 GB: 130.4, 119.5, 111.8 and 105.6.">
+  <img src="docs/long_mistral5.png" alt="Average tokens per second of the answer after texts of different lengths, on a MacBook Pro M5 Max. With 8 GB: 89.5 after a short question, 86.7 after 8,000 tokens, 84.2 after 32,000 and 82.0 after 128,000. With 10 GB: 106.5, 101.9, 97.0 and 93.2. With 11 GB: 113.2, 106.0, 105.3 and 94.5. With 17 GB: 130.4, 119.5, 111.8 and 105.6.">
 </picture>
 
 The KV cache is what the model remembers of the text. It grows with the text and takes its room from the experts, so `pes` stays within `--ram`. Without `--context`, a text can be as long as this memory allows: about 704,000 tokens with 8 GB, and 1,048,576 with 10 GB or more.
@@ -116,7 +118,7 @@ The KV cache is what the model remembers of the text. It grows with the text and
 | Memory for the model | 8 GB | 10 GB | 11 GB | 17 GB |
 |---|---|---|---|---|
 | Longest text in tokens | 704,512 | 1,048,576 | 1,048,576 | 1,048,576 |
-| *Tokens per second, answer after ...* | | | | |
+| *Average tokens per second, answer after ...* | | | | |
 | a short question | **89.5** | **106.5** | **113.2** | **130.4** |
 | 8,000 tokens | **86.7** | **101.9** | **106.0** | **119.5** |
 | 32,000 tokens | **84.2** | **97.0** | **105.3** | **111.8** |

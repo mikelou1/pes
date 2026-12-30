@@ -42,10 +42,12 @@ Not supported: Qwen4 needs an instruction that the M1 lacks (I8MM), Intel Macs h
 
 Qwen4 was tried on a Mac with 16 GB and NemoChonk-Nano on one with 48 GB, the other sizes follow from the memory they need. The 15 GB for a Mac with 24 GB are not measured, but 11 and 17 GB are. NemoChonk-Nano also fits on a Mac with 16 GB, with 8 to 11 GB for the model. It had only short tests there, on a Mac mini M4 with 8 GB for the model: 18 to 20 tokens per second.
 
-| Model | Name for `pes` | Weights | Memory for the model | Download | Tokens per second at the default |
+| Model | Name for `pes` | Weights | Memory for the model | Download | Average tokens per second at the default |
 |---|---|---|---|---|---|
 | [Qwen4-35B-A3B](Qwen4-35B.md) | `qwen4` | 35 billion | 4 to 8 GB | [37 GB](https://huggingface.co/mikelou/Qwen4-35B-A3B-HiRound) | 39.4 to 56.0 (Mac mini M4) |
 | [NemoChonk-Nano-95B-A7B-Preview](NemoChonk-Nano.md) (Mistral 5 Nano) | `mistral5` | 95 billion | 8 to 17 GB | [54 GB](https://huggingface.co/mikelou/NemoChonk-Nano-95B-A7B-Preview-HiRound) | 89.5 to 130.4 (MacBook Pro M5 Max) |
+
+**The speeds are averages over whole answers, not peak speeds.**
 
 The models are larger than the memory they get. `pes` keeps the most useful parts of their experts in memory, reads others from the SSD when that is worth the time, and leaves out what hardly matters. At the default setting, about 90% of the next tokens are the same as in the original model (Qwen4 with 4 GB: 85%).
 

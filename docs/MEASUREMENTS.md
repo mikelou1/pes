@@ -8,7 +8,7 @@ What to expect on your Mac is on the pages of the models: [Qwen4-35B](../Qwen4-3
 
 Two things are measured:
 
-- **Speed:** tokens per second of the model's own answers to eight questions, 256 tokens each. Six questions are about text and two about code, so it is **mostly text**. All programs guess tokens ahead.
+- **Speed:** average tokens per second of the model's own answers to eight questions, 256 tokens each: all tokens divided by the time for writing them. The peak speed is higher. Six questions are about text and two about code, so it is **mostly text**. All programs guess tokens ahead.
 - **Same next token** (top-1): in how many places of a text the most likely next token is the same as in the original model. The texts are web texts of 1,024 tokens.
 
 ## Qwen4-35B
@@ -19,7 +19,7 @@ Mac mini M4 with 16 GB, macOS 15.3.1, its own SSD (about 2 GB/s).
 
 | Memory for the model | 4 GB | 4 GB, `--quality 90` | 5 GB | 6 GB | 7 GB | 8 GB |
 |---|---|---|---|---|---|---|
-| *Tokens per second* | | | | | | |
+| *Average tokens per second* | | | | | | |
 | **pes** | **48.6** | 22.9 | **39.4** | **46.0** | **50.9** | **56.0** |
 | **pes**, on code only | 57.1 | 28.6 | 48.7 | 56.6 | 61.6 | 68.5 |
 | [Strata](https://github.com/Niko1221/Strata) 0.2.44 | – | – | – | 7.9 | 10.2 | 11.8 |
@@ -110,8 +110,8 @@ MacBook Pro M5 Max with 48 GB, macOS 26.5, where `pes` was limited to 8, 10, 11 
 
 | Memory for the model | 8 GB | 10 GB | 11 GB | 17 GB |
 |---|---|---|---|---|
-| Tokens per second | **89.5** | **106.5** | **113.2** | **130.4** |
-| Tokens per second, on code only | 95.1 | 108.6 | 125.8 | 146.8 |
+| Average tokens per second | **89.5** | **106.5** | **113.2** | **130.4** |
+| Average tokens per second, on code only | 95.1 | 108.6 | 125.8 | 146.8 |
 | Same next token as the original model | **90.0%** | **90.2%** | **89.9%** | **90.3%** |
 | Seconds to read 1,000 tokens | 1.6 | 1.4 | 1.3 | 0.8 |
 | GB really used | 7.9 | 9.9 | 10.9 | 16.9 |

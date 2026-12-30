@@ -61,8 +61,10 @@ Mac mini M4 with 16 GB, macOS 15.3.1, its own SSD (about 2 GB/s):
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/results_dark.png">
-  <img src="docs/results.png" alt="Five charts for 4 to 8 GB: tokens per second against the share of next tokens that are the same as in the original model, from about 78% to 91%. At the default setting, pes writes 48.6 tokens per second with 4 GB at 85.0%, and 39.4, 46.0, 50.9 and 56.0 with 5 to 8 GB at 88.7 to 89.7%. With 6, 7 and 8 GB, Strata 0.2.44 writes 7.9, 10.2 and 11.8, llama.cpp 6.6, 7.5 and 8.5. oMLX writes 8.1, 8.8 and 10.0 at 86.4%.">
+  <img src="docs/results.png" alt="Five charts for 4 to 8 GB: average tokens per second against the share of next tokens that are the same as in the original model, from about 78% to 91%. At the default setting, pes writes 48.6 tokens per second with 4 GB at 85.0%, and 39.4, 46.0, 50.9 and 56.0 with 5 to 8 GB at 88.7 to 89.7%. With 6, 7 and 8 GB, Strata 0.2.44 writes 7.9, 10.2 and 11.8, llama.cpp 6.6, 7.5 and 8.5. oMLX writes 8.1, 8.8 and 10.0 at 86.4%.">
 </picture>
+
+**These are average speeds, not peak speeds:** all tokens of the answers to eight questions, divided by the time for writing them. With 6 GB, single answers had 35 to 68 tokens per second.
 
 Further up is faster, further right is closer to the original model. Every point of `pes` is one setting of `--quality`, and the large one is the default. It aims at 90%, with 4 GB at 86%, and reached 88.7 to 89.7%, with 4 GB 85.0%.
 
@@ -72,7 +74,7 @@ The dashed lines are the speed on code alone, all others are **mostly text**: si
 
 These are the speeds to expect with each `--quality`, for answers without thinking. Between two measured settings they are calculated as a straight line. With thinking, the thoughts are written first, so you wait longer for the answer:
 
-| Tokens per second | 4 GB | 5 GB | 6 GB | 7 GB | 8 GB |
+| Average tokens per second | 4 GB | 5 GB | 6 GB | 7 GB | 8 GB |
 |---|---|---|---|---|---|
 | `--quality 91` | / | / | 32 | 45 | 49 |
 | `--quality 90` | 23 | **39** | **46** | **51** | **56** |
@@ -121,7 +123,7 @@ The longer the text, the slower `pes` writes:
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/long_qwen4_dark.png">
-  <img src="docs/long_qwen4.png" alt="Tokens per second of the answer after texts of different lengths, on a Mac mini M4. With 4 GB: 48.6 after a short question, 48.8 after 8,000 tokens, 42.7 after 32,000 and 33.0 after 106,000. With 5 GB: 39.4, 38.7, 35.8 and 24.7 after 128,000. With 6 GB: 46.0, 42.2, 42.0 and 38.8. With 7 GB: 50.9, 49.1, 48.0 and 42.2. With 8 GB: 56.0, 54.0, 53.8 and 46.4.">
+  <img src="docs/long_qwen4.png" alt="Average tokens per second of the answer after texts of different lengths, on a Mac mini M4. With 4 GB: 48.6 after a short question, 48.8 after 8,000 tokens, 42.7 after 32,000 and 33.0 after 106,000. With 5 GB: 39.4, 38.7, 35.8 and 24.7 after 128,000. With 6 GB: 46.0, 42.2, 42.0 and 38.8. With 7 GB: 50.9, 49.1, 48.0 and 42.2. With 8 GB: 56.0, 54.0, 53.8 and 46.4.">
 </picture>
 
 The KV cache is what the model remembers of the text. It grows with the text and takes its room from the experts, so `pes` stays within `--ram`. Without `--context`, a text can be as long as this memory allows: from about 110,000 tokens with 4 GB to 702,000 with 8 GB.
@@ -136,7 +138,7 @@ The KV cache is what the model remembers of the text. It grows with the text and
 | Memory for the model | 4 GB | 5 GB | 6 GB | 7 GB | 8 GB |
 |---|---|---|---|---|---|
 | Longest text in tokens | 110,592 | 259,072 | 406,528 | 555,008 | 702,464 |
-| *Tokens per second, answer after ...* | | | | | |
+| *Average tokens per second, answer after ...* | | | | | |
 | a short question | **48.6** | **39.4** | **46.0** | **50.9** | **56.0** |
 | 8,000 tokens | **48.8** | **38.7** | **42.2** | **49.1** | **54.0** |
 | 32,000 tokens | **42.7** | **35.8** | **42.0** | **48.0** | **53.8** |
