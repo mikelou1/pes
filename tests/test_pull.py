@@ -66,7 +66,7 @@ fresh(); S['damage'] = {'experts.bin': 1, 'LICENSE': 1}; c, o = pes('pull', 'qwe
 fresh(); S['damage'] = {'LICENSE': 99}; c, o = pes('pull', 'qwen4'); ok('a file that always arrives damaged: stops, model not marked as complete', c == 1 and not os.path.exists(D + '/pes.json') and 'damaged' in o, o)
 fresh(); S['slow'] = .02; S['sent'] = 0; q = subprocess.Popen([sys.executable, PROG + '/app/pes.py', 'pull', 'qwen4'], env=ENV, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
 while S['sent'] < 60 << 20: time.sleep(.01)
-c, o = pes('pull', 'qwen4'); ok('a second one at the same time is refused', c == 1 and 'another pes' in o, o); q.send_signal(signal.SIGINT); o = q.communicate(timeout=60)[0]; ok('Ctrl+C: says how to go on', q.returncode == 1 and 'continues' in o and 'Traceback' not in o, o)
+S['slow'] = .5; c, o = pes('pull', 'qwen4'); ok('a second one at the same time is refused', c == 1 and 'another pes' in o, o); q.send_signal(signal.SIGINT); o = q.communicate(timeout=60)[0]; ok('Ctrl+C: says how to go on', q.returncode == 1 and 'continues' in o and 'Traceback' not in o, o)
 c, o = pes('pull'); ok('the list says not complete', 'not complete' in o, o); c, o = pes('serve', 'qwen4'); ok('serve does not start with half a model', c == 1 and 'pes pull qwen4' in o, o)
 S['slow'] = 0; c, o = pes('pull', 'qwen4'); ok(f'the next one continues ({S["sent"] >> 20} of {ALL >> 20} MB)', c == 0 and right() and 0 < S['sent'] < .5 * ALL, o)
 fresh(); S['gone'] = {'core.bin'}; t = time.time(); c, o = pes('pull', 'qwen4'); ok('a file that is not there: stops soon', c == 1 and 'does not give out core.bin' in o and time.time() - t < 20, o)
