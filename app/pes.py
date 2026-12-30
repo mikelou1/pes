@@ -4,6 +4,7 @@
   pes pull MODEL     download a model (alone: list them)
   pes list           show which models are here, and where
   pes serve MODEL    set it up and answer at http://127.0.0.1:8000/v1
+  pes chat           chat in the terminal, with the running model or a new one
   pes stop           end it and free its memory
   pes connect        add it to OpenCode, after a yes
   pes bench MODEL    measure speed and top-1 on fixed texts
@@ -35,22 +36,27 @@ def engine(args):
     sys.path.insert(0, q); import start; return start
 
 
-def model(args):
-    """`serve` and `bench`: finds the model among the arguments and puts its folder first. A missing one is offered for download. `serve` without an option, or without a model, shows the settings first."""
+def at(args):
+    """The place of the model among the arguments"""
     i = 1
     while i < len(args) and args[i][:1] == '-': i += 1 if '=' in args[i] or args[i] in options.FLAGS + ('--accept-license',) else 2
-    rest = args[1:i] + args[i + 1:]
+    return i
+
+
+def model(args):
+    """`serve`, `chat` and `bench`: finds the model among the arguments and puts its folder first. A missing one is offered for download. `serve` and `chat` without an option, or without a model, show the settings first."""
+    i = at(args); rest = args[1:i] + args[i + 1:]
     if {'-h', '--help'} & set(args): return args
     f, k = models.find(args[i]) if i < len(args) else (None, None)
-    if args[0] == 'serve' and (not f or k and not rest):      # a model folder in another place starts at once, because the section only knows the usual ones
+    if args[0] != 'bench' and (not f or k and not rest):      # a model folder in another place starts at once, because the section only knows the usual ones
         import section, setup                       # not at the top: on Windows this would fail before it can be said that pes does not run there
-        if section.able() and section.front(): return ['serve'] + setup.setup(rest, k)
+        if section.able() and section.front(): return ['serve'] + setup.setup(rest, k, args[0])
     if not f:
-        raise Refuse(f'which model? For example: pes {args[0]} qwen4' + (' (pes serve alone shows all settings, but only in a terminal)' if args[0] == 'serve' else ''))
+        raise Refuse(f'which model? For example: pes {args[0]} qwen4' + (' (pes serve alone shows all settings, but only in a terminal)' if args[0] != 'bench' else ''))
     if k and models.state(k) != 'ready' and '--dry-run' not in rest:
         if not pull.talk(): raise Refuse(f'{models.MODELS[k]["name"]} is not here yet. Get it with: pes pull {k}')
         pull.pull(k, False, '--accept-license' in rest)
-    return [args[0], f] + [x for x in rest if x != '--accept-license']
+    return ['bench' if args[0] == 'bench' else 'serve', f] + [x for x in rest if x != '--accept-license']
 
 
 def main():
@@ -62,7 +68,11 @@ def main():
         if args[:1] == ['list']: return pull.list_(args[1:])
         if args[:1] == ['stop']: return running.main(args[1:])
         if args[:1] == ['connect']: return connect.main(args[1:])
-        if args and args[0] in ('serve', 'bench'):
+        if args[:1] == ['chat']:
+            if {'-h', '--help'} & set(args): return print(options.CHAT)
+            import chat                          # not at the top, as in model()
+            if not chat.main(args[1:], models.find(args[at(args)])[0] if at(args) < len(args) else None): return
+        if args and args[0] in ('serve', 'chat', 'bench'):
             args = model(args)
             if len(args) > 1 and models.foreign(args[1]): print(color.warning('The settings of this model are from another version of pes.') + ' Update pes, then run: ' + color.copy(f'pes pull {models.find(args[1])[1] or "MODEL"}'), flush=True)
         engine(args).main(args, __doc__)

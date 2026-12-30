@@ -35,6 +35,8 @@ pes pull mistral5
 pes serve mistral5 --ram 11GB
 ```
 
+To chat with it in the terminal, write `pes chat mistral5` instead.
+
 The options for all models are in the [README](README.md#run). These are for NemoChonk-Nano:
 
 | Option | Meaning | Default |

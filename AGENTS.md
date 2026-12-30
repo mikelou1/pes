@@ -90,7 +90,9 @@ What it does right now, as JSON: speeds in tokens per second, how much of a prom
 curl -s http://127.0.0.1:8000/stats
 ```
 
-This ends it and frees its memory. If several are running, add `--port 8000`:
+`pes chat` is for people: it needs a terminal and waits for keys. Use the address instead.
+
+This ends the server and frees its memory. If several are running, add `--port 8000`:
 
 ```bash
 pes stop
@@ -147,6 +149,6 @@ After an update, run `pes pull` for the model again. It checks the files and dow
 
 ## If you change the code
 
-How it works is in [docs/DESIGN.md](docs/DESIGN.md). These tests need no model: `tests/test_pes.py`, `tests/test_setup.py`, `tests/test_live.py`, `tests/test_loading.py`, `tests/test_pull.py`, `tests/test_update.py`, `tests/test_stop.py`, `tests/test_color.py`, `tests/test_connect.py`, `tests/test_installed.py` and `tests/test_install.sh`.
+How it works is in [docs/DESIGN.md](docs/DESIGN.md). These tests need no model: `tests/test_pes.py`, `tests/test_setup.py`, `tests/test_live.py`, `tests/test_loading.py`, `tests/test_chat.py`, `tests/test_pull.py`, `tests/test_update.py`, `tests/test_stop.py`, `tests/test_color.py`, `tests/test_connect.py`, `tests/test_installed.py` and `tests/test_install.sh`.
 
 When the program changes (`app/`, `engine/`, `pes` or `install.sh`), raise the number in `app/version.txt` in the same push: from 8.1 to 8.2 for a small change, to 9 for a large one. 8.10 is newer than 8.9. Everyone with a lower number then sees the notice, so do not raise it for pages, charts or tests. Copies up to version 8 only understand whole numbers.

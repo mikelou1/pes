@@ -7,6 +7,17 @@ LMSTUDIO = 1234                                 # programs such as OpenCode look
 FLAGS = ('--dry-run', '--no-gpu', '--no-draft', '--no-lmstudio', '--no-pictures', '--think-fixed', '--help', '-h')      # options without a value
 
 
+CHAT = '''usage: pes chat [MODEL] [options]
+
+Chat with a model in the terminal. If pes serve is running, the chat uses it.
+If not, it starts with the same settings and options as pes serve, and ends
+together with the chat. The model has no tools: it cannot run anything here.
+
+  Enter  send    Esc  stop the answer    Ctrl+P  menu    Ctrl+Q  quit
+
+All options: pes serve --help'''
+
+
 def size(s):                                    # "10GB", "512MB", "10GiB" or plain bytes
     m = re.fullmatch(r'([\d.]+)\s*(?:([kmgt])(i?)b?)?', s.strip().lower())
     try: n = int(float(m[1]) * (1024 if m[3] else 1000) ** ' kmgt'.index(m[2] or ' '))
@@ -35,7 +46,7 @@ def port(s):
 
 def parsers(k, doc, context):
     """The parser, and those of `bench` and `serve`, with everything that is the same for all models. context: the longest text of `bench`"""
-    M = MODELS[k]; lo, hi = M['quality']; less = ', '.join(f'{q} with {g} GB' for g, q in M.get('small', ())[:1]); a = argparse.ArgumentParser(prog='pes', description=doc, formatter_class=argparse.RawDescriptionHelpFormatter); s = a.add_subparsers(dest='cmd', required=True); s.add_parser('pull', help='download a model'); s.add_parser('list', help='show which models are here, and where'); s.add_parser('stop', help='end a running pes serve'); s.add_parser('connect', help='add the running model to the settings of OpenCode, after a yes'); b, v = s.add_parser('bench', help='measure speed and top-1 on fixed texts'), s.add_parser('serve', help='answer requests (OpenAI API)')
+    M = MODELS[k]; lo, hi = M['quality']; less = ', '.join(f'{q} with {g} GB' for g, q in M.get('small', ())[:1]); a = argparse.ArgumentParser(prog='pes', description=doc, formatter_class=argparse.RawDescriptionHelpFormatter); s = a.add_subparsers(dest='cmd', required=True); s.add_parser('pull', help='download a model'); s.add_parser('list', help='show which models are here, and where'); s.add_parser('chat', help='chat in the terminal'); s.add_parser('stop', help='end a running pes serve'); s.add_parser('connect', help='add the running model to the settings of OpenCode, after a yes'); b, v = s.add_parser('bench', help='measure speed and top-1 on fixed texts'), s.add_parser('serve', help='answer requests (OpenAI API)')
     for p in (b, v):
         p.add_argument('model', help=' or '.join(MODELS) + ', or the path of a model folder'); p.add_argument('--ram', type=size, help='memory for everything together, for example 6GB (default: what is free, minus a reserve)')
         p.add_argument('--context', type=tokens, default=context if p is b else None, help='longest text in tokens, for example 32k' + (f' (default {context // 1024}k)' if p is b else ' (default: as long as the memory allows)')); p.add_argument('--kv', choices=tuple(M['kv']), default=KV, help=f'numbers of the KV cache: nvfp4 (default) needs {M["kv"]["fp16"] / M["kv"]["nvfp4"]:.1f} times less memory than fp16')

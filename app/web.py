@@ -192,6 +192,9 @@ def unseen(r):
     return False
 
 
+then = None                                      # pes chat: what has the terminal once the model is ready, instead of the live section, see chat.py
+
+
 def serve(o, d, form, engine, ready):
     """o: the options, d: pes.json of the model, engine(): starts the program, ready: what is said behind the address."""
     signal.signal(signal.SIGTERM, signal.default_int_handler); view = live.Live() if section.able() else None; live.seen() or print('Loading ...', flush=True); view and view.start()
@@ -331,6 +334,12 @@ def run(o, d, form, engine, ready, view):
     outdated = update.start(); running.begin(o, name, [o.port] + [LMSTUDIO] * bool(second))
     try: engine = engine()
     except BaseException: running.end(); raise
+    if then:
+        for x in (web, second): x and threading.Thread(target=x.serve_forever, daemon=True).start()
+        view.end(); live.now = log = live.Log()
+        try: then(o.port, name, log.lines, outdated())
+        finally: live.now = None; engine.p.stdin.close(); engine.p.terminate(); engine.p.wait(); running.end()
+        return print('stopped')
     view and view.loaded()
     if engine.reads: live.say(color.side(f'Prompts are read by {engine.reads}'))
     live.say(color.ready('Ready') + ' at ' + color.copy(f'http://{o.host}:{o.port}/v1') + f'   ({ready})')

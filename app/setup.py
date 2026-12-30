@@ -272,12 +272,12 @@ def mac_free(m):
     except (KeyError, ValueError): return m['ram_free']
 
 
-def setup(args, k=None):
-    """args: options that were given already, k: the model, if one was named -> all arguments of the command, with the model"""
+def setup(args, k=None, name='serve'):
+    """args: options that were given already, k: the model, if one was named, name: that of the command -> all its arguments, with the model"""
     s = None
     try: s = Setup(args, k); s.run()
     except Refuse: raise
-    except Exception as e: q = traceback.extract_tb(e.__traceback__)[-1]; k = s.k if s else k or next((k for k in models.MODELS if not models.chip(k)), 'qwen4'); raise Refuse(f'the settings stopped because of a mistake in pes ({os.path.basename(q.filename)}, line {q.lineno}, {type(e).__name__}: {e}). It also starts without them, for example: pes serve {k} --ram {max(6, models.MODELS[k]["ram"][0])}GB')
+    except Exception as e: q = traceback.extract_tb(e.__traceback__)[-1]; k = s.k if s else k or next((k for k in models.MODELS if not models.chip(k)), 'qwen4'); raise Refuse(f'the settings stopped because of a mistake in pes ({os.path.basename(q.filename)}, line {q.lineno}, {type(e).__name__}: {e}). It also starts without them, for example: pes {name} {k} --ram {max(6, models.MODELS[k]["ram"][0])}GB')
     k = s.k; found = None
     if models.state(k) != 'ready': found = pull.look(k); pull.ask(k, False, '--accept-license' in args, sum(x for x, _ in found[1].values()), sum(x for x, _ in found[2].values()) - pull.parts(os.path.join(models.folder(k), '.pull'))); pull.pull(k, found=found)
-    a = s.command(); print('\nNext time without this:\n  ' + color.copy(f'pes serve {" ".join([k] + a)}') + '\n', flush=True); return [models.folder(k)] + a
+    a = s.command(); print('\nNext time without this:\n  ' + color.copy(f'pes {name} {" ".join([k] + a)}') + '\n', flush=True); return [models.folder(k)] + a

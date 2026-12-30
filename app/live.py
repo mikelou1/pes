@@ -160,6 +160,12 @@ class Live:
         s.over.set(); s.wake.put(False); s.section.close(); now = None; s.thread.is_alive() and s.thread.join(1)
 
 
+class Log:
+    """Instead of the section, for `pes chat`, which has the terminal: what the server says is only kept"""
+    def __init__(s): s.lines = collections.deque(maxlen=50)
+    def say(s, text): s.lines.append(text)
+
+
 now = None
 def say(text): now.say(text) if now else print(text, flush=True)      # a line that stays, above the section if there is one
 def seen(): return section.able() and section.front()

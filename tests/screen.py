@@ -1,5 +1,5 @@
 """A small terminal for the tests: what a program writes becomes a screen, with the lines that went out at the top, and with lines folded again when the width changes, as macOS's Terminal does."""
-import fcntl, os, pty, re, select, struct, sys, termios, time
+import codecs, fcntl, os, pty, re, select, struct, sys, termios, time, unicodedata
 
 
 class Screen:
@@ -49,13 +49,47 @@ class Screen:
     def seen(s): return '\n'.join(r.rstrip() for r in s.rows[s.top:s.top + s.h])
 
 
+class Full(Screen):
+    """Also the second screen, on which a program draws where it wants, such as `pes chat`"""
+    def __init__(s, w, h): super().__init__(w, h); s.grid, s.tail, s.modes = None, '', {'7', '25'}
+    def feed(s, t):
+        t = s.tail + t; s.tail = ''
+        while t:
+            if s.grid is None:
+                i = t.find('\033[?1049h')
+                if i < 0: return super().feed(t)
+                super().feed(t[:i]); t = t[i + 8:]; s.grid, s.at, s.modes, s.styles = [[' '] * s.w for _ in range(s.h)], [0, 0], {'1049', '7', '25'}, {}; s.style = '0'; continue
+            m = re.compile(r'\033\[([0-9;?<>]*)([A-Za-z])|(\033[^A-Za-z]*$)|(.)', re.S).match(t); t = t[m.end():]
+            if m[3]: s.tail = m[3]; return
+            if m[4]:
+                n = 2 if unicodedata.east_asian_width(m[4]) in 'WF' else 0 if unicodedata.category(m[4]) in ('Mn', 'Me', 'Cf') else 1; y, x = s.at
+                if y >= s.h or x + n > s.w: s.unknown.append(f'{m[4]!r} outside at {y}, {x}'); continue
+                if n: s.grid[y][x] = m[4]; s.styles[y, x] = s.style
+                if n == 2: s.grid[y][x + 1] = ''
+                s.at[1] += n; continue
+            a, k = m[1], m[2]
+            if k == 'H': y, x = map(int, a.split(';')); s.at = [y - 1, x - 1]
+            elif (a, k) == ('2', 'K'): s.grid[s.at[0]] = [' '] * s.w
+            elif (a, k) == ('2', 'J'): s.grid = [[' '] * s.w for _ in range(s.h)]
+            elif k == 'm': s.style = a
+            elif (a, k) == ('?1049', 'l'): s.modes.discard('1049'); s.grid = None
+            elif a[:1] == '?' and k in 'hl': s.hidden = s.hidden if a != '?25' else k == 'l'; (s.modes.add if k == 'h' else s.modes.discard)(a[1:])
+            elif a[:1] in '<>' and k == 'u': (s.modes.add if a[0] == '>' else s.modes.discard)('keys')
+            else: s.unknown.append(m[0])
+    def resize(s, w, h):
+        if s.grid is None: return super().resize(w, h)
+        s.w, s.h = w, h; s.grid = [(r + [' '] * w)[:w] for r in s.grid[:h]] + [[' '] * w for _ in range(h - len(s.grid))]
+    def full(s): return '\n'.join(''.join(r).rstrip() for r in s.grid) if s.grid else ''
+    def text(s): return super().text() if s.grid is None else s.full()
+
+
 class Terminal:
     """A program in such a terminal. first: what stands there before it starts"""
-    def __init__(s, argv, w=100, h=30, first='% ls\na  b  c\n% pes serve\n', **env):
+    def __init__(s, argv, w=100, h=30, first='% ls\na  b  c\n% pes serve\n', screen=Screen, **env):
         s.pid, s.fd = pty.fork()
         if not s.pid:
             os.read(0, 1); n = termios.tcgetattr(0); n[3] |= termios.ECHO; termios.tcsetattr(0, termios.TCSANOW, n); os.environ.update(env); os.execv(argv[0], argv)      # starts when the size is set
-        s.screen = Screen(w, h); s.screen.feed(first.replace('\n', '\r\n')); s.first, s.code = first, None; s.size(w, h); s.before = termios.tcgetattr(s.fd); n = termios.tcgetattr(s.fd); n[3] &= ~termios.ECHO; termios.tcsetattr(s.fd, termios.TCSANOW, n); os.write(s.fd, b'\n')
+        s.screen, s.decode = screen(w, h), codecs.getincrementaldecoder('utf-8')('replace').decode; s.screen.feed(first.replace('\n', '\r\n')); s.first, s.code = first, None; s.size(w, h); s.before = termios.tcgetattr(s.fd); n = termios.tcgetattr(s.fd); n[3] &= ~termios.ECHO; termios.tcsetattr(s.fd, termios.TCSANOW, n); os.write(s.fd, b'\n')
     def size(s, w, h): fcntl.ioctl(s.fd, termios.TIOCSWINSZ, struct.pack('HHHH', h, w, 0, 0)); s.screen.w, s.screen.h = (s.screen.w, s.screen.h) if s.screen.rows != [''] else (w, h)
     def resize(s, w, h): s.read(.1); s.screen.resize(w, h); fcntl.ioctl(s.fd, termios.TIOCSWINSZ, struct.pack('HHHH', h, w, 0, 0)); s.read(.6)
     def read(s, quiet=.15, until=None, most=20):
@@ -66,7 +100,7 @@ class Terminal:
                 try: b = os.read(s.fd, 65536)
                 except OSError: b = b''
                 if not b: s.end(); break
-                s.screen.feed(b.decode('utf-8', 'replace')); last = time.time()
+                s.screen.feed(s.decode(b)); last = time.time()
             elif until is None and time.time() - last > quiet: break
             if until is not None and until in s.screen.text(): until = None; last = time.time()
         return s.screen.text()

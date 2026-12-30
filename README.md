@@ -101,6 +101,16 @@ mistral5  missing        -  -
 
 ## Run
 
+**To chat right here in the terminal:**
+
+```bash
+pes chat
+```
+
+It uses the model that is running. If none is, it shows the settings below, loads one, and ends it together with the chat. The model cannot run anything on your Mac there.
+
+**For other programs:**
+
 ```bash
 pes serve qwen4
 ```
@@ -108,7 +118,7 @@ pes serve qwen4
 **This first shows all settings** and what they mean for the memory:
 
 ```
-  pes 8.2   Apple M4, 16 GB
+  pes 8.3   Apple M4, 16 GB
 > Model       < Qwen4-35B-A3B >      ready
   Memory      < 6 GB >               9.1 GB can be used now, at most 11.4 GB
   Pictures    < on >                 no extra memory

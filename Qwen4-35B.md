@@ -35,6 +35,8 @@ pes pull qwen4
 pes serve qwen4 --ram 6GB
 ```
 
+To chat with it in the terminal, write `pes chat qwen4` instead.
+
 The options for all models are in the [README](README.md#run). These are for Qwen4:
 
 | Option | Meaning | Default |
