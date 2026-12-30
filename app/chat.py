@@ -53,7 +53,8 @@ Keep calling the tool until the task is done, then reply without a tool call: br
 
 SUMMARIZE = """\
 The context window is almost full, so the conversation so far will be replaced by a summary that you write now, \
-in at most {words} words. """
+in at most {words} words. If there is an earlier summary in it, everything there that may still matter has to be in the \
+new one, too, above all what the user told you: nobody can look it up later. """
 
 SECTIONS = {
     "chat": """\
@@ -510,13 +511,13 @@ class Conversation:
         else:
             what = f"the summary got longer than {most:,} tokens" if summary else "the model wrote no summary"
             raise RuntimeError(f"The chat could not be compacted: {what}. Nothing was changed.")
-        self.replace(SUMMARY.format(summary=summary, more=self.latest(old)), old, before, ("Compacted", "became a summary"))
+        self.replace(SUMMARY.format(summary=summary, more=self.latest(old)), old, before, ("Compacted", "became a summary"), summary)
         return True
 
-    def replace(self, content: str, old: list[dict], before: int, what: tuple[str, str]):
-        """Put this message in the place of the old ones, which stay in the saved chat"""
+    def replace(self, content: str, old: list[dict], before: int, what: tuple[str, str], summary: str):
+        """Put this message in the place of the old ones, which stay in the saved chat. summary: the part of it that must never get lost"""
         at = self.start + len(old)
-        message = {"role": "user", "content": content, "extra": {"kind": "summary"}}
+        message = {"role": "user", "content": content, "extra": {"kind": "summary", "summary": summary}}
         after = self.guess([self.messages[0], message, *self.messages[at:]])
         message["extra"]["shown"] = f"{what[0]} from {before:,} to {after:,} tokens: {len(old)} messages {what[1]}"
         for later in self.messages[at:]:
@@ -540,13 +541,18 @@ class Conversation:
         return text
 
     def shorten(self, messages: list[dict], most: int) -> list[dict]:
-        """The same messages with at most so many tokens: long texts lose their middle, the oldest first. If that is not enough, the oldest messages go"""
+        """The same messages with at most so many tokens: long texts lose their middle, the oldest first. If that is not enough, the oldest messages go.
+        An earlier summary stays whole, because only there is what came before it"""
         sizes = [self.guess([m]) for m in messages]
         if sum(sizes) <= most:
             return messages
         messages = [dict(m) for m in messages]
+        first = 1
+        if summary := messages[1].get("extra", {}).get("summary"):
+            messages[1]["content"], first = SUMMARY.format(summary=summary, more=""), 2  # without the last messages before it
+            sizes[1] = self.guess(messages[1:2])
         for keep in (4000, 1000, 200):
-            for i, m in enumerate(messages[1:-1], 1):
+            for i, m in enumerate(messages[first:-1], first):
                 if sum(sizes) <= most:
                     return messages
                 m["content"] = cut(m["content"], keep)
@@ -554,8 +560,9 @@ class Conversation:
                 if m.get("tool_calls"):
                     m["tool_calls"] = [{**c, "function": {**c["function"], "arguments": self.brief(c["function"]["arguments"], keep)}} for c in m["tool_calls"]]
                 sizes[i] = self.guess([m])
-        while len(messages) > 2 and (sum(sizes) > most or messages[1]["role"] == "tool"):  # a result needs its command
-            del messages[1], sizes[1]
+        for first in range(first, 0, -1):
+            while len(messages) > first + 1 and (sum(sizes) > most or messages[first]["role"] == "tool"):  # a result needs its command
+                del messages[first], sizes[first]
         return messages
 
     @staticmethod
@@ -571,7 +578,9 @@ class Conversation:
         while at < len(old) and old[at]["role"] == "tool":
             at += 1
         if at:
-            self.replace(DROPPED.format(more=self.latest(old[:at])), old[:at], before, ("Shortened", "were left out"))
+            text, summary = DROPPED.format(more=self.latest(old[:at])), old[0].get("extra", {}).get("summary", "")
+            text += f"\n\nA summary of what came before it:\n\n<summary>\n{summary}\n</summary>" if summary else ""
+            self.replace(text, old[:at], before, ("Shortened", "were left out"), summary)
 
     def compact_now(self):
         """Compact however full the context is."""

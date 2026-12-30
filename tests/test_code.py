@@ -9,7 +9,7 @@ def ok(what, good, o=''):
 class Fake:
     """A token is 4 characters. The first word of the last message says what comes back; summary: what happens to the request for one"""
     def __init__(s, window=60000, wait=0.0):
-        s.window, s.wait, s.summary, s.sent, s.count, s.dead = window, wait, 'ok', [], 0, False; s.state = dict(state='waiting', reading={}, new=0); outer = s
+        s.window, s.wait, s.summary, s.sent, s.count, s.dead, s.pad = window, wait, 'ok', [], 0, False, ''; s.state = dict(state='waiting', reading={}, new=0); outer = s
         class H(http.server.BaseHTTPRequestHandler):
             def log_message(h, *a): pass
             def reply(h, code, d): b = json.dumps(d).encode(); h.send_response(code); h.send_header('Content-Length', str(len(b))); h.end_headers(); h.wfile.write(b)
@@ -24,7 +24,7 @@ class Fake:
         if prompt >= s.window: s.state['state'] = 'waiting'; return h.reply(400, dict(error=dict(message='too long', code='context_length_exceeded', n_prompt_tokens=prompt, n_ctx=s.window)))
         text, call, why, wait = f'You said {Q[-1][:30]}', None, 'stop', s.wait
         if 'will be replaced by a summary' in last:
-            s.count += 1; how = s.summary; text = f'SUMMARY {s.count}. ' + ' '.join(sorted(set(re.findall(r'FACT\w+', json.dumps(M[1:]))))); wait = .02 if how == 'slow' else wait
+            s.count += 1; how = s.summary; text = f'SUMMARY {s.count}. ' + s.pad + ' '.join(sorted(set(re.findall(r'FACT\w+', json.dumps(M[1:]))))) + s.pad; wait = .02 if how == 'slow' else wait
             if how == 'error': return h.reply(500, dict(error=dict(message='the SSD is gone')))
             if how == 'empty': text = ''
             if how == 'thinks' and d.get('reasoning_effort') != 'low': text = ''
@@ -161,6 +161,18 @@ def failures(cases=(('empty', 'wrote no summary'), ('long', 'got longer than')))
         ok(f'{how}: it says so and asks', says in o and '1. Try again' in o and 'Leave out the oldest' in o and s['start'] == 1 and s['messages'][-1]['content'] == 'FACT2 go' and not os.path.exists(d.cwd + '/HACKED'), o); time.sleep(.5); E = [x.get('reasoning_effort') for x in d.fake.sent if 'max_tokens' in x]; ok('a second try with short thoughts, no loop', d.fake.count == a and E == [None] + ['low'] * (how != 'error'), E)
         d.fake.summary = 'ok'; o = d.pick('1', .6); ok('try again works', 'Compacted from' in o and 'You said' in o and d.fake.sent[-1]['messages'][-1]['content'].endswith('FACT2 go'), o); ok('a clean end', d.end())
 
+def many():
+    d = Desk(window=4096); d.fake.pad = ' detail' * 100; d.ask('FACT1 is my name', 'You said'); d.menu('Unfold')
+    for i in range(24):
+        d.ask('big 3500', quiet=.2)
+        if d.fake.count >= 4: break
+    q = [x['messages'] for x in d.fake.sent if 'will be replaced by a summary' in x['messages'][-1]['content']]; ok('four summaries in a small context', d.fake.count == 4, d.fake.count); ok('every one was asked for with the whole summary before it', all('SUMMARY' in m[1]['content'] and 'FACT1' in m[1]['content'] for m in q[1:]), [m[1]['content'][-400:] for m in q[1:]]); ok('what was said first is still known', 'FACT1' in str(d.fake.sent[-1]['messages']), d.fake.sent[-1]['messages'])
+    d.fake.summary = 'error'
+    for i in range(8):
+        o = d.ask('big 3500', quiet=.3)
+        if 'What now?' in o: break
+    o = d.pick(re.search(r'(\d)\. Leave out the oldest', o)[1], .5); ok('and when the oldest messages are left out, too', any('Shortened' in m.get('extra', {}).get('shown', '') for m in d.saved()['messages'][1:]) and 'FACT1' in str(d.fake.sent[-1]['messages']), o); ok('a clean end', d.end())
+
 def second():
     d = Desk(window=8000); d.ask('FACT1'); d.ask('big 13000'); d.ask('big 13000', quiet=.5); d.fake.summary = 'thinks'; o = d.ask('FACT2 go', quiet=.6); ok('only thoughts: the second try with short ones works', 'Compacted from' in o and 'You said' in o and d.fake.count == 2, (d.fake.count, o)); ok('a clean end', d.end())
 
@@ -180,7 +192,7 @@ def too_long():
     d = Desk(window=3000); d.ask('FACT1'); [d.ask(f'big {4000 + i}', quiet=.5) for i in range(6)]; o = d.ask('hello', quiet=.5); ok('a very small context', 'You said' in o and d.fake.count >= 2, (o, d.fake.count)); ok('a clean end', d.end())
 
 
-GROUPS = dict(commands=commands, long=long_commands, replies=replies, modes=modes, keys=keys, wiped=wiped, sessions=sessions, compaction=compaction, progress=progress, failures=failures, failures2=failures2, second=second, ends=ends, too_long=too_long)
+GROUPS = dict(commands=commands, long=long_commands, replies=replies, modes=modes, keys=keys, wiped=wiped, sessions=sessions, compaction=compaction, progress=progress, failures=failures, failures2=failures2, second=second, many=many, ends=ends, too_long=too_long)
 if __name__ == '__main__':
     if len(sys.argv) == 2: GROUPS[sys.argv[1]](); print(f'{n - bad} of {n} right'); sys.exit(bad > 0)
     P = [(g, subprocess.Popen([sys.executable, os.path.abspath(__file__), g], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)) for g in sys.argv[1:] or GROUPS]; good = all_ = 0
