@@ -19,7 +19,7 @@ class Turn:
 class Engine:
     """The running program. It answers one request at a time and keeps the text of earlier ones, so a conversation that goes on is not read again."""
     def __init__(s, exe, model, settings, ends, context, env=None):
-        s.say, s.now, s.line, s.quiet, s.reads, s.meter = threading.Condition(), None, [], 0, None, live.Meter()
+        s.say, s.now, s.line, s.quiet, s.reads, s.writes, s.meter = threading.Condition(), None, [], 0, None, None, live.Meter()
         s.p = subprocess.Popen([exe, 'serve', model, settings, ','.join(map(str, ends)), str(context)], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE if section.able() else None, text=True, env=live.asks(env)); running.engine(s.p.pid); s.words = threading.Thread(target=lambda: [live.say(l.rstrip('\n')) for l in s.p.stderr or ()], daemon=True); s.words.start()      # its messages must not get into the lines of the section
         try: l = s.ready()
         except BaseException: s.p.kill(); s.p.wait(); raise                # stopped while it was loading
@@ -36,6 +36,7 @@ class Engine:
             l = s.p.stdout.readline()
         if l[:2] == 'w ':                       # both ways were timed at the start: who reads prompts, from how many tokens on, with how much memory
             v = l.split(' ', 4); l = s.p.stdout.readline(); s.reads = f'{v[4].strip()} from {v[2]} tokens on, with {v[3]} GB' if v[1] == 'gpu' else f'the CPU (faster here than {v[4].strip()})' if v[1] == 'slow' else 'the CPU'
+        if l[:2] == 'a ': s.writes = l[2:].strip(); l = s.p.stdout.readline()      # who writes the answers, and what the try at the start has shown
         if l[:2] == 's ': s.meter.status(l); l = s.p.stdout.readline()
         return l
 
@@ -342,6 +343,7 @@ def run(o, d, form, engine, ready, view):
         return print('stopped')
     view and view.loaded()
     if engine.reads: live.say(color.side(f'Prompts are read by {engine.reads}'))
+    if engine.writes: live.say(color.side(f'Answers are written by {"the " * engine.writes.startswith("processor")}{engine.writes}'))
     live.say(color.ready('Ready') + ' at ' + color.copy(f'http://{o.host}:{o.port}/v1') + f'   ({ready})')
     live.say('Reads text and pictures' if sees else f'Reads only text: {blind}')
     if second: threading.Thread(target=second.serve_forever, daemon=True).start()

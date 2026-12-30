@@ -44,7 +44,7 @@ for _ in range(400):
         a = s.ram if k == 'mistral5' else p.plan(m, d, cpu=True, helper=m['gpu'], ram=s.ram)['levels'][0]['limit']; assert r <= min(now, hard) and (abs(a - r) < 2 or s.ram > now or r == p.split(m, d, None, None, 'nvfp4')['r'] < a), (t, m['ram_free'], k, a, r); same += abs(a - r) < 2
 assert same > 300; print(f'Both ways to start take the same memory ({same} computers).')
 for k, (p, d) in both.items():                  # the server is part of the plan
-    P = p.parts(mac_(48, 40, 36), d, 8 * B, None, 'nvfp4', 90); own = d['fixed_bytes'] if k == 'mistral5' else d['core_bytes'] + d['mtp_bytes'] + d['work_bytes'] + d['gpu_work_bytes']['metal']; assert P['core'] == own + models.MODELS[k]['program'] and P['core'] + P['experts'] + P['kv'] <= 8 * B
+    P = p.parts(mac_(48, 40, 36), d, 8 * B, None, 'nvfp4', 90); own = d['fixed_bytes'] if k == 'mistral5' else d['core_bytes'] + d['mtp_bytes'] + d['work_bytes'] + d['gpu_work_bytes']['metal'] + p.ANSWER['metal']; assert P['core'] == own + models.MODELS[k]['program'] and P['core'] + P['experts'] + P['kv'] <= 8 * B
 
 print(f'\n{ok} random computers got a plan within their limits, {no} were refused as too small.')
 

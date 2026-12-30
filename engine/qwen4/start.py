@@ -14,18 +14,29 @@ def fresh(b, src): return os.path.exists(b) and os.path.getmtime(b) >= max(map(o
 
 
 def helper(m, o):
-    """The GPU that reads long prompts, if its part of the program is there or can be made -> (GPU or None, note)"""
+    """The GPU that reads long prompts and may write the answers, if its part of the program is there or can be made -> (GPU or None, note)"""
     g, e = m.get('gpu'), os.path.join(HERE, 'gpu')
     if not g or o.vram == 0: return None, ''
     lib, src, cmd = 'libpes_gpu.dylib', 'metal.mm', ['clang++', '-O2', '-std=c++17', '-fobjc-arc', '-shared', 'metal.mm', '-framework', 'Metal', '-framework', 'MetalPerformanceShaders', '-framework', 'Foundation']
     lib = os.path.join(e, lib)
     if o.cmd == 'serve' and not o.no_pictures and os.path.exists(os.path.join(o.model, 'vision.bin')) and not o.dry_run: pictures(e)
-    if fresh(lib, [os.path.join(e, f) for f in (src, 'gpu.h', 'steps.h')]) or o.dry_run: return g, ''
+    if o.dry_run: return g, ''
+    if fresh(lib, [os.path.join(e, f) for f in (src, 'gpu.h', 'steps.h')]): writer(e); return g, ''
     print('Compiling the part for the GPU ...', flush=True)
     try: q = subprocess.run(cmd + ['-o', lib + '.new'], cwd=e, capture_output=True, text=True); bad = q.stderr[-600:] if q.returncode else ''
     except OSError: bad = f'{cmd[0]} was not found. ' + 'Install the Command Line Tools of Xcode.'
-    if bad: return None, f'The CPU reads the prompts, because the part for the GPU could not be made: {bad}'
-    os.replace(lib + '.new', lib); return g, ''
+    if bad: return None, f'The CPU does all the work, because the part for the GPU could not be made: {bad}'
+    os.replace(lib + '.new', lib); writer(e); return g, ''
+
+
+def writer(e):
+    """The part that writes the answers on the GPU. The program tries at its start whether the GPU or the CPU is faster here, and takes the faster one. Without this part (it needs macOS 15) the CPU writes them, so an error is no news for the user."""
+    lib = os.path.join(e, 'libpes_answer.dylib')
+    if fresh(lib, [os.path.join(e, f) for f in ('answer.mm', 'answer.h')]): return
+    try: q = subprocess.run(['clang++', '-O2', '-std=c++17', '-fobjc-arc', '-shared', 'answer.mm', '-framework', 'Metal', '-framework', 'Foundation', '-o', lib + '.new'], cwd=e, capture_output=True, text=True)
+    except OSError: return
+    if not q.returncode: os.replace(lib + '.new', lib)
+    elif os.environ.get('GPULOG'): print(q.stderr[-600:], flush=True)
 
 
 def pictures(e):
@@ -131,7 +142,7 @@ def serve(o):
 
 def main(args, doc):
     a, b, v = options.parsers('qwen4', doc, 1024)
-    for p in (b, v): p.add_argument('--no-gpu', dest='vram', action='store_const', const=0, help='read prompts without the GPU, which frees 0.37 GB for the experts'); p.add_argument('--ple', choices=('4.5bpw', 'BF16'), help='which PLE table to use (default: 4.5bpw if it is there, else BF16)'); p.add_argument('--cores', type=int, help='processor cores to use'); p.add_argument('--ssd-limit', type=options.size, help='slow the SSD down to this many bytes per second, for example 1GB')
+    for p in (b, v): p.add_argument('--no-gpu', dest='vram', action='store_const', const=0, help='let the CPU do all the work, which frees 0.46 GB for the experts'); p.add_argument('--ple', choices=('4.5bpw', 'BF16'), help='which PLE table to use (default: 4.5bpw if it is there, else BF16)'); p.add_argument('--cores', type=int, help='processor cores to use'); p.add_argument('--ssd-limit', type=options.size, help='slow the SSD down to this many bytes per second, for example 1GB')
     b.add_argument('--texts', type=int, default=4, help='number of texts, at most 16'); b.add_argument('--tokens', type=int, default=1024, help='tokens per text, at most 1024'); o = a.parse_args(args or ['--help'])
     if not models.read(o.model): raise Refuse(f'{o.model} has no pes.json yet, so there is nothing to show.')
     bench(o) if o.cmd == 'bench' else serve(o)

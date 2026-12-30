@@ -33,11 +33,17 @@ A prompt is known from the start, so it needs no guesses and no second look. Onl
 3. While the layer calculates, the SSD already reads what the next layers will most likely need. From 2,048 tokens on, up to 250 MB are free for this, with fewer tokens up to 160 MB. This memory comes from the least useful experts.
 4. The experts that are most useful stay in memory for the answer.
 
-The GPU and the processor share the work. The GPU part takes 0.37 GB, which counts towards `--ram`. On an M4 or newer, sharing the work needs about 0.09 GB more. That part is not in the plan, but the highest measured memory use with it stays below `--ram` at every size. At the start `serve` times both ways and prints from how many tokens on the GPU helps.
+The GPU and the processor share the work. The GPU part takes 0.46 GB, which counts towards `--ram`: 0.37 GB for reading prompts, 0.05 GB for what both need to share the work, and 0.04 GB for writing answers. At the start `serve` times both ways and prints from how many tokens on the GPU helps.
 
 - **The core:** the GPU calculates it in steps of 256 tokens. Only the attention needs its tokens in order. What comes before and after it belongs to one token alone, so on an M4 or newer the processor calculates part of that for the next steps, with its matrix unit (SME2). Who does what is decided while it runs, so that both sides always have work.
 - **The experts:** the GPU takes the ones that many tokens need, the processor the others.
 - **On an M2 or M3**, which have no such unit, the GPU does the whole core.
+
+**Answers on the GPU.** At the start `serve` lets both calculate the same small pass and prints which one writes the answers. The GPU gets the work only if it is at least 10% faster (M5 Max: 9.5 against 14.2 ms). This needs macOS 15. On an older one, with `--no-gpu` or after an error of the GPU, the processor writes the answers, also in the middle of a text.
+
+- The processor still decides which experts to use, load, skip or look at again, with the same code. Only the calculation moves.
+- The GPU gets all layers of a pass at once. At the router of each layer it waits in a short loop for the list of experts, because starting new work for every layer takes too long.
+- All numbers lie in shared memory where the processor has them too. So either of them can calculate any pass, and if the processor is too late with a list, it repeats the pass itself.
 
 ## The KV cache
 
@@ -153,6 +159,7 @@ Only Qwen4 calculates on the processor, so `engine/qwen4/` has more:
 | `kernels/matrix_x86.h`, `avx512.h` | the loops for processors with AVX-512 | the processor |
 | `gpu/gpu.h`, `steps.h` | what a graphics card has to offer, and its steps | nothing |
 | `gpu/metal.mm` | the part for Apple GPUs | the graphics card |
+| `pass_gpu.h`, `gpu/answer.metal`, `gpu/answer.mm` | writing answers on an Apple GPU: the order of the steps, the steps, the connection to Metal | the network |
 | `gpu/picture.mm`, `picture.h`, `tower.h` | opens a picture and runs the picture part on Apple GPUs | the graphics card, the network |
 
 `engine/mistral5/` has `steps.metal` and `pictures.metal` with everything the GPU calculates, `matrix.metal` for the matrix units of the M5 and newer, and `draft.h` for the draft model. See [MISTRAL5.md](MISTRAL5.md).
@@ -177,6 +184,7 @@ In `engine/qwen4/`, fill the functions in `gpu/gpu.h` as `metal.mm` does. The st
 
 - `tests/test_api.py`: 18 checks of a running server
 - `tests/test_picture.py`: 13 checks with pictures that it draws itself
+- `tests/test_many.py`: many short conversations, for a server with a small `--ram`
 - `tests/test_prompt.py`: long prompts, follow-up questions, hanging up. With `long`, one text of about 14,500 tokens with 12 facts, for a server with `--no-gpu`
 - `tests/test_web.py`, `test_tools.py`: the addresses and tool calls, without a model in memory
 - `tests/test_keep.cpp`, `test_keep.py`: saved conversations, with a toy model and with a running server
