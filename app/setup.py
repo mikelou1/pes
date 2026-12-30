@@ -222,14 +222,14 @@ class Setup:
         """How fast this quality is against the default with this memory, from the measured speeds. Outside of what was measured, the nearest measured value is a limit"""
         S = models.MODELS[s.k]['speeds']; ram = min(max(s.ram, min(S) * GB), max(S) * GB); d = models.quality(s.k, s.ram); at = lambda x: models.pace(s.k, ram, x) / models.pace(s.k, ram, d); Q = [x for x in range(100) if models.pace(s.k, ram, x)]
         more = s.ram > ram; most = f'{top1:.1f}% is the most' if top1 is not None and top1 < q - .05 else ''      # more: more memory than measured, there a lower quality gains less
-        def times(f, limit=''): n = round(f * 20) / 20; return f'{n:g}x', GREEN if n > 1 or limit == 'more than' else YELLOW if n < 1 or limit == 'less than' else PLAIN
+        def times(f, limit='', end=' as fast'): n = round(f * 20) / 20; return f'{n:g}x{end}', GREEN if n > 1 or limit == 'more than' else YELLOW if n < 1 or limit == 'less than' else PLAIN
         if q == d:
-            x = 86 if d > 86 else Q[0]; first = [(f'{x}%: {"up to" if more else "about"} ', PLAIN), times(at(x))]
-            return [(most + ', ', PLAIN)] + first if most else first + [(' as fast', PLAIN)] + ([(f', {Q[-1]}%: ', PLAIN), times(at(Q[-1]))] if Q[-1] > d else [])
+            x = 86 if d > 86 else Q[0]; first = [(f'{x}%: {"up to" if more else "about"} ', PLAIN), times(at(x), end='' if most else ' as fast')]
+            return [(most + ', ', PLAIN)] + first if most else first + ([(f', {Q[-1]}%: ', PLAIN), times(at(Q[-1]), end='')] if Q[-1] > d else [])
         f = at(min(max(q, Q[0]), Q[-1])); word = 'about' if Q[0] <= q <= Q[-1] or more or most and top1 <= Q[-1] + .05 else 'more than' if q < Q[0] else 'less than'; end = f', {most}' if most else ', less exact' * (q < d)
         if word == 'about' and .96 <= f <= 1.04: return [(f'about as fast as {d:g}%{end}', PLAIN)]
         if more and f > 1 and q >= Q[0]: word = 'up to'
-        return [(word + ' ', PLAIN), times(f, word), (' as fast' + f' as {d:g}%' * (not most) + end, PLAIN)]
+        return [(word + ' ', PLAIN), times(f, word), (f' as {d:g}%' * (not most) + end, PLAIN)]
 
     def host(s): return next((s.args[i + 1] for i, x in enumerate(s.args[:-1]) if x == '--host'), next((x.split('=', 1)[1] for x in s.args if x.startswith('--host=')), '127.0.0.1'))
 

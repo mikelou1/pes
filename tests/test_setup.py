@@ -133,15 +133,15 @@ for k, ram, q, says, *c in (('qwen4', 6, None, '86%: about 1.35x as fast, 91%: 0
                             ('mistral5', 13, 85, 'more than 1.1x as fast as 90%, less exact', '1.1x'), ('mistral5', 8, 85, 'more than 1.3x as fast as 90%, less exact', '1.3x'), ('mistral5', 17, 93, 'less than 0.9x as fast as 90%', '0.9x'),      # beyond the measured qualities
                             ('mistral5', 13, 93, 'less than 0.9x as fast, 92.5% is the most', '0.9x'), ('qwen4', 6, 92, 'less than 0.7x as fast, 91.2% is the most', '0.7x'), ('qwen4', 4.5, 90, 'about 0.7x as fast, 89.8% is the most', '0.7x'), ('qwen4', 4, 92, 'about 0.45x as fast, 89.8% is the most', '0.45x'), ('qwen4', 5, 91, 'about as fast as 90%, 90.0% is the most'), ('qwen4', 5.5, 91, 'less than 1x as fast, 90.2% is the most', '1x'),      # more than this memory allows
                             ('qwen4', 11, None, '86%: up to 1.15x as fast, 91%: 0.9x', '1.15x', '0.9x'), ('qwen4', 11, 80, 'up to 1.25x as fast as 90%, less exact', '1.25x'), ('qwen4', 11, 91, 'about 0.9x as fast as 90%', '0.9x'), ('mistral5', 30, 92, 'about 0.9x as fast as 90%', '0.9x'), ('mistral5', 30, 85, 'about 1.05x as fast as 90%, less exact', '1.05x')):      # more memory than measured
-    r, got = quality(k, ram, *(['--quality', str(q)] if q else [])); r[37:].rstrip() == says and [x for x, _ in got] == c and all(y == ('yellow' if float(x[:-1]) < 1 or 'less than' in says else 'green') for x, y in got) or W.append((k, ram, q, r, got))
-ok('every quality says how fast it is, faster in green, slower in yellow', not W, W); W = []; rows = 0
+    r, got = quality(k, ram, *(['--quality', str(q)] if q else [])); r[37:].rstrip() == says and [x for x, _ in got] == [x + ' as fast' * (i == 0) for i, x in enumerate(c)] and all(y == ('yellow' if float(x.split('x')[0]) < 1 or 'less than' in says else 'green') for x, y in got) or W.append((k, ram, q, r, got))
+ok('every quality says how fast it is, only "1.1x as fast" is colored: faster in green, slower in yellow', not W, W); W = []; rows = 0
 for k, G in (('qwen4', (3.8, 4, 4.3, 4.7, 5, 5.2, 6, 6.5, 8, 9, 11)), ('mistral5', (6.5, 7.9, 8, 9.3, 11, 14.5, 17, 18, 35))):
     for g in G:
         for q in range(models.MODELS[k]['quality'][0] * 2, models.MODELS[k]['quality'][1] * 2 + 1):
             for a in ((), ('--kv', 'fp16')):
                 try: r, got = quality(k, g, '--quality', f'{q / 2:g}', *a)
                 except setup.Refuse: continue
-                rows += 1; len(r.rstrip()) <= 79 and '! ' not in r and all(y in ('green', 'yellow') for _, y in got) and (got or 'about as fast' in r) or W.append((k, g, q / 2, a, r, got))
+                rows += 1; len(r.rstrip()) <= 79 and '! ' not in r and all(y in ('green', 'yellow') and re.fullmatch(r'[\d.]+x( as fast)?', x) for x, y in got) and (got or 'about as fast' in r) or W.append((k, g, q / 2, a, r, got))
 ok('also with any other memory, and it fits into 80 columns', rows > 700 and not W, (rows, W[:5]))
 
 
