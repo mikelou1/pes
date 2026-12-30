@@ -68,7 +68,7 @@ DeepSeek-V4.1-Flash on a PC with an NVIDIA card is planned. Its [files and resul
 
 - A Mac with an Apple chip. For Qwen4 it must be an M2 or newer, or a MacBook Neo.
 - Free space on the SSD: 50 GB for Qwen4, 65 GB for Mistral (10 GB of it stay free after the download)
-- Python 3.9 or newer and the Command Line Tools of Xcode (`xcode-select --install`)
+- Python 3.9 or newer and Apple's Command Line Tools. If they are missing, `install.sh` opens Apple's window that installs them.
 
 A quarter of the RAM always stays free for macOS and other programs, and macOS lets the GPU use about two thirds of it. That is why a Mac with 8 GB can give a model up to 5.7 GB, and one with 16 GB up to 11.4 GB. If you ask for more, `pes` refuses.
 
@@ -108,7 +108,7 @@ pes chat
 pes code
 ```
 
-`pes chat` cannot run anything on your Mac. `pes code` can run commands in the folder where you start it, and asks before each one. Tab switches between the two. Both use the model that is running. If none is, they show the settings below, load one, and end it together with the chat.
+`pes chat` cannot run anything on your Mac. `pes code` can run commands in the folder where you start it, and asks before each one. Tab switches between the two. Ctrl+A selects what you have typed (Terminal keeps Cmd+A for itself). Both use the model that is running. If none is, they show the settings below, load one, and end it together with the chat.
 
 When a chat gets too long for the context, the model writes a summary of it and goes on with that. The menu (Ctrl+P) opens earlier chats again.
 
@@ -121,9 +121,9 @@ pes serve qwen4
 **This first shows all settings** and what they mean for the memory:
 
 ```
-  pes 8.3   Apple M4, 16 GB
+  pes 8.4   Apple M4, 16 GB
 > Model       < Qwen4-35B-A3B >      ready
-  Memory      < 6 GB >               9.1 GB can be used now, at most 11.4 GB
+  Memory      < 6 GB >               0.8x as fast as 8 GB, at most 11.4 GB
   Pictures    < on >                 no extra memory
   Context     < 128k tokens >        0.9 GB, 0.44 GB per 64k more
   KV cache    < nvfp4 >              fp16 needs 3.6 times as much
@@ -140,7 +140,7 @@ pes serve qwen4
 
 Enter starts it. The arrow keys stop where a setting is not possible, and it says why. The `:` marks how much memory can be used right now. A red note is a disadvantage of what you chose, for example a port that another program uses.
 
-The Quality row compares the speed with the default quality for this memory: green is faster, yellow is slower. The numbers come from measured speeds after short questions: Qwen4 on a Mac mini M4, NemoChonk-Nano on a MacBook Pro M5 Max. Other Macs differ. For settings that were not measured, it says "more than", "less than" or "up to".
+The Memory row compares the speed with that of more memory, and the Quality row with the default quality for this memory: green is faster, yellow is slower. If a high quality is slow because the memory is small, a red note says so. The numbers come from measured speeds after short questions: Qwen4 on a Mac mini M4, NemoChonk-Nano on a MacBook Pro M5 Max. Other Macs differ. For settings that were not measured, it says "more than", "less than" or "up to".
 
 With an option it starts at once, for example `pes serve qwen4 --ram 6GB`. After the settings, `pes` prints this line with your values for the next time.
 

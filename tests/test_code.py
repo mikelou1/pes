@@ -27,6 +27,7 @@ class Fake:
             s.count += 1; how = s.summary; text = f'SUMMARY {s.count}. ' + ' '.join(sorted(set(re.findall(r'FACT\w+', json.dumps(M[1:]))))); wait = .02 if how == 'slow' else wait
             if how == 'error': return h.reply(500, dict(error=dict(message='the SSD is gone')))
             if how == 'empty': text = ''
+            if how == 'thinks' and d.get('reasoning_effort') != 'low': text = ''
             if how == 'long': text = 'x ' * 10 ** 6
             if how == 'call': text, call = '', ['bash', json.dumps(dict(command='touch HACKED'))]
             if how == 'slow':
@@ -108,6 +109,20 @@ def replies():
     d = Desk('code'); o = d.ask('badtool x'); ok('3 replies that cannot be used: it asks', "There is no tool named 'python'" in o and '3 unusable replies' in o and '1. Try again' in o and len(d.fake.sent) == 3 and 'Leave it' in o, o); d.t.type('esc'); d.look(.2); o = d.ask('hello'); ok('Esc leaves it', 'You said' in o, o)
     o = d.ask('badjson x'); ok('a command that is no JSON', "needs a JSON object" in o, o); d.t.type('esc'); d.look(.2); ok('a clean end', d.end())
 
+def keys():
+    d = Desk(); line = lambda: re.split('─{20,}', d.t.screen.text())[-2]; d.t.type('first try'); o = d.look(.2); ok('it says how to select all', '^a Select all' in o, o); d.t.type('\x01', 'back'); d.look(.2); ok('select all, delete', 'first' not in line(), line())
+    d.t.type('second try'); d.t.type('\x01', 'n', 'ew'); d.look(.2); ok('select all, type: replaced', '> new' in line() and 'second' not in line(), line()); d.t.type('\x15'); d.look(.2); ok('Ctrl+U clears the line', 'new' not in line(), line())
+    d.t.type('third'); d.t.type('\x1b[97;9u', 'x'); d.look(.2); ok('Cmd+A and a letter, in terminals that pass it on', '> x' in line() and 'third' not in line(), line()); d.t.type('\x1b[127;9u'); d.look(.2); ok('Cmd+Delete, there', '> x' not in line(), line()); d.t.type('\x15', 'one two three', '\x1b[1;2D', '\x1b[1;2D', 'back'); d.look(.2); ok('Shift and arrows select, delete removes only that', line() == '\n> one two thr\n', line()); d.t.type('\x1b[1;4D', 'X'); d.look(.2); ok('Shift and Option: a word, typed over', line() == '\n> one two X\n', line())
+    y = next(i for i, l in enumerate(d.t.screen.text().split('\n')) if l.startswith('> one')) + 1; mouse = lambda b, x, end='M': f'\x1b[<{b};{x};{y}{end}'; d.t.type(mouse(0, 7) + mouse(32, 8) + mouse(32, 9) + mouse(0, 9, 'm')); o = d.look(.2); ok('the mouse selects', '⌫ Delete   ^c Copy' in o and [x for (r, x), k in d.t.screen.styles.items() if r == y - 1 and k == '0;7' and d.t.screen.grid[r][x] != ' '] == [6, 7, 8], o); d.t.type('back'); d.look(.2); ok('delete removes it', line() == '\n> one  X\n', line())
+    d.t.type(mouse(0, 5) + mouse(32, 4) + mouse(32, 3) + mouse(0, 3, 'm'), 'z'); d.look(.2); ok('backwards, typed over', line() == '\n> z  X\n', line()); d.t.type(mouse(0, 3) + mouse(0, 3, 'm'), 'a'); d.look(.2); ok('a click moves the cursor', line() == '\n> az  X\n', line()); time.sleep(.5); d.t.type((mouse(0, 3) + mouse(0, 3, 'm')) * 2, 'b'); d.look(.2); ok('two clicks: the word', line() == '\n> b  X\n', line()); time.sleep(.5); d.t.type((mouse(0, 3) + mouse(0, 3, 'm')) * 3, 'c'); d.look(.2); ok('three: everything', line() == '\n> c\n', line())
+    d.t.type('\x01', 'enter'); o = d.look(.4); ok('Enter sends all of it', 'You said c' in o, o); ok('a clean end', d.end())
+
+def wiped():
+    for move in (True, False):
+        d = Desk(); d.ask('hello'); a = d.t.screen.text(); d.t.screen.wipe(move); ok('Cmd+K empties the window', not d.t.screen.text().strip()); t = time.time(); d.t.read(99, until='You said hello', most=3 if not move else 1.2); d.t.read(99, most=.3); ok('and everything comes back', d.t.screen.text() == a, d.t.screen.text())
+        d.t.type('abc'); d.t.screen.wipe(move); d.t.type('d'); d.t.read(99, most=1 if move else 2.5); ok('also while typing', '> abcd' in d.t.screen.text() and 'You said hello' in d.t.screen.text() and d.t.screen.at == [26, 6], (d.t.screen.at, d.t.screen.text()))
+        d.t.type('\x15', '\x10'); d.t.screen.wipe(move); d.t.read(99, most=1 if move else 2.5); ok('and in the menu', '1. New chat' in d.t.screen.text() and 'You said hello' in d.t.screen.text(), d.t.screen.text()); d.t.type('esc'); d.look(.3); ok('a clean end, with nothing left in the shell', d.end() and d.t.screen.text() == '% pes', d.t.screen.text())
+
 def modes():
     d = Desk('chat'); o = d.t.screen.text(); ok('pes chat opens in Chat and says how to get to Code', o.startswith('pes chat   Model\n') and 'switch to Code with Tab' in o and 'tab Code' in o, o); d.ask('hello'); ok('Chat has no tools', 'tools' not in d.fake.sent[-1] and 'You have no tools here' in d.fake.sent[-1]['messages'][0]['content'], d.fake.sent[-1])
     o = d.ask('run touch hacked'); ok('a call that comes in Chat is not run', not os.path.exists(d.cwd + '/hacked') and 'Yes, run it' not in o, o); d.t.type('esc'); d.look(.2)
@@ -124,8 +139,9 @@ def sessions():
     os.chmod(d.home + '/.pes/.chats', 0o500); o = d.ask('hello', quiet=.2); ok('it cannot be saved: the chat goes on and says so', 'You said hello' in o and 'cannot be saved' in o, o); os.chmod(d.home + '/.pes/.chats', 0o700); ok('a clean end', d.end())
 
 def compaction():
+    d = Desk(window=32000); d.ask('FACT1'); d.ask('big 52000'); d.ask('big 52000', quiet=.5); d.ask('go', quiet=.5); q = d.fake.sent[-2]; ok('the request for a summary: everything before it as it was, so that little is read again', q['messages'][:6] == d.fake.sent[-3]['messages'][:6] and 'characters cut' not in json.dumps(q) and 4000 < q['max_tokens'] <= 6400 and len(q['messages']) == 8, (q.get('max_tokens'), len(q['messages']))); d.end()
     d = Desk(window=8000); d.ask('FACT1 my name'); d.ask('big 13000'); ok('not yet', d.fake.count == 0); o = d.ask('big 13000', quiet=.5); o = d.ask('FACT2 what now', quiet=.5); ok('at 80%: a summary, then the answer', d.fake.count == 1 and re.search(r'▸ Compacted from [\d,]{5,} to [\d,]{3,5} tokens: 6 messages became a summary', o) and 'You said' in o, o)
-    m = d.fake.sent[-1]['messages']; ok('what the model gets then', len(m) == 2 and 'SUMMARY 1. FACT1' in m[1]['content'] and m[1]['content'].endswith('FACT2 what now') and '<message>\nbig 13000\n</message>' in m[1]['content'], m); q = d.fake.sent[-2]; ok('the request for it: the same start, a limit, nothing shortened', q['messages'][:3] == d.fake.sent[-3]['messages'][:3] and 'characters cut' not in json.dumps(q) and 800 <= q['max_tokens'] <= 1600, (q['max_tokens'], len(q['messages'])))
+    m = d.fake.sent[-1]['messages']; ok('what the model gets then', len(m) == 2 and 'SUMMARY 1. FACT1' in m[1]['content'] and m[1]['content'].endswith('FACT2 what now') and '<message>\nbig 13000\n</message>' in m[1]['content'], m); q = d.fake.sent[-2]; ok('a small context: enough room for the summary, a long text gets shorter', 'characters cut' in json.dumps(q) and q['max_tokens'] == 1500 and 'reasoning_effort' not in q, (q['max_tokens'], len(q['messages'])))
     for i in range(8): d.ask(f'big {9000 + i}', quiet=.45)
     d.ask('FACT3'); ok(f'{d.fake.count} times in a row, and the first fact is still there', d.fake.count >= 3 and 'FACT1' in d.fake.sent[-1]['messages'][1]['content'] and 'FACT2' in d.fake.sent[-1]['messages'][1]['content'], (d.fake.count, d.fake.sent[-1]['messages'][1]['content'][-600:])); s = d.saved(); ok('the saved chat has every message', sum(m['content'].startswith('big ') for m in s['messages']) == 10 and len(s['messages']) > 24, len(s['messages']))
     d.menu('Compact now'); o = d.look(.5); ok('from the menu', re.search(r'Compacted from .*\n', o) and s['start'] < d.saved()['start'], o); a = d.fake.count; d.menu('Compact now'); ok('twice: nothing to compact', 'Nothing to compact yet' in d.t.screen.text() and d.fake.count == a, d.t.screen.text()); o = d.ask('hello'); ok('and on', 'You said' in o); ok('a clean end', d.end())
@@ -133,7 +149,7 @@ def compaction():
 
 def progress():
     d = Desk(window=8000, w=100); d.ask('FACT1'); d.ask('big 13000', quiet=.5); d.fake.summary = 'slow'; d.t.type('\x10'); o = d.look(.2); d.t.type(re.search(r'(\d)\. Compact now', o)[1]); seen = [d.t.read(99, most=.25) for _ in range(12)]; L = [l for o in seen for l in o.split('\n') if l.startswith('Compacting')]
-    r = [int(x[1]) for l in L if (x := re.search(r'^Compacting  \[[| ]+\] reading [\d,]+ / [\d,]+ tokens \((\d+)%, \d s left\)$', l))]; w = [(int(x[1].replace(',', '')), len(x[0].split(']')[0].replace('Compacting  [', '').rstrip())) for l in L if (x := re.search(r'^Compacting  \[[| ]+\] writing the summary, ([\d,]+) of at most [\d,]+ tokens, 40 tokens/s$', l))]
+    r = [int(x[1]) for l in L if (x := re.search(r'^Compacting  \[[| ]+\] reading [\d,]+ / [\d,]+ tokens \((\d+)%, \d s left\)$', l))]; w = [(int(x[1].replace(',', '')), len(x[0].split(']')[0].replace('Compacting  [', '').rstrip())) for l in L if (x := re.search(r'^Compacting  \[[| ]+\] writing the summary, ([\d,]+)(?: of about 390)? tokens, 40 tokens/s$', l))]
     ok('how much is read', len(r) >= 2 and r == sorted(r), L); ok('how much is written', len(w) >= 3 and w == sorted(w) and w[-1][0] > w[0][0], L); before = d.saved(); t = time.time(); d.t.type('esc'); o = d.look(.4); ok('Esc: stopped, and nothing was changed', 'Compaction stopped. Nothing was changed.' in o and d.saved() == before and time.time() - t < 2, o)
     d.fake.summary = 'ok'; o = d.ask('hello', quiet=.4); ok('the chat is whole', len(d.fake.sent[-1]['messages']) == 6, len(d.fake.sent[-1]['messages'])); ok('a clean end', d.end())
     for w, h in ((80, 24), (50, 14), (30, 10), (16, 6)):
@@ -142,8 +158,11 @@ def progress():
 def failures(cases=(('empty', 'wrote no summary'), ('long', 'got longer than'))):
     for how, says in cases:
         d = Desk('code' if how == 'call' else 'chat', window=8000); d.ask('FACT1'); d.ask('big 13000'); d.ask('big 13000', quiet=.5); d.fake.summary = how; o = d.ask('FACT2 go', quiet=.6); s = d.saved(); a = d.fake.count
-        ok(f'{how}: it says so and asks', says in o and '1. Try again' in o and 'Leave out the oldest' in o and s['start'] == 1 and s['messages'][-1]['content'] == 'FACT2 go' and not os.path.exists(d.cwd + '/HACKED'), o); time.sleep(.5); ok('no loop', d.fake.count == a <= 1, d.fake.count)
+        ok(f'{how}: it says so and asks', says in o and '1. Try again' in o and 'Leave out the oldest' in o and s['start'] == 1 and s['messages'][-1]['content'] == 'FACT2 go' and not os.path.exists(d.cwd + '/HACKED'), o); time.sleep(.5); E = [x.get('reasoning_effort') for x in d.fake.sent if 'max_tokens' in x]; ok('a second try with short thoughts, no loop', d.fake.count == a and E == [None] + ['low'] * (how != 'error'), E)
         d.fake.summary = 'ok'; o = d.pick('1', .6); ok('try again works', 'Compacted from' in o and 'You said' in o and d.fake.sent[-1]['messages'][-1]['content'].endswith('FACT2 go'), o); ok('a clean end', d.end())
+
+def second():
+    d = Desk(window=8000); d.ask('FACT1'); d.ask('big 13000'); d.ask('big 13000', quiet=.5); d.fake.summary = 'thinks'; o = d.ask('FACT2 go', quiet=.6); ok('only thoughts: the second try with short ones works', 'Compacted from' in o and 'You said' in o and d.fake.count == 2, (d.fake.count, o)); ok('a clean end', d.end())
 
 def failures2(): failures((('error', 'the SSD is gone'), ('call', 'wrote no summary')))
 
@@ -161,7 +180,7 @@ def too_long():
     d = Desk(window=3000); d.ask('FACT1'); [d.ask(f'big {4000 + i}', quiet=.5) for i in range(6)]; o = d.ask('hello', quiet=.5); ok('a very small context', 'You said' in o and d.fake.count >= 2, (o, d.fake.count)); ok('a clean end', d.end())
 
 
-GROUPS = dict(commands=commands, long=long_commands, replies=replies, modes=modes, sessions=sessions, compaction=compaction, progress=progress, failures=failures, failures2=failures2, ends=ends, too_long=too_long)
+GROUPS = dict(commands=commands, long=long_commands, replies=replies, modes=modes, keys=keys, wiped=wiped, sessions=sessions, compaction=compaction, progress=progress, failures=failures, failures2=failures2, second=second, ends=ends, too_long=too_long)
 if __name__ == '__main__':
     if len(sys.argv) == 2: GROUPS[sys.argv[1]](); print(f'{n - bad} of {n} right'); sys.exit(bad > 0)
     P = [(g, subprocess.Popen([sys.executable, os.path.abspath(__file__), g], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)) for g in sys.argv[1:] or GROUPS]; good = all_ = 0

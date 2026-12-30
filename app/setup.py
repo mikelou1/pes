@@ -199,7 +199,7 @@ class Setup:
         M, P = models.MODELS[s.k], s.plan(); state = models.state(s.k); q = s.quality or models.quality(s.k, s.ram); each = M['kv'][s.kv]; ratio = f'{M["kv"]["fp16"] / M["kv"]["nvfp4"]:.1f}'; used = P['core'] + P['experts'] + P['kv']; over = s.over()
         eyes = s.pictures and not s.blind(); plain = lambda x: [(x, PLAIN)]; port = int(typed) if ROWS[at] == 'Port' and typed.isdigit() else s.port; bad = wrong(port, port != s.port); V = [
             (M['name'], [('ready', GREEN)] if state == 'ready' else plain('download not complete' if state else f'{M["gb"]} GB to download')),
-            (f'{s.ram / GB:g} GB', (warn if over else plain)(f'{gb(min(s.now, s.hard) // 10 ** 8 * 10 ** 8)} GB can be used now, at most {gb(s.hard // 10 ** 8 * 10 ** 8)} GB')),
+            (f'{s.ram / GB:g} GB', s.against(q) or (warn if over else plain)(f'{gb(min(s.now, s.hard) // 10 ** 8 * 10 ** 8)} GB can be used now, at most {gb(s.hard // 10 ** 8 * 10 ** 8)} GB')),
             ('on' if eyes else 'off', plain(s.blind() or ('' if not eyes else f'none, {M["look"]:g} GB more while it reads a picture' if M['look'] else 'no extra memory'))),
             (f'{short(P["context"])} tokens', plain(f'{gb(P["kv"])} GB, {each * 65536 / GB:.2f} GB per 64k more' + ('' if s.context else ' (the most)'))),
             (s.kv, plain(f'fp16 needs {ratio} times as much') if s.kv != 'fp16' else warn(f'needs {ratio} times as much as nvfp4')),
@@ -214,9 +214,16 @@ class Setup:
         if over and not note: note = f'Only {gb(s.now // 10 ** 8 * 10 ** 8)} GB can be used now. With more, macOS swaps and gets slow.'; tone = RED
         else: tone = PLAIN
         if not note and used < s.ram - .05 * GB: note = f'{gb(used)} GB are enough, more has no effect.' if P['all'] else f'Only {gb(used)} GB can be used, because the GPU takes no more in one piece.'
+        if not note and (t := models.slow(s.k, s.ram, q, s.hard)): note, tone = warn(t)[0]
         short_ = s.works(context=LENGTHS[0]) if not note else None
         if short_ and P['experts'] < .7 * short_['experts']: note = f'Slower with a very long chat: experts then get {gb(P["experts"])} instead of {gb(short_["experts"])} GB.'; tone = SIDE      # measured with Qwen4: from there on, answers get more than 20% slower
         return L + [(3, []), (0, [('  ', PLAIN)] + bar(max(10, min(50, width - len(end) - 6)), s.hard, [(b, c, x) for _, b, c, x in parts], s.now) + [(end, PLAIN)]), (1, [('  ', PLAIN)] + names(parts, '(context full)')), (1, [(f'  {note}', tone)] if note else []), (3, []), (2, [('  Enter takes it   Esc keeps the old value' if typed else f'  up/down row   left/right change   or type a {TYPE.get(ROWS[at], "value")}   Enter start   Esc quit', SIDE)])]
+
+    def against(s, q):
+        """How fast this memory is against the most that was measured and that this Mac can give, with the same quality. None if it is that much or cannot be used now"""
+        S = models.MODELS[s.k]['speeds']; top = int(min(max(S), s.hard / GB)); ram = max(s.ram, min(S) * GB); q = min(max(q, max(min(x) for x in S.values())), min(max(x) for x in S.values())); own, best = models.pace(s.k, ram, q), models.pace(s.k, top * GB, q)
+        if s.ram > s.now or not own or not best or s.ram >= (top - .05) * GB: return None
+        n = round(own / best * 20) / 20; return [(f'{n:g}x as fast', YELLOW if n < 1 else PLAIN), (f' as {top} GB, at most {gb(s.hard // 10 ** 8 * 10 ** 8)} GB', PLAIN)]
 
     def pace(s, q, top1):
         """How fast this quality is against the default with this memory, from the measured speeds. Outside of what was measured, the nearest measured value is a limit"""
@@ -226,7 +233,7 @@ class Setup:
         if q == d:
             x = 86 if d > 86 else Q[0]; first = [(f'{x}%: {"up to" if more else "about"} ', PLAIN), times(at(x), end='' if most else ' as fast')]
             return [(most + ', ', PLAIN)] + first if most else first + ([(f', {Q[-1]}%: ', PLAIN), times(at(Q[-1]), end='')] if Q[-1] > d else [])
-        f = at(min(max(q, Q[0]), Q[-1])); word = 'about' if Q[0] <= q <= Q[-1] or more or most and top1 <= Q[-1] + .05 else 'more than' if q < Q[0] else 'less than'; end = f', {most}' if most else ', less exact' * (q < d)
+        f = at(min(max(q, Q[0]), Q[-1])); word = 'about' if Q[0] <= q <= Q[-1] or more or most and top1 <= Q[-1] + .05 else 'more than' if q < Q[0] else 'less than'; end = f', {most}' if most else f' with {s.ram / GB:g} GB'
         if word == 'about' and .96 <= f <= 1.04: return [(f'about as fast as {d:g}%{end}', PLAIN)]
         if more and f > 1 and q >= Q[0]: word = 'up to'
         return [(word + ' ', PLAIN), times(f, word), (f' as {d:g}%' * (not most) + end, PLAIN)]

@@ -73,4 +73,7 @@ for k, page in (('qwen4', 'Qwen4-35B.md'), ('mistral5', 'NemoChonk-Nano.md')):
     assert models.pace(k, min(M['speeds']) * 1e9 - 1e8, 90) is None is models.pace(k, max(M['speeds']) * 1e9 + 1e8, 90)
 assert computer.low_power() in (True, False); models.low_power = lambda: False; assert models.tired('qwen4', 'Apple M4') == ''; models.low_power = lambda: True
 assert models.tired('qwen4', 'Apple M4') == models.tired('mistral5', 'Apple M3 Max') == 'Low Power Mode is on, so it is slower. Turn it off in System Settings.' and 'about half the speed' in models.tired('mistral5', 'Apple M5 Max')
+at = lambda k, g, q, most=64: models.slow(k, g * 1e9, q, most * 1e9)      # little memory and a high quality: a warning
+assert at('qwen4', 5, 90) == '90% is slow with 5 GB. 86% is 1.5x as fast, and 90% with 6 GB 1.2x.' and at('qwen4', 5, 90, 5.7).endswith('86% is 1.5x as fast.') and '2.15x' in at('qwen4', 4, 90) and at('qwen4', 4, 92) and at('qwen4', 3.6, 90) and at('mistral5', 8, 92)
+assert not any(at(k, g, q) for k, g, q in (('qwen4', 4, 86), ('qwen4', 5, 86), ('qwen4', 4, 80), ('qwen4', 6, 90), ('qwen4', 8, 92), ('qwen4', 11, 92), ('mistral5', 8, 90), ('mistral5', 13, 90), ('mistral5', 17, 93)))
 print('The speeds are those of the pages, and the Low Power Mode has its line.')

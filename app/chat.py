@@ -364,7 +364,7 @@ class Conversation:
 
     # --- the model ---
 
-    def ask(self, messages: list[dict], most: int = 0) -> dict:
+    def ask(self, messages: list[dict], most: int = 0, effort: str = "") -> dict:
         """Get a reply, which shows while it is written and can be stopped. most: a summary with at most so many tokens, which doesn't show"""
         ui = self.ui
         body = {"model": ui.model, "messages": for_api(messages), "stream": True, "stream_options": {"include_usage": True}}
@@ -372,9 +372,11 @@ class Conversation:
             body["tools"] = [BASH]  # also for a summary: without it the server would have to read everything again
         if most:
             body["max_tokens"] = most
+        if effort:
+            body["reasoning_effort"] = effort
         connection = ui.server.connect(600)
         answer = SimpleNamespace(text="", thought="", calls={}, tokens=0, finish="")
-        ui.doing, ui.count, ui.most = "compact" if most else "answer", 0, most
+        ui.doing, ui.count, ui.wrote = "compact" if most else "answer", 0, False
         try:
             connection.connect()
             self.socket = connection.sock
@@ -489,22 +491,25 @@ class Conversation:
             return False
         window, before = self.ui.window, self.tokens()
         words = max(100, min(window // 30, 1000)) // 10 * 10
+        self.ui.about = words * 3 // 2
         request = SUMMARIZE.format(words=f"{words:,}") + SECTIONS[self.mode]
         messages = [self.messages[0], *old, {"role": "user", "content": request, "extra": {"kind": "summarize"}}]
         left = window - min(before, self.guess(messages)) - self.guess(messages[-1:]) - 50
-        most = max(200, window // 10, min(window // 5, 8000, left))  # tokens, thoughts included. Usually nothing has to be shortened
-        try:
-            reply = self.ask(self.shorten(messages, window - most - 50), most)
-        except TooLong:  # now it is known how many tokens the messages have
+        most = max(min(window // 3, 1500), min(window // 5, 16000, left))  # tokens, thoughts included. Usually nothing has to be shortened
+        for effort in ("", "low"):  # a second time with short thoughts, although the server then reads everything again
             try:
-                reply = self.ask(self.shorten(messages, int(0.9 * (window - most))), most)
-            except TooLong:
-                raise RuntimeError("The chat is too long, even for a summary.") from None
-        summary = reply["content"].strip()
-        if not summary:
-            raise RuntimeError("The chat could not be compacted: the model wrote no summary. Nothing was changed.")
-        if reply["extra"]["finish"] == "length":
-            raise RuntimeError(f"The chat could not be compacted: the summary got longer than {most:,} tokens. Nothing was changed.")
+                reply = self.ask(self.shorten(messages, window - most - 50), most, effort)
+            except TooLong:  # now it is known how many tokens the messages have
+                try:
+                    reply = self.ask(self.shorten(messages, int(0.9 * (window - most))), most, effort)
+                except TooLong:
+                    raise RuntimeError("The chat is too long, even for a summary.") from None
+            summary, whole = reply["content"].strip(), reply["extra"]["finish"] != "length"
+            if summary and whole:
+                break
+        else:
+            what = f"the summary got longer than {most:,} tokens" if summary else "the model wrote no summary"
+            raise RuntimeError(f"The chat could not be compacted: {what}. Nothing was changed.")
         self.replace(SUMMARY.format(summary=summary, more=self.latest(old)), old, before, ("Compacted", "became a summary"))
         return True
 
@@ -813,7 +818,7 @@ class UI:
         self.unfolded = False  # show thoughts, outputs and summaries in full
         self.doing = ""  # answer, call (a command is being written), run or compact
         self.output, self.since = "", 0.0  # of the running command: its last output, and when it started
-        self.count, self.most, self.wrote = 0, 0, False  # of the answer that comes: its tokens, how many a summary may have, whether it is text already
+        self.count, self.about, self.wrote = 0, 1, False  # of the answer that comes: its tokens, how many a summary usually has, whether it is text already
         self.busy = 0.0  # when the running answer was asked for, or 0
         self.stopping = threading.Event()
         self.look = threading.Event()  # the numbers may have changed
@@ -824,7 +829,13 @@ class UI:
         self.quitting = False
 
         self.text, self.at = "", 0  # the input and the cursor in it
-        self.all = False  # the whole input is selected
+        self.anchor: int | None = None  # the input is selected from here to the cursor
+        self.field: tuple = ()  # the input on the screen: its first row, the first line shown, and where each line starts and ends
+        self.sweep: int | None = None  # where the mouse was pressed in the input, as long as it is held
+        self.clicks = (0, 0.0, ())  # how many in a row, when the last one was, and where
+        self.place = (1, 1)  # of the cursor, as (row, column)
+        self.asked: list[tuple[int, int]] = []  # for every time the terminal was asked for it: the place it should have had
+        self.painted = 0.0  # when all rows were last drawn
         self.last_key = 0.0
         self.pending = ""  # received but not yet complete keys
 
@@ -1062,7 +1073,11 @@ class UI:
                 if data:
                     return  # an unfinished sequence
                 match = re.match("\x1b", self.pending)  # nothing followed, so it was the Esc key
-            self.pending, self.dirty = self.pending[match.end() :], True
+            self.pending = self.pending[match.end() :]
+            if place := re.fullmatch(r"\x1b\[(\d+);(\d+)R", match[0]):
+                self.on_place(int(place[1]), int(place[2]))
+                continue
+            self.dirty = True
             found = match.groupdict() if match.re is KEYS else {}
             if found.get("mouse"):
                 self.on_mouse(*map(int, found["mouse"][:-1].split(";")), found["mouse"][-1] == "m")
@@ -1121,17 +1136,26 @@ class UI:
         elif len(key) == 1 and key in "123456789" and int(key) <= count:
             self.pick(int(key) - 1)
 
+    @property
+    def mark(self) -> tuple[int, int] | None:
+        """The part of the input that is selected"""
+        return None if self.anchor in (None, self.at) else (min(self.anchor, self.at), max(self.anchor, self.at))
+
     def on_input_key(self, key: str):
-        text, at, end = self.text, self.at, len(self.text)
+        text, at, end, mark = self.text, self.at, len(self.text), self.mark
         self.last_key = time.time()
+        shift = False
+        if (held := re.fullmatch(r"\x1b\[1;(\d+)([ABCDHF])", key)) and int(held[1]) - 1 & 1:  # an arrow with Shift
+            shift, rest = True, int(held[1]) - 1
+            key = f"\x1b[1;{rest}{held[2]}" if rest > 1 else f"\x1b[{held[2]}"
         if key == "\x1b":
-            if self.all:
-                self.all = False
+            if mark:
+                self.anchor = None
             else:
                 self.stop()
         elif key == "\x03":  # Ctrl+C
-            if self.all:
-                self.copy(text)
+            if mark:
+                self.copy(text[slice(*mark)])
             elif self.busy:
                 self.stop()
             elif text:
@@ -1140,12 +1164,13 @@ class UI:
                 self.quit()
         elif key == "\r":
             if text.strip():
+                self.anchor = None
                 self.delete(0, end)
                 self.submit(text.strip())
         elif key in ("\n", "\x1b\r"):  # Ctrl+J, Alt+Enter, and Shift+Enter where the terminal reports it
             self.insert("\n")
         elif key == "\x01":  # Ctrl+A, and Cmd+A where the terminal reports it
-            self.all = bool(text)
+            self.anchor, self.at = 0, end
         elif key in ("\x7f", "\x08"):
             self.delete(at - 1, at)
         elif key in ("\x1b[3~", "\x04"):
@@ -1157,41 +1182,40 @@ class UI:
         elif key == "\x0b":  # Ctrl+K
             self.delete(at, end if "\n" not in text[at:] else text.index("\n", at))
         elif key in LEFT:
-            self.move(0 if self.all else at - 1)
+            self.move(mark[0] if mark and not shift else at - 1, shift)
         elif key in RIGHT:
-            self.move(end if self.all else at + 1)
+            self.move(mark[1] if mark and not shift else at + 1, shift)
         elif key in UP or key in DOWN:
-            self.move(self.beside(-1 if key in UP else 1))
+            self.move(self.beside(-1 if key in UP else 1), shift)
         elif key in HOME:
-            self.move(text.rfind("\n", 0, at) + 1)
+            self.move(text.rfind("\n", 0, at) + 1, shift)
         elif key in END:
-            self.move(end if "\n" not in text[at:] else text.index("\n", at))
+            self.move(end if "\n" not in text[at:] else text.index("\n", at), shift)
         elif key in WORD_LEFT:
-            self.move(re.search(r"\S*\s*$", text[:at]).start())
+            self.move(re.search(r"\S*\s*$", text[:at]).start(), shift)
         elif key in WORD_RIGHT:
-            self.move(at + re.match(r"\s*\S*", text[at:]).end())
+            self.move(at + re.match(r"\s*\S*", text[at:]).end(), shift)
         elif len(key) == 1 and key.isprintable():
             self.insert(key)
 
     def insert(self, text: str):
-        if self.all:
+        if self.mark:
             self.delete(0, 0)
         self.text = self.text[: self.at] + text + self.text[self.at :]
         self.at += len(text)
         self.dirty = True
 
     def delete(self, start: int, end: int):
-        """Delete part of the input, or all of it if it is selected."""
-        start, end = (0, len(self.text)) if self.all else (max(0, start), end)
-        self.text, self.at, self.all = self.text[:start] + self.text[end:], start, False
+        """Delete this part of the input, or what is selected."""
+        start, end = self.mark or (max(0, start), end)
+        self.text, self.at, self.anchor = self.text[:start] + self.text[end:], start, None
 
-    def move(self, at: int):
-        self.at, self.all = max(0, min(len(self.text), at)), False
+    def move(self, at: int, select: bool = False):
+        self.anchor = (self.at if self.anchor is None else self.anchor) if select else None
+        self.at = max(0, min(len(self.text), at))
 
     def beside(self, step: int) -> int:
         """The cursor position one line up or down."""
-        if self.all:
-            return 0 if step < 0 else len(self.text)
         lines = spans(self.text, self.size[0] - 3)
         row = max(i for i, (start, _) in enumerate(lines) if start <= self.at)
         if not 0 <= row + step < len(lines):
@@ -1204,6 +1228,10 @@ class UI:
 
     def on_mouse(self, button: int, column: int, row: int, released: bool):
         place = (row - 1, column - 1)
+        if button in (0, 32) and not self.question and (self.sweep is not None or button == 0 and not released and self.inside(place[0])):
+            return self.sweeps(place, button == 0 and not released, released)
+        if button == 0 and not released:
+            self.anchor = None
         if button in (64, 65):
             self.drag = []
             self.scroll(-3 if button == 64 else 3)
@@ -1220,6 +1248,31 @@ class UI:
                 self.top = self.shown[0]
             elif target is not None:
                 self.pick(target)
+
+    def inside(self, row: int) -> bool:
+        """Whether this row of the screen belongs to the input"""
+        return bool(self.field) and self.field[0] <= row < self.field[0] + min(8, len(self.field[2]) - self.field[1])
+
+    def sweeps(self, place: tuple[int, int], pressed: bool, released: bool):
+        """The mouse in the input: a click puts the cursor there, two take the word, three everything, and a move selects"""
+        first, line, lines = self.field
+        start, end = lines[max(line, min(line + 7, len(lines) - 1, line + place[0] - first))]
+        at = min(len(self.text), start + len(clip((self.text[start:end], ""), max(0, place[1] - 2))[0]))
+        if pressed:
+            count, when, where = self.clicks
+            count = count % 3 + 1 if where == place and time.time() - when < 0.5 else 1
+            self.clicks, self.sweep, self.last_key = (count, time.time(), place), at, time.time()
+            self.move(at)
+            if count == 2 and self.text[at : at + 1].strip():
+                self.anchor = re.search(r"\S*$", self.text[:at]).start()
+                self.at = at + re.match(r"\S*", self.text[at:]).end()
+            elif count == 3:
+                self.anchor, self.at = 0, len(self.text)
+        elif not released and place != self.clicks[2]:
+            forward = at >= self.sweep  # the character under the mouse belongs to it, at both ends
+            self.anchor, self.at = (self.sweep, min(at + 1, end)) if forward else (min(self.sweep + 1, len(self.text)), at)
+        if released:
+            self.sweep = None
 
     def selected(self, rows: list) -> list[tuple[int, int, int]]:
         """What the mouse selected, as (row, start, end)."""
@@ -1278,7 +1331,7 @@ class UI:
                 break
         self.note(why, "error")
         if not self.text:
-            self.text, self.at, self.all = text, len(text), False
+            self.text, self.at, self.anchor = text, len(text), None
 
     def write(self, kind: str, more: str):
         """The next piece of an answer or of the thoughts before it"""
@@ -1300,6 +1353,7 @@ class UI:
 
     def bottom(self, width: int) -> tuple[list[tuple[str, str]], int, tuple[int, int] | None]:
         """The lines between the two rules, the first option shown (or -1), and the cursor as (row, column)."""
+        self.field = ()
         if question := self.question:
             title = wrap(visible(question.title), "b", width)[:4]
             count, first = len(question.options), max(0, question.index - 11)
@@ -1316,8 +1370,10 @@ class UI:
         drawn = []
         for i, (start, end) in list(enumerate(lines))[first : first + 8]:
             lead = "> " if i == 0 else "  "
-            drawn.append((lead + self.text[start:end], "  " + ("r" if self.all else " ") * (end - start)))
-        return drawn, -1, None if self.all else (row - first, column)
+            left, right = (min(max(x, start), end) for x in self.mark or (start, start))
+            drawn.append((lead + self.text[start:end], " " * (2 + left - start) + "r" * (right - left) + " " * (end - right)))
+        self.field = (0, first, lines)
+        return drawn, -1, None if self.mark else (row - first, column)
 
     def working(self, width: int) -> list[tuple[str, str]]:
         """What the model is doing, with the words of the section of pes serve, and the questions that wait"""
@@ -1347,11 +1403,12 @@ class UI:
         return [(text, "d" * len(text)), *later]
 
     def compacting(self, width: int) -> tuple[str, str]:
-        """How far a summary is. How long it gets is not known before, so its bar shows how much of the limit is used"""
+        """How far a summary is. How long it gets is not known before, so while it is written the bar is an estimate"""
         reading, speed = self.stats.get("reading") or {}, (self.stats.get("writing") or {}).get("tokens_per_second")
         if self.count:
-            share, what = self.count / self.most, "writing the summary" if self.wrote else "thinking"
-            texts = [f"{what}, {self.count:,} of at most {self.most:,} tokens" + (f", {speed:,.0f} tokens/s" if speed else ""), f"{what}, {self.count:,} of at most {self.most:,} tokens", f"{self.count:,} / {self.most:,}"]
+            share, what = min(0.95, self.count / self.about), "writing the summary" if self.wrote else "thinking"
+            text = f"{what}, {self.count:,}" + (f" of about {self.about:,}" if self.count < self.about else "") + " tokens"
+            texts = [text + (f", {speed:,.0f} tokens/s" if speed else ""), text, f"{self.count:,}"]
         elif self.stats.get("waiting"):
             share, texts = 0, ["waiting for another request"]
         elif reading.get("of") and self.stats.get("state") == "reading":
@@ -1397,8 +1454,8 @@ class UI:
         keys = ["esc Stop"] if self.busy else []
         keys += ["^p Menu"] if self.talk else []
         keys += [f"tab {'Chat' if self.talk.mode == 'code' else 'Code'}"] if self.talk and not self.busy else []
-        if self.all:
-            keys = ["type to replace   ⌫ Delete all   ^c Copy   esc Cancel"]
+        if self.mark:
+            keys = [f"type to replace   ⌫ Delete{' all' * (self.mark == (0, len(self.text)))}   ^c Copy   esc Cancel"]
         elif self.text:
             keys += ["^a Select all"]
         return "   ".join([*keys, "^q Quit"])
@@ -1428,6 +1485,8 @@ class UI:
         rows = [(head + auto, "d" * len(head) + "y" * len(auto)), ("", ""), *shown, *[("", "")] * (view - len(shown)), *after]
         self.targets = {2 + i: owner for i, owner in enumerate(owners[top : top + view]) if owner}
         base = 2 + view + len(after) - len(bottom) - 3  # the first row between the rules
+        if self.field:
+            self.field = (base, *self.field[1:])
         if first_option >= 0:
             titles = -cursor[0]
             self.targets.update({base + titles + i: first_option + i for i in range(len(bottom) - titles)})
@@ -1437,18 +1496,34 @@ class UI:
             text, style = rows[row]
             rows[row] = (text, style[:start] + "r" * (end - start) + style[end:])
 
-        out = ["\x1b[?2026h\x1b[?25l"]  # show it all at once
+        out = [self.where(), "\x1b[?2026h\x1b[?25l"]  # show it all at once
+        every = time.time() - self.painted > 2  # also rows that did not change, see watch_place
+        self.painted = time.time() if every else self.painted
         for i, (text, style) in enumerate(rows):
-            if i >= len(self.rows) or self.rows[i] != (text, style):
-                out.append(f"\x1b[{i + 1};1H\x1b[0m\x1b[2K")
+            if every or i >= len(self.rows) or self.rows[i] != (text, style):
+                out.append(f"\x1b[{i + 1};1H")
                 for run in re.finditer(r"(.)\1*", style):
                     out.append(f"\x1b[{STYLES[run[1]]}m{text[run.start() : run.end()]}")
+                out.append("\x1b[0m" + "\x1b[K" * (sum(map(cells, text)) < width))
         self.rows = rows
         out.append("\x1b[0m")
-        if cursor and base + cursor[0] < height:
-            out.append(f"\x1b[{base + cursor[0] + 1};{cursor[1] + 1}H\x1b[?25h")
+        seen = bool(cursor and base + cursor[0] < height)
+        self.place = (base + cursor[0] + 1, cursor[1] + 1) if seen else (height, 1)
+        out.append(f"\x1b[{self.place[0]};{self.place[1]}H" + "\x1b[?25h" * seen)
         out.append("\x1b[?2026l")
         self.put("".join(out))
+
+    def where(self) -> str:
+        """Cmd+K empties the window, and no program is told. But it moves the cursor, so ask where that is, before every
+        drawing, too. If a terminal leaves it in its place, the rows come back because all are drawn again every 2 seconds."""
+        if len(self.asked) >= 20:
+            return ""  # this terminal does not answer
+        self.asked.append(self.place)
+        return "\x1b[6n"
+
+    def on_place(self, row: int, column: int):
+        if self.asked and self.asked.pop(0) != (row, column):
+            self.rows, self.dirty = [], True
 
     @staticmethod
     def put(text: str):
@@ -1465,6 +1540,7 @@ class UI:
             tty.setraw(0)
             self.put(ENTER)
             self.start(self.begin)
+            asked, drawn = time.time(), 0.0
             while not self.quitting:
                 if select.select([0], [], [], 0.1)[0]:
                     data = os.read(0, 65536)
@@ -1476,12 +1552,16 @@ class UI:
                 size = os.get_terminal_size(1)
                 if tuple(size) != self.size:
                     self.size, self.rows, self.dirty = tuple(size), [], True
+                    self.asked = [(0, 0)] * len(self.asked)  # they may have moved
                     self.put("\x1b[2J")
                 if self.notice[0] and time.time() > self.notice[1]:
                     self.notice, self.dirty = ("", 0.0), True
-                if self.dirty or self.busy:
-                    self.dirty = False
+                if self.dirty or time.time() - drawn > (0.1 if self.busy else 2):
+                    self.dirty, drawn = False, time.time()
                     self.draw()
+                if time.time() - asked > 0.4:
+                    asked = time.time()
+                    self.put(self.where())
         except OSError:
             pass  # the terminal was closed
         finally:
@@ -1489,6 +1569,9 @@ class UI:
             if self.talk:
                 self.talk.stop()
             try:
+                late = b""  # the answers of the terminal must not end up in the shell
+                while late.count(b"R") < len(self.asked) and select.select([0], [], [], 0.3)[0]:
+                    late += os.read(0, 65536) or b"R" * 99
                 self.put(LEAVE)
                 termios.tcsetattr(0, termios.TCSAFLUSH, before)
             except (OSError, termios.error):

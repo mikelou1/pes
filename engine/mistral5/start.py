@@ -1,7 +1,7 @@
 """pes serve and pes bench for Mistral 5 Nano: compiles the program, decides what goes where, starts it"""
 import array, json, os, platform, subprocess, sys, tempfile
 from computer import GB, Refuse, disk_speed, mac
-from memory import aim
+from memory import aim, ram_budget
 from plan import PROGRAM, budget, price
 import color, models, options
 
@@ -29,7 +29,8 @@ def prepare(o):
     low = min(experts, d['least_expert_bytes']); table = {}                   # a long text takes memory from the experts, and with less memory the same quality has another price
     for i in range(9): e = low + (experts - low) * i / 8; table[f'gb{i}'], table[f'price{i}'] = e / GB, price(d, e, o.quality)[0] * faster
     speed, tip = models.ssd('mistral5', ssd); print(f'SSD        read when needed, {speed}\n' + (tip + '\n' if tip else '') + (f'With this memory: {aim(q, o.quality)}\n' if q else ''), flush=True); o.most, o.normal = r, models.normal('mistral5', r, o, ssd)
-    if t := models.tired('mistral5', m['cpu']): print(color.warning(t) + '\n', flush=True)
+    for t in (models.tired('mistral5', m['cpu']), models.slow('mistral5', r, o.quality, ram_budget(m, None)[1])):
+        if t: print(color.warning(t) + '\n', flush=True)
     return d, dict(ram_gb=(r - PROGRAM) / GB, price=table['price8'], mbms=ssd * 1000, draft=int(not o.no_draft), kv4=int(o.kv == 'nvfp4'), chunk=512, **table), q, build()      # chunk: tokens of a prompt that are calculated at once. The experts are read once for up to 8,192 tokens
 
 

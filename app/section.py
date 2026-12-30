@@ -1,6 +1,6 @@
 """A few lines at the bottom of the terminal that are written again when something changes. Everything above them stays, as with any other command.
 A line is a list of pieces (text, color), see color.py for the colors. Lines are given with a rank: in a window that is too low, those with the highest rank are left out first."""
-import os, re, select, shutil, sys, termios, threading
+import os, re, select, shutil, sys, termios, threading, time
 import color
 from computer import Refuse
 
@@ -19,7 +19,7 @@ def front():
 
 
 class Section:
-    def __init__(s, keys=False): s.fd, s.keys, s.old, s.last, s.lines, s.wide, s.typed, s.pen = sys.stdin.fileno(), keys, None, [], [], 0, '', threading.RLock()
+    def __init__(s, keys=False): s.fd, s.keys, s.old, s.last, s.lines, s.wide, s.typed, s.at, s.open_asks, s.pen = sys.stdin.fileno(), keys, None, [], [], 0, '', None, 0, threading.RLock()
 
     def open(s):
         """Keys come one by one and are not shown, and the cursor is hidden, until close()"""
@@ -55,8 +55,31 @@ class Section:
                 for t, c in pieces: t = t[:left]; left -= len(t); plain += t; full += f'\033[{c}m{t}\033[0m' if c and on and t.strip() else t
                 new.append((plain.rstrip(), full))
             s.lines = lines
+            gone = s.wiped()
+            if gone: s.last = []
             if new == s.last and w == s.wide: return False
-            same = w == s.wide and len(new) == len(s.last); s.out((s.top() if same else s.top() + '\033[J') + ''.join('\n' if same and a == b else '\r' + a[1] + '\033[K\n' for a, b in zip(new, s.last if same else new))); s.last, s.wide = new, w; return True
+            same = gone is False and w == s.wide and len(new) == len(s.last); s.out((s.top() if same else s.top() + '\033[J') + ''.join('\n' if same and a == b else '\r' + a[1] + '\033[K\n' for a, b in zip(new, s.last if same else new))); s.last, s.wide = new, w; s.at = new and (s.size(), s.place()); return True
+
+    def place(s):
+        """(row, column) of the cursor, or None if the terminal does not say it"""
+        if s.open_asks > 7 or not s.old or not front(): return None
+        s.out('\033[6n'); s.open_asks += 1; end = time.monotonic() + .3
+        while True:
+            while m := re.search(r'\033\[(\d+);(\d+)R', s.typed):
+                s.typed = s.typed[:m.start()] + s.typed[m.end():]; s.open_asks -= 1      # an answer that came too late belongs to an earlier question
+                if s.open_asks <= 0: s.open_asks = 0; s.typed = s.typed if s.keys else ''; return int(m[1]), int(m[2])
+            if not select.select([s.fd], [], [], max(0, end - time.monotonic()))[0]: return None
+            b = os.read(s.fd, 1024)
+            if not b: return None
+            s.typed += b.decode('utf-8', 'replace')
+
+    def wiped(s):
+        """Was the window emptied since the last time, as by Cmd+K? No program is told, but the cursor has moved. None: not known, so write all lines"""
+        with s.pen:
+            if not s.last: return False
+            p, size = s.place(), s.size()
+            if not s.at or not s.at[1] or s.at[0] != size: s.at = size, p; return None
+            return None if p is None else p != s.at[1]
 
     def say(s, text):
         """A line that stays, above the section"""

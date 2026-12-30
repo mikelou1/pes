@@ -138,8 +138,10 @@ class Live:
     def run(s):
         more = None
         while True:
-            try: event = s.wake.get(timeout=more)
-            except queue.Empty: event = None
+            try: event = s.wake.get(timeout=more or 1)
+            except queue.Empty:
+                event = None
+                if not more and not s.section.wiped(): continue      # nothing happens: only a window that was emptied is drawn again
             if event is False: return
             s.due, x = False, None
             with s.section.pen:
