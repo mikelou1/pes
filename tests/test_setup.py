@@ -160,7 +160,7 @@ t = start(); c = t.screen.count; t.read(quiet=2, most=2.5); ok('nothing is writt
 t = start(); os.kill(t.pid, signal.SIGTERM); o = t.read(until='stopped'); ok('SIGTERM', t.code == 1 and clean(t) and not any(x in o for x in SETUP), o); t.close()
 t = start(CRASH='1'); t.type('9', 'enter'); o = t.read(until='ZeroDivisionError'); ok('a mistake in the program: one sentence, and how to start without the settings', clean(t) and t.code == 1 and 'Esc quit' not in o and re.search(r'Not possible: the settings stopped because of a mistake in pes \([\w.<>]+, line \d+, ZeroDivisionError: .*\)\. It also starts without them, for example: pes serve qwen4 --ram 6GB$', o), o); t.close()
 t = start(); t.type('\x1a', wait=.3); ok('Ctrl+Z does nothing here', 'Esc quit' in t.screen.text() and t.code is None, t.screen.text()); t.type('\033[5~', '\033OQ', '\033[200~', '\t', wait=.1); ok('other keys do nothing', '> Pictures' in t.screen.text(), t.screen.text()); t.type('\x04'); t.read(until='stopped'); ok('Ctrl+D ends it', t.code == 1 and clean(t), t.screen.text()); t.close()
-t = start(NO_COLOR=''); o = t.screen.text(); ok('with colors: the same texts, one sign in the bar, a color for each part', {'36', '94', '35', '1', '2'} <= t.screen.colors and re.search(r'\[\|+ *:? *\]', o) and 'Core and program 2.5   Experts' in o and not t.screen.unknown, (t.screen.colors, o)); t.close()
+t = start(NO_COLOR=''); o = t.screen.text(); ok('with colors: the same texts, one sign in the bar, a color for each part', {'36', '94', '35', '1', '2'} <= t.screen.colors and re.search(r'\[\|+ *:? *\]', o) and 'Core and program 2.2   Experts' in o and not t.screen.unknown, (t.screen.colors, o)); t.close()
 
 
 # ---- without a terminal

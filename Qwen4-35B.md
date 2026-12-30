@@ -45,7 +45,7 @@ The options for all models are in the [README](README.md#run). These are for Qwe
 | `--think xhigh` | `off`, `low`, `high` or `xhigh` | xhigh |
 | `--ple 4.5bpw` | which PLE table to use: `4.5bpw` or `BF16` | 4.5bpw if it is there |
 | `--cores 8` | processor cores to use | about 4 of 5: 9 of 10, 14 of 18 |
-| `--no-gpu` | read prompts without the GPU, which frees 0.37 GB for the experts | |
+| `--no-gpu` | read prompts without the GPU, which is slower | |
 
 **Optional: the PLE table in BF16.** The PLE table is the n-gram table of the model, which stays on the SSD. The download above has it in 4.5 bits per weight (bpw). If you want the original one, `pes` can read it straight from the first 11 files of the original model (42 GB). The folder with these files must be next to the one that `pes list` shows for `qwen4`. Then start `pes` with `--ple BF16`:
 

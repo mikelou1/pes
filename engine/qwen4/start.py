@@ -131,7 +131,7 @@ def serve(o):
 
 def main(args, doc):
     a, b, v = options.parsers('qwen4', doc, 1024)
-    for p in (b, v): p.add_argument('--no-gpu', dest='vram', action='store_const', const=0, help='read prompts without the GPU, which frees 0.37 GB for the experts'); p.add_argument('--ple', choices=('4.5bpw', 'BF16'), help='which PLE table to use (default: 4.5bpw if it is there, else BF16)'); p.add_argument('--cores', type=int, help='processor cores to use'); p.add_argument('--ssd-limit', type=options.size, help='slow the SSD down to this many bytes per second, for example 1GB')
+    for p in (b, v): p.add_argument('--no-gpu', dest='vram', action='store_const', const=0, help='read prompts without the GPU, which is slower'); p.add_argument('--ple', choices=('4.5bpw', 'BF16'), help='which PLE table to use (default: 4.5bpw if it is there, else BF16)'); p.add_argument('--cores', type=int, help='processor cores to use'); p.add_argument('--ssd-limit', type=options.size, help='slow the SSD down to this many bytes per second, for example 1GB')
     b.add_argument('--texts', type=int, default=4, help='number of texts, at most 16'); b.add_argument('--tokens', type=int, default=1024, help='tokens per text, at most 1024'); o = a.parse_args(args or ['--help'])
     if not models.read(o.model): raise Refuse(f'{o.model} has no pes.json yet, so there is nothing to show.')
     bench(o) if o.cmd == 'bench' else serve(o)
