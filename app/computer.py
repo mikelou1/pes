@@ -52,19 +52,3 @@ def disk_speed(folder, chunk, seconds=.7, threads=8):       # reads pieces as la
     t = time.time()
     with cf.ThreadPoolExecutor(threads) as ex: got = sum(ex.map(work, range(threads)))
     os.close(fd); return got / (time.time() - t)
-
-
-def ram_speed(threads=8, block=16 << 20, seconds=.1, times=2):       # copies between two halves of a block per thread, larger than the caches. Bytes read and written per second, as Apple counts them
-    copy = ctypes.CDLL(None).memmove; copy.argtypes, copy.restype = [ctypes.c_void_p, ctypes.c_void_p, ctypes.c_size_t], None
-    try: B = [mmap.mmap(-1, 2 * block) for _ in range(threads)]
-    except OSError: return None
-    A = [ctypes.addressof(ctypes.c_char.from_buffer(b)) for b in B]
-    def work(a):
-        n = 0
-        while time.perf_counter() < end: copy(a + block * (n & 1), a + block * (1 - (n & 1)), block); n += 1
-        return n, time.perf_counter()
-    best = 0
-    with cf.ThreadPoolExecutor(threads) as ex:
-        list(ex.map(lambda a: ctypes.memset(a, 1, 2 * block), A))
-        for _ in range(times): t = time.perf_counter(); end = t + seconds; R = list(ex.map(work, A)); best = max(best, 2 * block * sum(n for n, _ in R) / (max(e for _, e in R) - t))
-    return best
