@@ -123,7 +123,7 @@ pes serve qwen4
 **This first shows all settings** and what they mean for the memory:
 
 ```
-  pes 8.5   Apple M4, 16 GB
+  pes 8.6   Apple M4, 16 GB
 > Model       < Qwen4-35B-A3B >      ready
   Memory      < 6 GB >               0.8x as fast as 8 GB, at most 11.4 GB
   Pictures    < on >                 no extra memory

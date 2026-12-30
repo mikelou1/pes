@@ -53,6 +53,9 @@ Use the bash tool to inspect, edit and test. Each call runs in a fresh shell wit
 stopped after {timeout} seconds; start servers in the background with their output sent to a file.
 Look first, and see a problem yourself before you change something. Keep changes small, then test them, unusual cases, too. \
 Keep calling the tool until the task is done, then reply without a tool call: briefly say what you did, or ask what you need to know."""
+SEES = """ \
+You can see images: when a question is about an image file, call view_image with its path first, instead of bash. \
+That is not running a command, so do it even if you should not run any."""
 
 SUMMARIZE = """\
 The context window is almost full, so the conversation so far will be replaced by a summary that you write now, \
@@ -123,7 +126,7 @@ VIEW = {
     "type": "function",
     "function": {
         "name": "view_image",
-        "description": "Look at an image file, for example a screenshot, a chart or a photo (PNG, JPEG, HEIC, WebP, GIF, TIFF)",
+        "description": "See an image file: a screenshot, a chart, a photo or a scan (PNG, JPEG, HEIC, WebP, GIF, TIFF). You get the picture itself",
         "parameters": {
             "type": "object",
             "properties": {"path": {"type": "string", "description": "The path of the image file"}},
@@ -241,7 +244,7 @@ class Conversation:
         if self.mode == "code":
             system = f"{platform.system()} ({platform.machine()})"
             text = CODE.format(system=system, cwd=self.cwd, timeout=TIMEOUT)
-            text += " Look at image files with the view_image tool." if self.ui.sees else ""
+            text += SEES if self.ui.sees else ""
             notes = self.cwd / "AGENTS.md"
             if notes.is_file():
                 self.notes = cut(notes.read_text(errors="replace"), min(20000, self.ui.window // 2))
