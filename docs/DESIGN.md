@@ -65,6 +65,8 @@ The original allows up to 16,384 tokens for one picture. `pes` allows 1,792, bec
 
 - **Always left free:** a quarter of the memory, at least 2 GiB and at most 16 GiB. That is 4 of 16 and 12 of 48. Asking for more with `--ram` is refused.
 - **`--ram` counts everything:** the engine, the server in Python (less than 0.1 GB) and a little room for moments when the engine needs more, such as the change from reading to writing. For the server and this room, the plan sets 0.15 GB aside. With Qwen4 and `--ram 6GB`, the whole program used at most 5.93 GB, with texts of up to 33,000 tokens, saved chats and pictures.
+- **A longer text needs a larger KV cache.** Expert parts make room for it first, and the engine waits until the system has their memory back before it takes the new memory.
+- **The peak in the live view** is the highest memory use of the engine plus the highest of the server, as macOS counts it. Both need not have been at the same moment, so the true peak can be a little lower.
 - **The server stays small,** because another process reads the list of words and hands over only the result. Reading it needs up to 0.5 GB for a moment.
 - **Without `--ram`** it takes what is free now, minus a reserve and 1 GB more, because what is free changes all the time. The settings of `pes serve` start with the same amount. The experts get at most as much as Metal allows in one buffer (8.6 GB on a Mac with 16 GB), because the GPU reads them where they lie. `--no-gpu` lifts this limit.
 - **Never more than Metal allows the GPU.**
@@ -113,7 +115,7 @@ The parts of an expert lie next to each other, so any run of parts is a single r
 | `app/models.py`, `options.py` | names, sizes, defaults and folders of all models, the options of the commands | nothing |
 | `app/pull.py`, `install.sh` | download, the command `pes` | nothing |
 | `app/web.py` | the OpenAI-compatible addresses and tool calls | nothing |
-| `app/live.py` | the last lines of `pes serve` and `/stats`: speed, memory and saved conversations right now | nothing |
+| `app/live.py` | the last lines of `pes serve` and `/stats`: speed, reading progress, memory, cache hit rate and saved conversations right now | nothing |
 | `app/update.py`, `version.txt` | the notice about a newer version, and the number of this one | nothing |
 | `app/running.py` | `pes stop`, and the notes about what is running | the system |
 | `app/section.py` | lines at the bottom of the terminal that are written again, and the keys | nothing |
@@ -177,7 +179,7 @@ In `engine/qwen4/`, fill the functions in `gpu/gpu.h` as `metal.mm` does. The st
 - `tests/test_pull.py`, `test_install.sh`, `test_update.py`: download, installation and the notice about a newer version, nothing outside a temporary folder changes
 - `tests/test_stop.py`: `pes stop` with real processes and a stand-in for the engine
 - `tests/test_setup.py`: the settings of `pes serve` in a made-up terminal (`tests/screen.py`), and random changes on random computers
-- `tests/test_live.py`: speed, memory and saved conversations while `pes serve` runs, with a clock of its own
+- `tests/test_live.py`: the live view and `/stats` while `pes serve` runs, in many widths and with a clock of its own
 - `tests/test_connect.py`: the settings of OpenCode, with thousands of made-up files
 - `tests/test_color.py`: the same text with and without color
 - `tests/test_pes.py`: the memory plan on 20,000 made-up computers

@@ -65,7 +65,7 @@ class Engine:
         done, sums = [], {}
         while True:
             if not s.enter(turn): yield dict(why='stopped'); return
-            over, r = False, None; s.meter.begin(len(ids) + len(done))
+            over, r = False, None; s.meter.begin(len(ids) + len(done), again=bool(sums))
             try:
                 if s.p.poll() is not None: over = True; raise RuntimeError('the program has stopped')
                 with s.say: s.tell(''.join(f'pic {m} {b}\n' for m, b in pics) + (f'mark {" ".join(map(str, marks))}\n' if marks else '') + f'gen {new - len(done)} {temperature} {top_p} {top_k} {seed + len(done)} {len(ids) + len(done)} {" ".join(map(str, ids + done))}'); turn.pause and s.tell('stop')

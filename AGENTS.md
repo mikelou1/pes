@@ -84,7 +84,7 @@ It is ready when this answers with `"status": "ok"`:
 curl -s http://127.0.0.1:8000/health
 ```
 
-What it does right now, as JSON: speeds in tokens per second, memory, saved conversations and reads from the SSD.
+What it does right now, as JSON: speeds in tokens per second, how much of a prompt is read, memory and its peak, accepted guesses, known prompt tokens, saved conversations and reads from the SSD.
 
 ```bash
 curl -s http://127.0.0.1:8000/stats

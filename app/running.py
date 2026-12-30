@@ -20,6 +20,11 @@ def memory(pid):
     b = ctypes.create_string_buffer(512); return struct.unpack_from('Q', b, 72)[0] if not ctypes.CDLL(None).proc_pid_rusage(pid, 0, b) else 0
 
 
+def peak(pid):
+    """The most that this process has used at any moment, from the same counter"""
+    b = ctypes.create_string_buffer(512); return struct.unpack_from('Q', b, 240)[0] if not ctypes.CDLL(None).proc_pid_rusage(pid, 4, b) else 0
+
+
 def write():
     f = os.path.join(NOTES, f'{mine["pid"]}.json')
     try:

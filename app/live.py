@@ -10,22 +10,24 @@ class Meter:
 
     def __init__(s, now=time.monotonic, poke=lambda: None):
         s.now, s.poke, s.state = now, poke, 'waiting'; s.clock = s.count = s.mark = s.new = s.chat = 0; s.head, s.steps = True, collections.deque([[0, 0]])      # steps: [clock, tokens until then]
-        s.write = s.read = s.each = s.right = None; s.start = s.base = None; s.done = s.of = s.ssd = 0; s.chats = s.most = s.saved = s.room = s.kv = s.experts = 0; s.total = dict(answers=0, read=0, written=0)
+        s.write = s.read = s.each = s.right = None; s.start = s.base = None; s.done = s.of = s.ssd = 0; s.chats = s.most = s.saved = s.room = s.kv = s.experts = 0; s.top = s.fast = s.jump = s.last = None; s.high = s.known = s.asked = 0; s.total = dict(answers=0, read=0, written=0)
 
-    def begin(s, n):
-        """The program gets a text of n tokens"""
-        s.state, s.start, s.base, s.done, s.of, s.new, s.chat = 'reading', None, None, 0, 0, 0, n; s.poke()
+    def begin(s, n, again=False):
+        """The program gets a text of n tokens. again: the rest of a request that made room for another one"""
+        s.fresh = not again; s.state, s.start, s.base, s.done, s.of, s.new, s.chat = 'reading', None, None, 0, 0, 0, n; s.poke()
 
     def status(s, line):
         """A line of the program, see engine/shared/keep.h"""
         t = s.now(); done, of, s.chats, s.most, s.saved, s.room, s.kv, s.experts, s.ssd = map(float, line.split()[1:10])
         if s.state == 'reading':
-            if s.start is None: s.start = t, done
+            if s.start is None:
+                s.start = t, done
+                if s.fresh and of: s.asked += int(of); s.known += int(done); s.last = done / of      # what is there before it reads is what it knew
             s.done, s.of, s.chat, s.base = done, of, int(of), s.ssd; s.reads(t)
         s.poke()
 
     def reads(s, t):
-        if s.start and s.done - s.start[1] >= s.LONG and t > s.start[0] + .01: s.read = (s.done - s.start[1]) / (t - s.start[0])
+        if s.start and s.done - s.start[1] >= s.LONG and t > s.start[0] + .01: s.read = (s.done - s.start[1]) / (t - s.start[0]); s.fast = max(s.fast or 0, s.read)
 
     def token(s):
         t = s.now(); s.new += 1; s.chat += 1
@@ -33,7 +35,9 @@ class Meter:
         if t - s.mark >= s.STEP: s.clock += t - s.mark; s.mark, s.head = t, False; s.steps.append([s.clock, s.count])
         if not s.head: s.count += 1; s.steps[-1][1] = s.count      # what comes with the first token took no time that is known
         while len(s.steps) > 2 and s.steps[1][0] <= s.clock - s.SPAN: s.steps.popleft()
-        if s.new >= s.ENOUGH and s.clock > s.steps[0][0]: s.write = (s.count - s.steps[0][1]) / (s.clock - s.steps[0][0])
+        if s.new >= s.ENOUGH and s.clock > s.steps[0][0]:
+            s.write = (s.count - s.steps[0][1]) / (s.clock - s.steps[0][0])
+            if s.clock - s.steps[0][0] >= 1: s.top = max(s.top or 0, s.write)      # less than a second says nothing about a peak
         s.poke()
 
     def end(s, r=None):
@@ -43,6 +47,7 @@ class Meter:
         if s.new >= s.ENOUGH:
             if mb is not None: s.each = mb / s.new
             if r and r['guesses']: s.right = r['right'] / r['guesses']
+            if r and r.get('passes'): s.jump = r['new'] / r['passes']
         s.poke(); return mb
 
 
@@ -53,28 +58,38 @@ def normal(o, tokens):
 
 def stats(engine, o, name):
     """Everything as numbers. No text of a conversation"""
-    m, now = engine.meter, engine.now; state = 'stopped' if engine.p.poll() is not None else m.state if now else 'paused' if engine.line else 'waiting'; used = running.memory(os.getpid()) + running.memory(engine.p.pid); kv, experts = int(m.kv * 1e6), int(m.experts * 1e6); n = normal(o, m.chat); left = m.of - m.start[1] if m.start else 0
-    return dict(version=models.version(), model=name, state=state, progress=round((m.done - m.start[1]) / left, 3) if state == 'reading' and left > 0 else None, waiting=len(engine.line), memory=dict(used=used, limit=getattr(o, 'most', None), core=max(0, used - experts - kv), experts=experts, kv_cache=kv),
-        writing=dict(tokens_per_second=m.write and round(m.write, 1), now=state == 'writing'), reading=dict(tokens_per_second=m.read and round(m.read, 1), now=state == 'reading'), chat=dict(tokens=m.chat, limit=o.context), saved=dict(chats=int(m.chats), most=int(m.most), bytes=int(m.saved * 1e6), limit=int(m.room * 1e6)),
-        ssd=dict(mb_per_token=m.each and round(m.each, 1), normal=n and n[1]), guesses_right=m.right and round(m.right, 3), total=dict(m.total))
+    m, now = engine.meter, engine.now; state = 'stopped' if engine.p.poll() is not None else m.state if now else 'paused' if engine.line else 'waiting'; both = os.getpid(), engine.p.pid; used = sum(map(running.memory, both)); m.high = max(m.high, used, sum(map(running.peak, both))); kv, experts = int(m.kv * 1e6), int(m.experts * 1e6); n = normal(o, m.chat); r1 = lambda x, k=1: x and round(x, k)
+    reads = state == 'reading' and m.start is not None; done, of = (int(m.done - m.start[1]), int(m.of - m.start[1])) if reads else (None, None)      # only what really has to be read
+    return dict(version=models.version(), model=name, state=state, progress=round(done / of, 3) if reads and of > 0 else None, waiting=len(engine.line), memory=dict(used=used, peak=m.high, limit=getattr(o, 'most', None), core=max(0, used - experts - kv), experts=experts, kv_cache=kv),
+        writing=dict(tokens_per_second=r1(m.write), peak=r1(m.top), now=state == 'writing'), reading=dict(tokens_per_second=r1(m.read), peak=r1(m.fast), now=state == 'reading', done=done, of=of, seconds_left=round((of - done) / m.read, 1) if reads and done >= m.LONG and m.read else None),
+        chat=dict(tokens=m.chat, limit=o.context), saved=dict(chats=int(m.chats), most=int(m.most), bytes=int(m.saved * 1e6), limit=int(m.room * 1e6)), ssd=dict(mb_per_token=r1(m.each), normal=n and n[1]), guesses_right=r1(m.right, 3), tokens_per_step=r1(m.jump, 2), guessed_by=getattr(o, 'guess', 'Drafting'),
+        cache=dict(known=m.known, prompt=m.asked, rate=round(m.known / m.asked, 3) if m.asked else None, last=r1(m.last, 3)), total=dict(m.total))
+
+
+def span(s): s = int(s + .99); return f'{s} s' if s < 60 else f'{s // 60} min' + f' {s % 60} s' * (s % 60 > 0) if s < 600 else f'{s // 60} min'
 
 
 def lines(x, url, width):
-    """The section for these numbers, see section.py for the form"""
-    gb = lambda b: f'{b / 1e9:.1f}'; M, w, r, c, k = x['memory'], x['writing'], x['reading'], x['chat'], x['saved']; at = x['progress']; used, most = M['used'], M['limit'] or M['used']; over = used > 1.03 * most; L = [(3, [])]
-    state = dict(waiting='waiting for a question', reading='reading' + (f' {at:.0%}' if at is not None else ''), writing='writing', paused='paused for another request', stopped='has stopped, please start it again')[x['state']]; name, place = f'  {x["model"]}'[:max(12, width - len(state) - 4)] + '   ', f'{url}   '
-    def speed(v): return [('-', SIDE)] if v['tokens_per_second'] is None else [(f'{v["tokens_per_second"]:,.{int(v["tokens_per_second"] < 10)}f} tokens/s' + ('' if v['now'] else ' (last)'), PLAIN if v['now'] else SIDE)]
-    def add(rank, *cells):
+    """The section for these numbers, see section.py for the form. No line comes or goes while it reads or writes"""
+    gb = lambda b: f'{b / 1e9:.1f}'; M, w, r, c, k, s, h = (x[i] for i in ('memory', 'writing', 'reading', 'chat', 'saved', 'ssd', 'cache')); used, most = M['used'], M['limit'] or M['used']; over = used > 1.03 * most; wide, full = width >= 80, width >= 68; L = [(4, [])]
+    state = dict(waiting='waiting for a question', reading='reading', writing='writing', paused='paused for another request', stopped='has stopped, please start it again')[x['state']] + (f', {x["waiting"]} waiting' if x['waiting'] and x['state'] in ('reading', 'writing') else ''); name, place = f'  {x["model"]}'[:max(12, width - len(state) - 4)] + '   ', f'{url}   '
+    row = lambda rank, what, text, color=PLAIN: (rank, [(f'  {what:10}', PLAIN), (text, color)])
+    def speed(v): n = v['tokens_per_second']; return ('-' if n is None else f'{n:,.{int(n < 10)}f} tokens/s' + (f' (peak {max(n, v["peak"]):,.0f})' if v['peak'] and full else ''), PLAIN if v['now'] and n is not None else SIDE)
+    def pair(rank, a, b):
         """Two things in one line, or below each other if the window is too narrow"""
-        long = [sum(len(t) for t, _ in q) for q in cells]
-        if len(cells) == 2 and max(46, long[0] + 3) + long[1] < width: L.append((rank, cells[0] + [(' ' * max(3, 46 - long[0]), PLAIN)] + cells[1]))
-        else: L.extend((rank, q if i == 0 else [('  ', PLAIN)] + q) for i, q in enumerate(cells))
+        if wide: L.append((rank, a + [(' ' * max(2, 42 - sum(len(t) for t, _ in a)), PLAIN)] + b))
+        else: L.append((rank, a)); b and L.append((rank, [('  ', PLAIN)] + b))
     L.append((0, [(name, BOLD)] + [(place, SIDE)] * (len(name + place + state) < width) + [(state, YELLOW if x['state'] == 'stopped' else PLAIN)]))
-    parts = [('Core and program' if width >= 60 else 'Core', M['core'], CORE, '#'), ('Experts', M['experts'], EXPERTS, '|'), ('KV cache', M['kv_cache'], KV, '=')]; end = f' {gb(used)} / {gb(most)} GB' + '   more than --ram' * over
-    L.append((0, [('  ', PLAIN)] + section.bar(max(10, min(50, width - len(end) - 6)), max(most, 1), [(b, q, s) for _, b, q, s in parts]) + [(end, YELLOW if over else PLAIN)])); L.append((3, [('  ', PLAIN)] + section.names(parts)))
-    add(1, [('  Writing     ', PLAIN)] + speed(w), [('Reading     ', PLAIN)] + speed(r)); add(2, [(f'  This chat   {c["tokens"]:,} of {c["limit"]:,} tokens', PLAIN)], *[[(f'waiting: {x["waiting"]}', PLAIN)]] * bool(x['waiting']))
-    L.append((4, [('  Saved chats ' + (f'{k["chats"]} of {k["most"]}, {k["bytes"] / 1e9:.{1 + (0 < k["bytes"] < 1e9)}f} of {gb(k["limit"])} GB on the SSD' if k['limit'] else 'none, because less than 10 GB of the disk are free'), PLAIN)])); s = x['ssd']
-    add(4, [('  From SSD    ' + ('-' if s['mb_per_token'] is None else f'{s["mb_per_token"]:.0f} MB per token') + (f' (normal {s["normal"]})' if s['normal'] else ''), PLAIN)], *[[(f'guesses right {x["guesses_right"] or 0:.0%}', PLAIN)]] * (x['guesses_right'] is not None)); return L
+    end = f' {gb(used)} / {gb(most)} GB' + (f' (peak {gb(M["peak"])})' if full else ''); text = f' {c["tokens"]:,} / {c["limit"]:,} tokens'; size = max(5, min(50, width - 15 - max(len(end), len(text)))); part = lambda n, *p: [(f'  {n:10}', PLAIN)] + section.bar(size, *p)
+    parts = [('Core and program' if full else 'Core', M['core'], CORE, '#'), ('Experts', M['experts'], EXPERTS, '|'), ('KV cache', M['kv_cache'], KV, '=')]
+    L.append((0, part('Memory', max(most, 1), [(b, q, z) for _, b, q, z in parts]) + [(end, YELLOW if over else PLAIN)])); L.append((3, [(' ' * (12 if full else 2), PLAIN)] + section.names(parts)[:-1] + [(gb(M['kv_cache']), PLAIN)])); L.append((1, part('Context', max(c['limit'], 1), [(c['tokens'], KV, '=')]) + [(text, PLAIN)]))
+    left = ''
+    if r['of']:
+        t = f'{r["done"] / r["of"]:.0%}' + (f', {span(r["seconds_left"])} left' if r['seconds_left'] is not None else ''); room = width - 43 if wide else width - 13 - len(speed(r)[0]) - 3; left = next((q for q in (f'{r["done"]:,} / {r["of"]:,} tokens ({t})', f'{r["done"]:,} / {r["of"]:,} ({t})', t) if len(q) <= room), '')
+    pair(1, [('  Writing   ', PLAIN), speed(w)], [('Reading   ', PLAIN), speed(r)] + [('   ' + left, PLAIN)] * (bool(left) and not wide)); n = x['tokens_per_step']
+    pair(2, [(f'  {x["guessed_by"]:10}' + ('-' if x['guesses_right'] is None else f'{x["guesses_right"]:.0%} accepted' + (f', {n:.1f} per step' if n else '')), PLAIN)], [(left, PLAIN)] * (wide and bool(left)))
+    L.append(row(5, 'From SSD', ('-' if s['mb_per_token'] is None else f'{s["mb_per_token"]:.0f} MB per token') + (f' (normal {s["normal"]})' if s['normal'] else ''))); L.append(row(5, 'Cache', '-' if h['rate'] is None else f'{h["rate"]:.0%} ' + ('of the prompt tokens were' if full else 'of the prompt') + f' known (last {h["last"]:.0%})'))
+    L.append(row(6, 'Saved', f'{k["chats"]} of {k["most"]} chats, {k["bytes"] / 1e9:.{1 + (0 < k["bytes"] < 1e9)}f} of {gb(k["limit"])} GB' + ' on the SSD' * full if k['limit'] else 'none, the disk has less than 10 GB left')); return L
 
 
 class Live:
@@ -89,7 +104,11 @@ class Live:
         if not s.due: s.due = True; s.wake.put(True)      # this queue may also be used by a signal
 
     def run(s):
-        while s.wake.get():
+        more = None
+        while True:
+            try: more = 2 if s.wake.get(timeout=more) else 0      # one more look 2 seconds after the last event, because memory goes back a little later
+            except queue.Empty: more = None
+            if more == 0: return
             s.due = False
             with s.section.pen:
                 if s.over.is_set(): return
