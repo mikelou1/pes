@@ -54,8 +54,8 @@ class Terminal:
     def __init__(s, argv, w=100, h=30, first='% ls\na  b  c\n% pes serve\n', **env):
         s.pid, s.fd = pty.fork()
         if not s.pid:
-            os.read(0, 1); os.environ.update(env); os.execv(argv[0], argv)      # starts when the size is set
-        s.screen = Screen(w, h); s.screen.feed(first.replace('\n', '\r\n')); s.first, s.code = first, None; s.size(w, h); s.before = termios.tcgetattr(s.fd); n = termios.tcgetattr(s.fd); n[3] &= ~termios.ECHO; termios.tcsetattr(s.fd, termios.TCSANOW, n); os.write(s.fd, b'\n'); time.sleep(.05); termios.tcsetattr(s.fd, termios.TCSANOW, s.before)
+            os.read(0, 1); n = termios.tcgetattr(0); n[3] |= termios.ECHO; termios.tcsetattr(0, termios.TCSANOW, n); os.environ.update(env); os.execv(argv[0], argv)      # starts when the size is set
+        s.screen = Screen(w, h); s.screen.feed(first.replace('\n', '\r\n')); s.first, s.code = first, None; s.size(w, h); s.before = termios.tcgetattr(s.fd); n = termios.tcgetattr(s.fd); n[3] &= ~termios.ECHO; termios.tcsetattr(s.fd, termios.TCSANOW, n); os.write(s.fd, b'\n')
     def size(s, w, h): fcntl.ioctl(s.fd, termios.TIOCSWINSZ, struct.pack('HHHH', h, w, 0, 0)); s.screen.w, s.screen.h = (s.screen.w, s.screen.h) if s.screen.rows != [''] else (w, h)
     def resize(s, w, h): s.read(.1); s.screen.resize(w, h); fcntl.ioctl(s.fd, termios.TIOCSWINSZ, struct.pack('HHHH', h, w, 0, 0)); s.read(.6)
     def read(s, quiet=.15, until=None, most=20):
