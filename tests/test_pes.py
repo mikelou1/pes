@@ -1,7 +1,7 @@
 """python3 tests/test_pes.py: the planner on computers that are not here. No computer may ever get more than it can give."""
 import json, os, random, sys; H = os.path.dirname(os.path.dirname(os.path.abspath(__file__))); sys.path[:0] = [H + '/engine/qwen4', H + '/app']
 from plan import *; from memory import keep_free; GB = GIB      # sizes of memory modules
-Q = json.load(open(f'{H}/models/Qwen4-35B-A3B-HiRound/pes.json'))
+Q = json.load(open(f'{H}/app/qwen4.json'))
 M = lambda total, free, **k: dict(cpu='test', ram_total=int(total * GB), ram_free=int(free * GB), **k)
 mac_ = lambda total, free, lim: M(total, free, unified=True, gpu=dict(name='M', kind='metal', limit=int(lim * GB), piece=int(.75 * lim * GB)))
 def refused(*a, **k):
@@ -34,7 +34,7 @@ for _ in range(20000):                          # random computers
 
 # without --ram: one rule for the direct start and the settings of `pes serve`, and never more than can be used now
 import importlib.util, memory, models, setup; B = 10 ** 9; both = {}
-for k, e in (('qwen4', 'qwen4'), ('mistral5', 'mistral5')): q = importlib.util.spec_from_file_location(k, f'{H}/engine/{e}/plan.py'); p = importlib.util.module_from_spec(q); q.loader.exec_module(p); both[k] = p, json.load(open(f'{H}/models/{models.name(k)}/pes.json'))
+for k, e in (('qwen4', 'qwen4'), ('mistral5', 'mistral5')): q = importlib.util.spec_from_file_location(k, f'{H}/engine/{e}/plan.py'); p = importlib.util.module_from_spec(q); q.loader.exec_module(p); both[k] = p, json.load(open(f'{H}/app/{k}.json'))
 setup.taken = lambda p: False; same = 0
 for _ in range(400):
     t = random.choice([8, 16, 24, 32, 48, 64, 128]); m = mac_(t, random.uniform(1, t), t * .75); setup.mac = lambda: dict(m); now, hard = memory.ram_budget(m, None)

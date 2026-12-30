@@ -1,5 +1,5 @@
 """`pes serve`, alone or with nothing but a model: one section for all settings, with what they mean for the memory. Every number comes from the plan of the model (engine/<name>/plan.py), calculated again after each change."""
-import argparse, importlib.util, json, os, signal, socket, time
+import argparse, importlib.util, os, signal, socket, time, traceback
 import color, models, options, pull
 from computer import GB, GIB, Refuse, mac
 from memory import ram_budget, usual
@@ -71,7 +71,7 @@ class Setup:
         """The plan of the model with the values as they are, or with some others. Refuse if it is not possible"""
         v = {**{x: getattr(s, x, None) for x in ('k', 'ram', 'context', 'kv', 'quality')}, **new}; k = v['k']
         if k not in s.plans:
-            d = json.load(open(os.path.join(models.ROOT, 'models', models.name(k), 'pes.json'))); q = importlib.util.spec_from_file_location('plan_' + k, os.path.join(models.ROOT, 'engine', d.get('engine', 'qwen4'), 'plan.py')); p = importlib.util.module_from_spec(q); q.loader.exec_module(p); s.plans[k] = p, d
+            d = models.comes(k); q = importlib.util.spec_from_file_location('plan_' + k, os.path.join(models.ROOT, 'engine', d.get('engine', 'qwen4'), 'plan.py')); p = importlib.util.module_from_spec(q); q.loader.exec_module(p); s.plans[k] = p, d
         p, d = s.plans[k]; return p.parts(s.m, d, v['ram'], v['context'], v['kv'], v['quality'] or models.quality(k, v['ram']), s.args)
 
     def works(s, **new):
@@ -274,6 +274,10 @@ def mac_free(m):
 
 def setup(args, k=None):
     """args: options that were given already, k: the model, if one was named -> all arguments of the command, with the model"""
-    s = Setup(args, k); s.run(); k = s.k; found = None
+    s = None
+    try: s = Setup(args, k); s.run()
+    except Refuse: raise
+    except Exception as e: q = traceback.extract_tb(e.__traceback__)[-1]; k = s.k if s else k or next((k for k in models.MODELS if not models.chip(k)), 'qwen4'); raise Refuse(f'the settings stopped because of a mistake in pes ({os.path.basename(q.filename)}, line {q.lineno}, {type(e).__name__}: {e}). It also starts without them, for example: pes serve {k} --ram {max(6, models.MODELS[k]["ram"][0])}GB')
+    k = s.k; found = None
     if models.state(k) != 'ready': found = pull.look(k); pull.ask(k, False, '--accept-license' in args, sum(x for x, _ in found[1].values()), sum(x for x, _ in found[2].values()) - pull.parts(os.path.join(models.folder(k), '.pull'))); pull.pull(k, found=found)
     a = s.command(); print('\nNext time without this:\n  ' + color.copy(f'pes serve {" ".join([k] + a)}') + '\n', flush=True); return [models.folder(k)] + a

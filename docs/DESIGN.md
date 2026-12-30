@@ -124,7 +124,7 @@ The parts of an expert lie next to each other, so any run of parts is a single r
 | `app/connect.py` | `pes connect`: the settings of OpenCode | nothing |
 | `app/color.py` | the five colors, only in a terminal | nothing |
 | `engine/shared/keep.h` | saves conversations on the SSD, so only what is new is read | nothing |
-| `models/<name>/pes.json` | sizes, bpw and quality table of a model | the model |
+| `app/qwen4.json`, `mistral5.json` | sizes, bpw and quality table of each model, the same as `pes.json` in its folder. The program needs them before a model is here | the model |
 
 Both models have these files in `engine/qwen4/` and `engine/mistral5/`:
 
@@ -156,7 +156,7 @@ Only Qwen4 calculates on the processor, so `engine/qwen4/` has more:
 
 ### Adding a model
 
-1. Round it into parts, write `models/<name>/pes.json`, and add one entry to `app/models.py`. Its name, size, settings and measured speeds come from there everywhere.
+1. Round it into parts, write its sizes into `app/<short name>.json`, put the same file into the folder of the model as `pes.json`, and add one entry to `app/models.py`. Its name, size, settings and measured speeds come from there everywhere.
 2. If only its network is different from Qwen4, add `engine/qwen4/networks/<network>.h` and set `"network": "<network>"` in `pes.json`. Without that entry, `qwen4` is used. `answer.h` and the prompt files there still contain steps of the Qwen4 network, so a model with other steps needs its own version of them.
 3. If it needs an engine of its own, make a folder `engine/<name>/` with the files that both models have, and set `"engine": "<name>"` in `pes.json`. `pes` calls `main` in its `start.py`.
 
@@ -178,6 +178,7 @@ In `engine/qwen4/`, fill the functions in `gpu/gpu.h` as `metal.mm` does. The st
 - `tests/test_web.py`, `test_tools.py`: the addresses and tool calls, without a model in memory
 - `tests/test_keep.cpp`, `test_keep.py`: saved conversations, with a toy model and with a running server
 - `tests/test_pull.py`, `test_install.sh`, `test_update.py`: download, installation and the notice about a newer version, nothing outside a temporary folder changes
+- `tests/test_installed.py`: every command as the one line installs it, without a git clone, with no model, one, half of one and both
 - `tests/test_stop.py`: `pes stop` with real processes and a stand-in for the engine
 - `tests/test_setup.py`: the settings of `pes serve` in a made-up terminal (`tests/screen.py`), and random changes on random computers
 - `tests/test_live.py`: the live view and `/stats` while `pes serve` runs, in many widths and with a clock of its own

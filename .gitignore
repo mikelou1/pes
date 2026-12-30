@@ -7,10 +7,4 @@ tests/test_cache
 tests/test_unit
 *.new
 .newest
-models/*
-!models/Qwen4-35B-A3B-HiRound/
-models/Qwen4-35B-A3B-HiRound/*
-!models/Qwen4-35B-A3B-HiRound/pes.json
-!models/NemoChonk-Nano-95B-A7B-Preview-HiRound/
-models/NemoChonk-Nano-95B-A7B-Preview-HiRound/*
-!models/NemoChonk-Nano-95B-A7B-Preview-HiRound/pes.json
+models/

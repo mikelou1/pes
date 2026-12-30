@@ -21,7 +21,7 @@ def build():
 
 def prepare(o):
     if sys.platform != 'darwin' or platform.machine() != 'arm64': raise Refuse('this program runs only on Macs with Apple silicon.')
-    d = json.load(open(os.path.join(o.model, 'pes.json'))); m = mac(); r, o.context, experts = budget(m, d, o.ram, o.context, o.kv); o.quality = o.quality or models.quality('mistral5', r); missing = [f for f in d['needs'] if not os.path.exists(os.path.join(o.model, f))]
+    d = models.read(o.model); m = mac(); r, o.context, experts = budget(m, d, o.ram, o.context, o.kv); o.quality = o.quality or models.quality('mistral5', r); missing = [f for f in d['needs'] if not os.path.exists(os.path.join(o.model, f))]
     q = price(d, experts, o.quality)[1]
     if o.dry_run: print(f'\nWith this memory: {aim(q, o.quality)}' if q else ''); sys.exit()
     if missing: raise Refuse(f'the model folder is not complete: {", ".join(missing[:6])}')

@@ -11,7 +11,7 @@
 MODEL is qwen4, mistral5 or the path of a model folder.
 The options of a command: pes serve --help
 With an option, pes serve starts at once: pes serve qwen4 --ram 6GB"""
-import json, os, platform, re, subprocess, sys
+import os, platform, re, subprocess, sys
 import color
 
 
@@ -30,7 +30,7 @@ import connect, models, options, pull, running
 
 def engine(args):
     """Everything that only one model needs is in engine/<name>. pes.json says which one it is."""
-    e = json.load(open(os.path.join(args[1], 'pes.json'))).get('engine', 'qwen4') if len(args) > 1 and os.path.isfile(os.path.join(args[1], 'pes.json')) else 'qwen4'; q = os.path.join(models.ROOT, 'engine', e)
+    e = (models.read(args[1]) or {} if len(args) > 1 else {}).get('engine', 'qwen4'); q = os.path.join(models.ROOT, 'engine', e)
     if not re.fullmatch('[a-z0-9]+', e) or not os.path.exists(os.path.join(q, 'start.py')): raise Refuse(f'this version of pes cannot run "{e}" models. Get the newest one.')
     sys.path.insert(0, q); import start; return start
 

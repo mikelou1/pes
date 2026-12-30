@@ -38,18 +38,30 @@ def program(): n = version(); return 'pes' + (f' {n}' if n else '')      # as `p
 def name(k): return MODELS[k]['repo'].split('/')[1]
 
 
+def comes(k):
+    """What the program itself knows about a model: app/<k>.json, the same as pes.json in the folder of the model. It is not in models/, because an update leaves that folder alone"""
+    with open(os.path.join(ROOT, 'app', k + '.json')) as f: return json.load(f)
+
+
+def read(f):
+    """pes.json of a model folder. Without it, what came with the program, or None if the folder has another name"""
+    try:
+        with open(os.path.join(f, 'pes.json')) as h: return json.load(h)
+    except (OSError, ValueError): return next((comes(k) for k in MODELS if name(k) in (os.path.basename(os.path.abspath(f)), os.path.basename(os.path.realpath(f)))), None)
+
+
 def look(f):
     """What is in this folder: 'ready', 'part' (a download that was interrupted) or ''"""
     if os.path.isdir(os.path.join(f, '.pull')): return 'part'
-    try: d = json.load(open(os.path.join(f, 'pes.json')))
-    except (OSError, ValueError): return ''
-    have = [os.path.exists(os.path.join(f, x)) for x in d.get('needs', [])]; return 'ready' if all(have) else 'part' if any(have) else ''      # pes.json alone comes with the program
+    d = read(f)
+    if d is None: return ''
+    have = [os.path.exists(os.path.join(f, x)) for x in d.get('needs', [])]; return 'ready' if all(have) else 'part' if any(have) else ''      # pes.json alone is no model: until version 8.1 it was in every git clone
 
 
 def found(k):
     """(what is there, its folder) for the copy that is used: a complete one before a part, and then in the order of the places"""
     L = [(look(f), f) for f in (os.path.join(p, name(k)) for p in PLACES)]
-    return next((x for s in ('ready', 'part') for x in L if x[0] == s), None) or ('', next((f for _, f in L if os.path.isfile(os.path.join(f, 'pes.json'))), L[0][1]))
+    return next((x for s in ('ready', 'part') for x in L if x[0] == s), None) or L[0]
 
 
 def state(k): return found(k)[0]
@@ -73,9 +85,7 @@ def size(f):
 
 def foreign(f):
     """Has this model other settings than the ones that came with this version of the program?"""
-    ours = os.path.join(ROOT, 'models', os.path.basename(os.path.realpath(f)), 'pes.json')
-    try: return json.load(open(ours)) != json.load(open(os.path.join(f, 'pes.json')))
-    except (OSError, ValueError): return False
+    k = next((k for k in MODELS if name(k) == os.path.basename(os.path.realpath(f))), None); return bool(k) and read(f) != comes(k)
 
 
 def chip(k): return '' if i8mm() or not MODELS[k].get('i8mm') else 'needs an M2 or newer, or a MacBook Neo'      # why this processor cannot run it
@@ -113,7 +123,7 @@ def short(f): return next((k for k in MODELS if os.path.realpath(folder(k)) == o
 def find(x):
     """What the user typed for a model -> (its folder, its short name or None). A short name, or the path of a folder with pes.json"""
     if x in MODELS: return folder(x), x
-    if os.path.isfile(os.path.join(x, 'pes.json')): return x, short(x)
+    if os.path.isfile(os.path.join(x, 'pes.json')) or look(x): return x, short(x)
     raise Refuse(f'there is no model "{x}". Write {names()}, or the path of a model folder.')
 
 

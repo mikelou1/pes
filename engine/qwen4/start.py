@@ -57,7 +57,7 @@ def ple(o):
 
 def prepare(o):
     """Everything up to the start of the program: computer, plan, settings."""
-    d = json.load(open(os.path.join(o.model, 'pes.json'))); m = mac() if sys.platform == 'darwin' and platform.machine() == 'arm64' else sys.exit('This release runs only on Macs with Apple silicon.')
+    d = models.read(o.model); m = mac() if sys.platform == 'darwin' and platform.machine() == 'arm64' else sys.exit('This release runs only on Macs with Apple silicon.')
     ready = 'needs' in d
     if ready and o.vram and m.get('unified'): raise Refuse('This computer has no separate VRAM. Use --ram.')
     g, note = helper(m, o) if ready else (None, ''); P = plan(m, d, o.ram, None if ready else o.vram, o.context, ready, g, o.kv); o.context = P['context']; P['notes'] += [note] * bool(note); P['card'] = g; missing = [f for f in d.get('needs', []) if not os.path.exists(os.path.join(o.model, f))]
@@ -131,5 +131,5 @@ def main(args, doc):
     a, b, v = options.parsers('qwen4', doc, 1024)
     for p in (b, v): p.add_argument('--no-gpu', dest='vram', action='store_const', const=0, help='read prompts without the GPU, which frees 0.37 GB for the experts'); p.add_argument('--ple', choices=('4.5bpw', 'BF16'), help='which PLE table to use (default: 4.5bpw if it is there, else BF16)'); p.add_argument('--cores', type=int, help='processor cores to use'); p.add_argument('--ssd-limit', type=options.size, help='slow the SSD down to this many bytes per second, for example 1GB')
     b.add_argument('--texts', type=int, default=4, help='number of texts, at most 16'); b.add_argument('--tokens', type=int, default=1024, help='tokens per text, at most 1024'); o = a.parse_args(args or ['--help'])
-    if not os.path.isfile(os.path.join(o.model, 'pes.json')): raise Refuse(f'{o.model} has no pes.json yet, so there is nothing to show.')
+    if not models.read(o.model): raise Refuse(f'{o.model} has no pes.json yet, so there is nothing to show.')
     bench(o) if o.cmd == 'bench' else serve(o)

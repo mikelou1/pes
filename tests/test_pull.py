@@ -41,7 +41,7 @@ class Server(http.server.ThreadingHTTPServer):
 W = Server(('127.0.0.1', 0), Hub); W.daemon_threads = True; threading.Thread(target=W.serve_forever, daemon=True).start()
 def program(to):
     """A copy of the program without models, like a fresh git clone"""
-    shutil.copytree(R, to, ignore=lambda d, F: {f for f in F if f in ('.git', '__pycache__', 'docs', 'tests', '.newest') or f.startswith('pes-engine') or f.endswith('.dylib') or os.path.dirname(d) == R + '/models' and f != 'pes.json'}); return to
+    shutil.copytree(R, to, ignore=lambda d, F: {f for f in F if f in ('.git', '__pycache__', 'docs', 'tests', '.newest') or f.startswith('pes-engine') or f.endswith('.dylib') or d == R and f == 'models'}); return to
 HOME = os.path.join(T, 'my home'); os.makedirs(HOME); PROG = program(os.path.join(T, 'a clone', 'pes')); ENV = dict(os.environ, HF_ENDPOINT=f'http://127.0.0.1:{W.server_port}', HOME=HOME, PES_MODELS=T, HF_TOKEN='secret'); D = os.path.join(T, QWEN.split('/')[1])
 def pes(*a, prog=None, **k): S['sent'], S['asked'] = 0, []; r = subprocess.run([sys.executable, (prog or PROG) + '/app/pes.py', *a], env={**ENV, **k}, stdin=subprocess.DEVNULL, capture_output=True, text=True); return r.returncode, r.stdout + r.stderr
 def ok(what, good, o=''):
@@ -97,7 +97,7 @@ c, o = pes('pull', 'mistral5'); ok('a license of its own: not without a yes', c 
 os.makedirs(D, exist_ok=True); open(D + '/pes.json', 'wb').write(FILES['pes.json']); c, o = pes('pull'); ok('pes.json alone, as in a fresh copy of the repository, is no model', 'pes pull qwen4' in o and 'not complete' not in o, o)
 
 # ---- where the models are.   NEW: ~/.pes/models   OLD: models/ in the folder of the program   EXT: another drive
-fresh(); N = QWEN.split('/')[1]; ENV['PES_MODELS'] = ''; NEW, OLD, EXT = os.path.join(HOME, '.pes', 'models', N), os.path.join(PROG, 'models', N), os.path.join(T, 'other drive', 'models', N); LONE = open(OLD + '/pes.json', 'rb').read(); every = (NEW, OLD, EXT)
+fresh(); N = QWEN.split('/')[1]; ENV['PES_MODELS'] = ''; NEW, OLD, EXT = os.path.join(HOME, '.pes', 'models', N), os.path.join(PROG, 'models', N), os.path.join(T, 'other drive', 'models', N); LONE = open(PROG + '/app/qwen4.json', 'rb').read(); every = (NEW, OLD, EXT)
 def whole(d, **other): os.makedirs(d + '/tokens', exist_ok=True); [open(os.path.join(d, f), 'wb').write(other.get(f.split('.')[0], b)) for f, b in FILES.items() if f[0] != '.']
 def part(d): os.makedirs(d + '/.pull', exist_ok=True)
 def empty():
@@ -105,7 +105,7 @@ def empty():
     os.makedirs(OLD); open(OLD + '/pes.json', 'wb').write(LONE)
 def tree(d): return {os.path.relpath(os.path.join(p, f), d): (os.stat(os.path.join(p, f)).st_mtime_ns, os.path.getsize(os.path.join(p, f))) for p, _, F in os.walk(d) for f in F}
 def row(k='qwen4', **e): c, o = pes('list', **e); L = [l.split(None, 3) for l in o.splitlines()]; return next((l for l in L if l[0] == k), None) if c == 0 and len(L) == 2 else o
-empty(); r = row(); ok('list: nothing here, pes.json of the clone is no model', r == ['qwen4', 'missing', '-', '-'] and row('mistral5') == ['mistral5', 'missing', '-', '-'], str(r))
+empty(); r = row(); ok('list: nothing here, a lone pes.json, as in the clones until version 8.1, is no model', r == ['qwen4', 'missing', '-', '-'] and row('mistral5') == ['mistral5', 'missing', '-', '-'], str(r))
 c, o = pes('serve', 'qwen4', '--ram', '4GB', '--dry-run'); ok('--dry-run in a fresh clone still works without a download', c == 0 and 'With this memory' in o, o)
 before = tree(PROG); c, o = pes('pull', 'qwen4'); ok('a fresh clone: the download goes to ~/.pes/models', c == 0 and all(open(os.path.join(NEW, f), 'rb').read() == b for f, b in FILES.items() if f[0] != '.') and 'to    ' + NEW in o and 'is complete: ' + NEW in o, o); ok('nothing in the clone changes', {k: v for k, v in tree(PROG).items() if '__pycache__' not in k} == {k: v for k, v in before.items() if '__pycache__' not in k})
 r = row(); ok('list: ready, size, and a folder with a space', r[1] == 'ready' and r[2] == f'{ALL / 1e9:.1f}GB' and r[3] == NEW, str(r)); c, o = pes('pull'); ok('pes pull alone shows it, too', 'ready, ' + NEW in o, o)
@@ -114,6 +114,7 @@ c, o = pes('serve', 'qwen4', '--ram', '4GB', '--dry-run'); ok('settings of anoth
 empty(); whole(OLD); before = tree(OLD); r = row(); c, o = pes('pull', 'qwen4'); ok('a model that is already in the clone: found, only checked, not touched', r[1] == 'ready' and r[3] == OLD and c == 0 and S['sent'] == 0 and tree(OLD) == before and not os.path.exists(NEW), o)
 r = row(PES_MODELS=os.path.dirname(EXT)); c, o = pes('pull', 'qwen4', PES_MODELS=os.path.dirname(EXT)); ok('and also with PES_MODELS set', r[3] == OLD and c == 0 and S['sent'] == 0 and tree(OLD) == before and not os.path.exists(EXT), o)
 whole(NEW); ok('in both places: ~/.pes/models is used', row()[3] == NEW); whole(EXT); ok('in all three: PES_MODELS is used', row(PES_MODELS=os.path.dirname(EXT))[3] == EXT and row()[3] == NEW)
+empty(); whole(OLD); os.remove(OLD + '/pes.json'); before = tree(OLD); r = row(); S['sent'] = 0; c, o = pes('pull', 'qwen4'); ok('git took pes.json out of a model in the clone: only that file is loaded, the rest is not touched', r[1] == 'partly' and r[3] == OLD and c == 0 and S['sent'] == len(FILES['pes.json']) and {k: v for k, v in tree(OLD).items() if k != 'pes.json'} == before and not os.path.exists(NEW), o)
 empty(); whole(OLD); part(NEW); ok('a complete one wins over a part in a better place', row()[1::2] == ['ready', OLD]); empty(); whole(OLD); os.makedirs(NEW); open(NEW + '/pes.json', 'wb').write(LONE); ok('and over a lone pes.json', row()[1::2] == ['ready', OLD]); empty(); part(OLD); part(NEW); ok('two parts: the first place', row()[1::2] == ['partly', NEW])
 empty(); S['slow'] = .02; S['sent'] = 0; q = subprocess.Popen([sys.executable, '-c', f'import sys; sys.path.insert(0, {PROG + "/app"!r}); import models, pes; models.PLACES = models.PLACES[1:]; sys.argv = ["pes", "pull", "qwen4"]; pes.main()'], env=ENV, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)      # like the version before: into the clone
 while S['sent'] < 60 << 20: time.sleep(.01)

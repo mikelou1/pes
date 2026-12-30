@@ -98,8 +98,8 @@ for low in (False, True):
         s.lines()
 ok('a text shorter than all steps: left keeps it, right is longer if there is room', W[:3] == ['4k tokens is the shortest', 8192, '4k tokens is the shortest'] and (W[3] == 8192 or W[3] is None or 'all that fits' in W[3]), W)
 ok(f'{k:,} random changes on random computers: always a plan that works', not wrong, wrong[:3])
-s = setup.Setup([]); D = json.load(open(R + '/models/NemoChonk-Nano-95B-A7B-Preview-HiRound/pes.json')); m = dict(cpu='x', ram_total=48 * 2 ** 30, ram_free=40 * GB, unified=True, gpu=dict(kind='metal', limit=38 * GB, piece=20 * GB)); setup.mac = lambda: m
-shown = subprocess.run([sys.executable, '-c', f'''import sys, json; sys.path[:0] = [{R + "/app"!r}, {R + "/engine/mistral5"!r}]; import plan; plan.budget({m!r}, json.load(open({R + "/models/NemoChonk-Nano-95B-A7B-Preview-HiRound/pes.json"!r})), 12 * 10 ** 9, 262144, "nvfp4")'''], capture_output=True, text=True).stdout
+s = setup.Setup([]); D = json.load(open(R + '/app/mistral5.json')); m = dict(cpu='x', ram_total=48 * 2 ** 30, ram_free=40 * GB, unified=True, gpu=dict(kind='metal', limit=38 * GB, piece=20 * GB)); setup.mac = lambda: m
+shown = subprocess.run([sys.executable, '-c', f'''import sys, json; sys.path[:0] = [{R + "/app"!r}, {R + "/engine/mistral5"!r}]; import plan; plan.budget({m!r}, json.load(open({R + "/app/mistral5.json"!r})), 12 * 10 ** 9, 262144, "nvfp4")'''], capture_output=True, text=True).stdout
 s = setup.Setup(['--ram', '12GB', '--context=256k']); s.model('mistral5'); P = s.plan(); ok('the numbers are those of the plan', f'{P["kv"] / GB:.1f} GB for the longest text (262,144 tokens)' in shown and re.search(r'12\.0 GB', shown) and abs(P['core'] + P['experts'] + P['kv'] - 12 * GB) < 1e6, (shown, P))
 
 
@@ -157,7 +157,7 @@ t = start(); c = t.screen.count; t.read(quiet=2, most=2.5); ok('nothing is writt
 
 # ---- the terminal is always given back
 t = start(); os.kill(t.pid, signal.SIGTERM); o = t.read(until='stopped'); ok('SIGTERM', t.code == 1 and clean(t) and not any(x in o for x in SETUP), o); t.close()
-t = start(CRASH='1'); t.type('9', 'enter'); o = t.read(until='ZeroDivisionError'); ok('a mistake in the program', t.settings() == t.before and not t.screen.hidden and 'Esc quit' not in o, o); t.close()
+t = start(CRASH='1'); t.type('9', 'enter'); o = t.read(until='ZeroDivisionError'); ok('a mistake in the program: one sentence, and how to start without the settings', clean(t) and t.code == 1 and 'Esc quit' not in o and re.search(r'Not possible: the settings stopped because of a mistake in pes \([\w.<>]+, line \d+, ZeroDivisionError: .*\)\. It also starts without them, for example: pes serve qwen4 --ram 6GB$', o), o); t.close()
 t = start(); t.type('\x1a', wait=.3); ok('Ctrl+Z does nothing here', 'Esc quit' in t.screen.text() and t.code is None, t.screen.text()); t.type('\033[5~', '\033OQ', '\033[200~', '\t', wait=.1); ok('other keys do nothing', '> Pictures' in t.screen.text(), t.screen.text()); t.type('\x04'); t.read(until='stopped'); ok('Ctrl+D ends it', t.code == 1 and clean(t), t.screen.text()); t.close()
 t = start(NO_COLOR=''); o = t.screen.text(); ok('with colors: the same texts, one sign in the bar, a color for each part', {'36', '94', '35', '1', '2'} <= t.screen.colors and re.search(r'\[\|+ *:? *\]', o) and 'Core and program 2.5   Experts' in o and not t.screen.unknown, (t.screen.colors, o)); t.close()
 
