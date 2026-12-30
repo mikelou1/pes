@@ -177,7 +177,7 @@ class Setup:
         M, P = models.MODELS[s.k], s.plan(); state = models.state(s.k); q = s.quality or models.quality(s.k, s.ram); each = M['kv'][s.kv]; ratio = f'{M["kv"]["fp16"] / M["kv"]["nvfp4"]:.1f}'; used = P['core'] + P['experts'] + P['kv']; over = s.ram > s.now
         eyes = s.pictures and not s.blind(); V = [
             (M['name'], [('ready', GREEN)] if state == 'ready' else [('download not complete' if state else f'{M["gb"]} GB to download', PLAIN)]),
-            (f'{s.ram / GB:g} GB', [(f'{gb(s.now)} GB can be used now, at most {gb(s.hard // 10 ** 8 * 10 ** 8)} GB', YELLOW if over else PLAIN)]),
+            (f'{s.ram / GB:g} GB', [(f'{gb(min(s.now, s.hard) // 10 ** 8 * 10 ** 8)} GB can be used now, at most {gb(s.hard // 10 ** 8 * 10 ** 8)} GB', YELLOW if over else PLAIN)]),
             ('on' if eyes else 'off', [('' if not eyes else f'{M["look"]:g} GB more, only while it looks at one' if M['look'] else 'no extra memory', PLAIN)] if not s.blind() else [(s.blind(), PLAIN)]),
             (f'{short(P["context"])} tokens', [(f'{gb(P["kv"])} GB, {each * 65536 / GB:.2f} GB for each 64k more' + ('' if s.context else ' (as long as fits)'), PLAIN)]),
             (s.kv, [(f'fp16 needs {ratio} times as much' if s.kv != 'fp16' else f'nvfp4 needs {ratio} times less', PLAIN)]),

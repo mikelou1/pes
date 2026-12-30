@@ -111,7 +111,7 @@ The parts of an expert lie next to each other, so any run of parts is a single r
 | `app/models.py`, `options.py` | names, sizes, defaults and folders of all models, the options of the commands | nothing |
 | `app/pull.py`, `install.sh` | download, the command `pes` | nothing |
 | `app/web.py` | the OpenAI-compatible addresses and tool calls | nothing |
-| `app/live.py` | speed, memory and saved conversations right now, for `/stats` | nothing |
+| `app/live.py` | the last lines of `pes serve` and `/stats`: speed, memory and saved conversations right now | nothing |
 | `app/update.py`, `version.txt` | the notice about a newer version, and the number of this one | nothing |
 | `app/running.py` | `pes stop`, and the notes about what is running | the system |
 | `app/section.py` | lines at the bottom of the terminal that are written again, and the keys | nothing |

@@ -124,6 +124,20 @@ pes serve qwen4 --ram 6GB
 
 The arrow keys stop where a setting is not possible, and it says why. The `:` marks how much memory can be used right now.
 
+**While it runs, the last lines show what goes on**, and a line for every answer stays above them:
+
+```
+  Qwen4-35B-A3B   http://127.0.0.1:8000/v1   reading 75%
+  [||||||||||||||||||||||||||||||||||||||||||||||||||] 6.1 / 6.0 GB
+  Core 2.5   Experts 3.5   KV cache 0.1
+  Writing     48 tokens/s (last)              Reading     628 tokens/s
+  This chat   8,220 of 32,768 tokens
+  Saved chats 0 of 16, 0.0 of 7.9 GB on the SSD
+  From SSD    24 MB per token (normal 30)     guesses right 72%
+```
+
+The speeds are those of the last seconds of reading and writing, so pauses do not count. `/stats` has the same numbers for other programs.
+
 The first start compiles the program, which takes under a minute. Then the model answers at **http://127.0.0.1:8000/v1**. Any program that can use an OpenAI address works with it. No key is needed.
 
 ```bash

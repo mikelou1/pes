@@ -1,8 +1,8 @@
 """The web part of `pes serve`, the same for all models: the addresses and fields of the OpenAI API, one answer at a time.
 What differs between models (chat format, tool calls, thinking) is in the tokens.py of the model, here called `form`."""
-import collections, http.server, json, os, random, select, signal, socket, subprocess, sys, threading, time, uuid
+import collections, http.server, json, os, random, select, signal, socket, subprocess, sys, threading, time, traceback, uuid
 from computer import Refuse
-import color, live, models, running, update
+import color, live, models, running, section, update
 from options import LMSTUDIO
 
 
@@ -20,11 +20,11 @@ class Engine:
     """The running program. It answers one request at a time and keeps the text of earlier ones, so a conversation that goes on is not read again."""
     def __init__(s, exe, model, settings, ends, context, env=None):
         s.say, s.now, s.line, s.quiet, s.reads, s.meter = threading.Condition(), None, [], 0, None, live.Meter()
-        s.p = subprocess.Popen([exe, 'serve', model, settings, ','.join(map(str, ends)), str(context)], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, env=env); running.engine(s.p.pid)
+        s.p = subprocess.Popen([exe, 'serve', model, settings, ','.join(map(str, ends)), str(context)], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE if section.able() else None, text=True, env=env); running.engine(s.p.pid); s.words = threading.Thread(target=lambda: [live.say(l.rstrip('\n')) for l in s.p.stderr or ()], daemon=True); s.words.start()      # its messages must not get into the lines of the section
         try: l = s.ready()
         except BaseException: s.p.kill(); s.p.wait(); raise                # stopped while it was loading
         finally: os.path.exists(settings) and os.remove(settings)
-        if l.strip() != 'ready': raise Refuse('the program did not start (its message is above).')
+        if l.strip() != 'ready': s.words.join(1); raise Refuse('the program did not start (its message is above).')
 
     def ready(s):
         l = s.p.stdout.readline()
@@ -288,7 +288,7 @@ def serve(o, d, form, engine, ready):
                     if s.calls: m['tool_calls'] = s.calls
                     s.h.reply(200, dict(s.head, object='chat.completion', choices=[dict(index=0, message=m, finish_reason=s.why())], usage=s.usage(), timings=s.timings()))
                 else: s.h.reply(200, dict(s.head, object='text_completion', choices=[dict(index=0, text=s.text['content'], finish_reason=s.why())], usage=s.usage(), timings=s.timings()))
-            except (BrokenPipeError, ConnectionResetError): s.h.close_connection = True; print(color.side('The other side hung up, answer stopped.'), flush=True)
+            except (BrokenPipeError, ConnectionResetError): s.h.close_connection = True; live.say(color.side('The other side hung up, answer stopped.'))
             except (RuntimeError, ValueError) as e:
                 with s.pen:
                     s.end.set()
@@ -296,12 +296,12 @@ def serve(o, d, form, engine, ready):
                     else: s.h.error(400 if isinstance(e, ValueError) else 500, str(e))
             finally: s.end.set(); s.it.close()
             d = s.done
-            if 'ms' in d: print(color.side(f'{d["prompt"]:.0f} tokens read' + (f' ({d["kept"]:.0f} known)' if d['kept'] else '') + (f' with {len(s.g["pics"])} picture' + 's' * (len(s.g['pics']) > 1) + f' ({d["ms_pictures"] / 1000:.1f} s)' if s.g.get('pics') else '') + f' in {d["ms_prompt"] / 1000:.1f} s, {d["new"]:.0f} written' + (f', {1000 * d["new"] / d["ms"]:.1f} tokens/s' if d['new'] > 9 and d['ms'] else '') + (f', {d["mb_writing"] / d["new"]:.0f} MB read per token' + (f' (normal with {n[0]:g} GB: {n[1]})' if (n := live.normal(o, d['prompt'] + d['new'])) else '') if d['new'] > 9 and 'mb_writing' in d else '')), flush=True)
+            if 'ms' in d: live.say(color.side(f'{d["prompt"]:.0f} tokens read' + (f' ({d["kept"]:.0f} known)' if d['kept'] else '') + (f' with {len(s.g["pics"])} picture' + 's' * (len(s.g['pics']) > 1) + f' ({d["ms_pictures"] / 1000:.1f} s)' if s.g.get('pics') else '') + f' in {d["ms_prompt"] / 1000:.1f} s, {d["new"]:.0f} written' + (f', {1000 * d["new"] / d["ms"]:.1f} tokens/s' if d['new'] > 9 and d['ms'] else '') + (f', {d["mb_writing"] / d["new"]:.0f} MB read per token' + (f' (normal with {n[0]:g} GB: {n[1]})' if (n := live.normal(o, d['prompt'] + d['new'])) else '') if d['new'] > 9 and 'mb_writing' in d else '')))
 
     class S(http.server.ThreadingHTTPServer):
         daemon_threads = True
         def handle_error(s, *a):
-            if not isinstance(sys.exc_info()[1], (ConnectionError, socket.timeout)): super().handle_error(*a)
+            if not isinstance(sys.exc_info()[1], (ConnectionError, socket.timeout)): live.say(traceback.format_exc()) if live.now else super().handle_error(*a)
 
     def used(port):                                # macOS lets a second program take a port on 127.0.0.1 that another one holds for all addresses, so ask first
         with socket.socket() as c: c.settimeout(.3); return c.connect_ex(('127.0.0.1', port)) == 0
@@ -323,6 +323,7 @@ def serve(o, d, form, engine, ready):
     print(color.side('Stop it with Ctrl+C, or from anywhere with: pes stop')); print(color.side((f'OpenCode and other programs that look for LM Studio (port {LMSTUDIO}) can find it by themselves. If it is not in the list of OpenCode' if second or o.port == LMSTUDIO else 'For OpenCode' if o.no_lmstudio else f'Port {LMSTUDIO} is in use (LM Studio?), so programs that look for LM Studio will not find pes. For OpenCode') + ': pes connect'), flush=True)
     if o.host not in ('127.0.0.1', 'localhost', '::1'): print(color.warning('Everyone who can reach this address can use it: there is no password.'), flush=True)
     if note := outdated(): print(note + '\n', flush=True)
-    try: web.serve_forever()
-    except KeyboardInterrupt: print('\nstopped')
+    lines = live.Live(engine, o, name, f'http://{o.host}:{o.port}/v1') if section.able() else None
+    try: lines and lines.start(); web.serve_forever()
+    except KeyboardInterrupt: lines and lines.end(); print('stopped' if lines else '\nstopped')
     finally: engine.p.stdin.close(); engine.p.terminate(); engine.p.wait(); running.end()

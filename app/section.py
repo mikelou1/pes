@@ -12,6 +12,12 @@ def able():
     return sys.stdin.isatty() and sys.stdout.isatty() and os.environ.get('TERM', 'dumb') not in ('', 'dumb')
 
 
+def front():
+    """Does this program have the terminal now? Not with & or after Ctrl+Z"""
+    try: return os.tcgetpgrp(sys.stdin.fileno()) == os.getpgrp()
+    except OSError: return False
+
+
 class Section:
     def __init__(s, keys=False): s.fd, s.keys, s.old, s.last, s.lines, s.wide, s.typed, s.pen = sys.stdin.fileno(), keys, None, [], [], 0, '', threading.RLock()
 

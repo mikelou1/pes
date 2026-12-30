@@ -1,6 +1,7 @@
-"""What goes on while `pes serve` runs, for GET /stats. Nothing is measured while nothing happens."""
-import collections, os, time
-import running
+"""What goes on while `pes serve` runs: the last lines in the terminal, and GET /stats. Nothing is measured or drawn while nothing happens."""
+import atexit, collections, os, queue, signal, threading, time
+import running, section
+from section import BOLD, CORE, EXPERTS, KV, PLAIN, SIDE, YELLOW
 
 
 class Meter:
@@ -24,7 +25,7 @@ class Meter:
         s.poke()
 
     def reads(s, t):
-        if s.start and s.done - s.start[1] >= s.LONG and t > s.start[0]: s.read = (s.done - s.start[1]) / (t - s.start[0])
+        if s.start and s.done - s.start[1] >= s.LONG and t > s.start[0] + .01: s.read = (s.done - s.start[1]) / (t - s.start[0])
 
     def token(s):
         t = s.now(); s.new += 1; s.chat += 1
@@ -56,3 +57,56 @@ def stats(engine, o, name):
     return dict(model=name, state=state, progress=round((m.done - m.start[1]) / left, 3) if state == 'reading' and left > 0 else None, waiting=len(engine.line), memory=dict(used=used, limit=getattr(o, 'most', None), core=max(0, used - experts - kv), experts=experts, kv_cache=kv),
         writing=dict(tokens_per_second=m.write and round(m.write, 1), now=state == 'writing'), reading=dict(tokens_per_second=m.read and round(m.read, 1), now=state == 'reading'), chat=dict(tokens=m.chat, limit=o.context), saved=dict(chats=int(m.chats), most=int(m.most), bytes=int(m.saved * 1e6), limit=int(m.room * 1e6)),
         ssd=dict(mb_per_token=m.each and round(m.each, 1), normal=n and n[1]), guesses_right=m.right and round(m.right, 3), total=dict(m.total))
+
+
+def lines(x, url, width):
+    """The section for these numbers, see section.py for the form"""
+    gb = lambda b: f'{b / 1e9:.1f}'; M, w, r, c, k = x['memory'], x['writing'], x['reading'], x['chat'], x['saved']; at = x['progress']; used, most = M['used'], M['limit'] or M['used']; over = used > 1.03 * most; L = [(3, [])]
+    state = dict(waiting='waiting for a question', reading='reading' + (f' {at:.0%}' if at is not None else ''), writing='writing', paused='paused for another request', stopped='has stopped, please start it again')[x['state']]; name, place = f'  {x["model"]}'[:max(12, width - len(state) - 4)] + '   ', f'{url}   '
+    def speed(v): return [('-', SIDE)] if v['tokens_per_second'] is None else [(f'{v["tokens_per_second"]:,.{int(v["tokens_per_second"] < 10)}f} tokens/s' + ('' if v['now'] else ' (last)'), PLAIN if v['now'] else SIDE)]
+    def add(rank, *cells):
+        """Two things in one line, or below each other if the window is too narrow"""
+        long = [sum(len(t) for t, _ in q) for q in cells]
+        if len(cells) == 2 and max(46, long[0] + 3) + long[1] < width: L.append((rank, cells[0] + [(' ' * max(3, 46 - long[0]), PLAIN)] + cells[1]))
+        else: L.extend((rank, q if i == 0 else [('  ', PLAIN)] + q) for i, q in enumerate(cells))
+    L.append((0, [(name, BOLD)] + [(place, SIDE)] * (len(name + place + state) < width) + [(state, YELLOW if x['state'] == 'stopped' else PLAIN)]))
+    parts = [('Core', M['core'], CORE, '#'), ('Experts', M['experts'], EXPERTS, '|'), ('KV cache', M['kv_cache'], KV, '=')]; end = f' {gb(used)} / {gb(most)} GB' + '   more than --ram' * over
+    L.append((0, [('  ', PLAIN)] + section.bar(max(10, min(50, width - len(end) - 6)), max(most, 1), [(b, q, s) for _, b, q, s in parts]) + [(end, YELLOW if over else PLAIN)])); L.append((3, [('  ', PLAIN)] + section.names(parts)))
+    add(1, [('  Writing     ', PLAIN)] + speed(w), [('Reading     ', PLAIN)] + speed(r)); add(2, [(f'  This chat   {c["tokens"]:,} of {c["limit"]:,} tokens', PLAIN)], *[[(f'waiting: {x["waiting"]}', PLAIN)]] * bool(x['waiting']))
+    L.append((4, [('  Saved chats ' + (f'{k["chats"]} of {k["most"]}, {k["bytes"] / 1e9:.{1 + (0 < k["bytes"] < 1e9)}f} of {gb(k["limit"])} GB on the SSD' if k['limit'] else 'none, because less than 10 GB of the disk are free'), PLAIN)])); s = x['ssd']
+    add(4, [('  From SSD    ' + ('-' if s['mb_per_token'] is None else f'{s["mb_per_token"]:.0f} MB per token') + (f' (normal {s["normal"]})' if s['normal'] else ''), PLAIN)], *[[(f'guesses right {x["guesses_right"] or 0:.0%}', PLAIN)]] * (x['guesses_right'] is not None)); return L
+
+
+class Live:
+    """These lines, for as long as the program runs. A thread sleeps until something happens, and draws at most four times a second"""
+    def __init__(s, engine, o, name, url): s.numbers, s.url, s.section, s.wake, s.due, s.over = lambda: stats(engine, o, name), url, section.Section(), queue.SimpleQueue(), False, threading.Event(); engine.meter.poke = s.poke; s.thread, s.before = threading.Thread(target=s.run, daemon=True), []
+
+    def start(s):
+        global now
+        now = s; s.before = [(k, signal.signal(k, f)) for k, f in ((signal.SIGWINCH, s.poke), (signal.SIGTSTP, s.pause), (signal.SIGCONT, s.poke))]; atexit.register(s.section.close); s.poke(); s.thread.start()
+
+    def poke(s, *a):
+        if not s.due: s.due = True; s.wake.put(True)      # this queue may also be used by a signal
+
+    def run(s):
+        while s.wake.get():
+            s.due = False
+            with s.section.pen:
+                if s.over.is_set(): return
+                if not s.section.old and section.front(): s.section.open()
+                if s.section.old: s.section.draw(lines(s.numbers(), s.url, s.section.size()[0]))
+            s.over.wait(.25)
+
+    def pause(s, *a): s.section.close(); signal.signal(signal.SIGTSTP, signal.SIG_DFL); os.kill(os.getpid(), signal.SIGTSTP); signal.signal(signal.SIGTSTP, s.pause); s.poke()      # Ctrl+Z: the terminal is as before until fg
+
+    def say(s, text):
+        with s.section.pen: s.section.say(text) if s.section.old else print(text, flush=True)
+
+    def end(s):
+        global now
+        for k, f in s.before: signal.signal(k, f)
+        s.over.set(); s.wake.put(False); s.section.close(); now = None; s.thread.is_alive() and s.thread.join(1)
+
+
+now = None
+def say(text): now.say(text) if now else print(text, flush=True)      # a line that stays, above the section if there is one

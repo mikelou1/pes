@@ -34,7 +34,7 @@ def model(args):
     rest = args[1:i] + args[i + 1:]
     if {'-h', '--help'} & set(args): return args
     if i >= len(args):
-        if args[0] == 'serve' and section.able(): import setup; return ['serve'] + setup.setup(args[1:])
+        if args[0] == 'serve' and section.able() and section.front(): import setup; return ['serve'] + setup.setup(args[1:])
         raise Refuse(f'which model? For example: pes {args[0]} qwen4' + (' (pes serve alone shows all settings, but only in a terminal)' if args[0] == 'serve' else ''))
     f, k = models.find(args[i])
     if k and models.state(k) != 'ready' and '--dry-run' not in rest:
