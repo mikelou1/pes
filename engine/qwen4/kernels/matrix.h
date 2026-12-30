@@ -28,7 +28,10 @@ static uint8_t *huge(size_t n) { n = (n + (2 << 20) - 1) & ~(size_t)((2 << 20) -
     madvise(p, n, MADV_HUGEPAGE);
 #endif
     return p; }
-// ---------------------------------------------------------------- threads: every parallel step ends with all threads waiting for each other
+// ---------------------------------------------------------------- threads: a parallel step ends when its work is done
+// run(): all threads take part, and all are waited for. open(): the work is a list of small pieces, and whoever comes takes the next one. A thread that has not come by the time
+// the list is empty is left out: when other programs keep the cores busy, macOS may take a core away for many milliseconds, and nobody should stand still for that.
+// d[t].v is 2e when thread t is through with step e (or was left out of it), and 2e - 1 while it works on it.
 struct Seg { const uint8_t *p; size_t n; };
 struct alignas(64) Ahead {                                                                       // what one thread will read next: experts of this step first, then the fixed matrices in their order
     std::vector<Seg> d; size_t di = 0, dat = 0; std::vector<Seg> s; std::vector<int> step; std::vector<size_t> sum; size_t si = 0, sat = 0, lim = 0;      // step[k]: first segment of fixed step k; sum: bytes before a segment; lim: how far ahead (bytes) it may go
@@ -54,9 +57,11 @@ struct Pool {
     static void loose() { pthread_set_qos_class_self_np(QOS_CLASS_USER_INITIATED, 0); }
     static void pin(int) { pthread_set_qos_class_self_np(QOS_CLASS_USER_INTERACTIVE, 0); }      // macOS chooses the core; this asks for a fast one
 #endif
-    void start(int n) { T = n; pin(0); for (int t = 1; t < n; t++) th.emplace_back([this, t] { pin(t); uint32_t e = 0; for (;;) { int spin = 0; while (ep.load(std::memory_order_acquire) == e) { if (!(ahead_on && ah[t].tick())) { _mm_pause(); if (++spin > 2000000) usleep_(spin > 2020000 ? 10000 : 50); } } e++; if (stop) return; fn(arg, t); d[t].v.store(e, std::memory_order_release); } }); }
+    void start(int n) { T = n; pin(0); for (int t = 1; t < n; t++) th.emplace_back([this, t] { pin(t); uint32_t e = 0; for (;;) { int spin = 0; uint32_t now; while ((now = ep.load(std::memory_order_acquire)) == e) { if (!(ahead_on && ah[t].tick())) { _mm_pause(); if (++spin > 2000000) usleep_(spin > 2020000 ? 10000 : 50); } } e = now; if (stop) return; uint32_t was = 2 * e - 2; if (!d[t].v.compare_exchange_strong(was, 2 * e - 1, std::memory_order_acq_rel)) continue; fn(arg, t); d[t].v.store(2 * e, std::memory_order_release); } }); }
     static void usleep_(int us) { timespec t{0, us * 1000}; nanosleep(&t, nullptr); }
-    template <class G> void run(G &&g) { fn = [](void *a, int t) { (*(typename std::remove_reference<G>::type *)a)(t); }; arg = (void *)&g; const uint32_t e = ep.fetch_add(1, std::memory_order_release) + 1; g(0); for (int t = 1; t < T; t++) while (d[t].v.load(std::memory_order_acquire) != e) if (!(ahead_on && ah[0].tick())) _mm_pause(); steps++; }
+    template <class G> void run(G &&g) { fn = [](void *a, int t) { (*(typename std::remove_reference<G>::type *)a)(t); }; arg = (void *)&g; const uint32_t e = ep.fetch_add(1, std::memory_order_release) + 1; g(0); for (int t = 1; t < T; t++) wait(t, e); steps++; }
+    void wait(int t, uint32_t e) { while (d[t].v.load(std::memory_order_acquire) != 2 * e) if (!(ahead_on && ah[0].tick())) _mm_pause(); }
+    template <class G> void open(G &&g) { fn = [](void *a, int t) { (*(typename std::remove_reference<G>::type *)a)(t); }; arg = (void *)&g; const uint32_t e = ep.fetch_add(1, std::memory_order_release) + 1; g(0); for (int t = 1; t < T; t++) { uint32_t was = 2 * e - 2; if (!d[t].v.compare_exchange_strong(was, 2 * e, std::memory_order_acq_rel)) wait(t, e); } steps++; }
     void end() { stop = true; ep++; for (auto &x : th) x.join(); }
 };
 static Pool TP;
@@ -105,17 +110,18 @@ static void segs(const std::vector<Job> &J, const Split &P, int t, std::vector<S
 struct alignas(64) Pos { std::atomic<int> i{0}; }; static Pos PO[64];
 static void exec(const std::vector<Job> &J, const Split &P, int step = -1, size_t far = 0, const std::vector<Job> *nJ = nullptr, const Split *nP = nullptr) {      // step: number of this fixed step (then the fixed list goes on behind it); nJ: experts that follow
     const int T = TP.T; if (P.bytes <= 0) return; for (int t = 0; t < T; t++) PO[t].i.store(P.lo[t], std::memory_order_relaxed);
-    TP.run([&](int t) {
+    const auto part = [&](int t) {
         Ahead &h = TP.ah[t]; h.di = h.d.size(); const auto go = [&](int v, int st) { const int hi = P.lo[v + 1]; size_t q = 0; for (;;) { int i = PO[v].i.fetch_add(st, std::memory_order_relaxed); if (i >= hi) return; const int e = std::min(hi, i + st); for (; i < e; i++) { while (i >= P.at[q + 1]) q++; block(J[q], i - P.at[q]); } } };
         const int st = J[0].A ? 1 : J[0].down ? 4 : 1; go(t, st); if (nJ) { h.d.clear(); h.di = h.dat = 0; segs(*nJ, *nP, t, h.d); } if (step >= 0) h.at(step + 1, far);
-        if (P.bytes > (TP.even ? 1e6 : 2e4)) for (int i = 1; i < T; i++) { const int v = (t + i) % T; if (PO[v].i.load(std::memory_order_relaxed) < P.lo[v + 1]) go(v, st); }
-    });
+        if (!TP.even || P.bytes > 1e6) for (int i = 1; i < T; i++) { const int v = (t + i) % T; if (PO[v].i.load(std::memory_order_relaxed) < P.lo[v + 1]) go(v, st); }
+    };
+    if (TP.even) TP.run(part); else TP.open(part);
 }
 static void work(const std::vector<Job> &J) { if (J.empty()) return; static Split P; split(J, P); exec(J, P); }
 static inline Job jm(const Mat &A, int N, const Vec8 *const *v, float *const *y) { return {&A, nullptr, false, A.nb(), (float)(A.b == 8 ? (size_t)A.C * 16 : A.blk()) + 24.f * N * (A.C / A.S / 64), N, v, y}; }
 static inline Job je(const Exp &e, bool down, int N, const Vec8 *const *v, float *const *y) { return {nullptr, &e, down, down ? 128 : 64, (down ? 1024.f : 4096.f) * (e.L + 1.25f) + (down ? 48.f : 190.f) * N, N, v, y}; }
 static int TICK = 0;
-template <class G> static void spread(int n, G &&g) { if (TP.even) { TP.run([&](int t) { for (int i = (long)n * t / TP.T; i < (long)n * (t + 1) / TP.T; i++) g(i, t); }); return; } std::atomic<int> nx{0}; TP.run([&](int t) { for (int i; (i = nx.fetch_add(1, std::memory_order_relaxed)) < n;) g(i, t); }); }      // g(task, thread)
+template <class G> static void spread(int n, G &&g) { if (TP.even) { TP.run([&](int t) { for (int i = (long)n * t / TP.T; i < (long)n * (t + 1) / TP.T; i++) g(i, t); }); return; } std::atomic<int> nx{0}; TP.open([&](int t) { for (int i; (i = nx.fetch_add(1, std::memory_order_relaxed)) < n;) g(i, t); }); }      // g(task, thread)
 template <class G> static void each(int n, G &&g) { if (n <= 0) return; if (n == 1) { g(0); return; } if (!TP.even) { spread(n, [&](int i, int) { g(i); }); return; } TP.run([&](int t) { for (int i = t; i < n; i += TP.T) { g(i); if (TP.ahead_on) for (int k = 0; k < TICK; k++) TP.ah[t].tick(); } }); }      // n small tasks
 // ---------------------------------------------------------------- files
 struct Store { std::map<std::string, Mat> m; std::map<std::string, std::pair<const uint8_t *, int>> v; size_t bytes = 0; struct Part { uint8_t *b; size_t n; }; std::vector<Part> parts;

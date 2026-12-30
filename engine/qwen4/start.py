@@ -73,7 +73,7 @@ def prepare(o):
     if missing: raise Refuse(f'the model folder is not complete: {", ".join(missing)}')
     for t in (models.tired('qwen4', m['cpu']), models.slow('qwen4', ram, o.quality, ram_budget(m, None)[1])):
         if t: print(color.warning(t) + '\n', flush=True)
-    n = o.cores or max(1, min(16, (os.cpu_count() or 4) - 2)); return d, m, P, ssd, n, build(m, d)
+    c = os.cpu_count() or 4; n = o.cores or max(1, min(16, c - max(1, (c - 6) // 3))); return d, m, P, ssd, n, build(m, d)
 
 
 def env(o, P, model, cores): return {**os.environ, 'PLE': o.ple or '', 'THREADS': str(cores), 'EXPERTS': model, 'PES_GPU': str(int(bool(P['card']))), **({'PES_VRAM': str(o.card_limit)} if hasattr(o, 'card_limit') else {})}
