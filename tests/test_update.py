@@ -52,7 +52,7 @@ web.LMSTUDIO = P = free(); t = time.time(); real = print
 def print(*a, **k):
     if str(a[0]).startswith("Ready at"): real(f"AFTER {{time.time() - t:.2f}}")
     real(*a, **k)
-web.print = print; web.serve(argparse.Namespace(model={MODEL!r}, host="127.0.0.1", port=P, context=100, think="low"), dict(end_tokens=[1], model="test", sampling={{}}), form, lambda: web.Engine({ENGINE!r}, {MODEL!r}, tempfile.mkstemp()[1], [1], 100), "test")'''
+web.print = print; web.serve(argparse.Namespace(model={MODEL!r}, host="127.0.0.1", port=P, context=100, think="low", no_lmstudio=False, no_pictures=False), dict(end_tokens=[1], model="test", sampling={{}}), form, lambda: web.Engine({ENGINE!r}, {MODEL!r}, tempfile.mkstemp()[1], [1], 100), "test")'''
 
 
 def serve(folder, load=1.0, hold=0.0, **env):

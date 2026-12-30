@@ -2,7 +2,7 @@
 What differs between models (chat format, tool calls, thinking) is in the tokens.py of the model, here called `form`."""
 import collections, http.server, json, os, random, select, signal, socket, subprocess, sys, threading, time, uuid
 from computer import Refuse
-import color, running, update
+import color, models, running, update
 from options import LMSTUDIO
 
 
@@ -167,9 +167,24 @@ def answer(engine, turn, reply, ends, ids, g, stop):
     yield done
 
 
+def sight(o):
+    """Why this server reads only text, or '' if it reads pictures, too"""
+    if o.no_pictures: return 'it was started with --no-pictures'
+    if not os.path.exists(os.path.join(o.model, 'vision.bin')): return 'vision.bin is not in the model folder. Get it with: pes pull ' + (models.short(o.model) or 'MODEL')
+    return 'pictures need the GPU, and it was started with --no-gpu' if getattr(o, 'vram', None) == 0 else ''
+
+
+def unseen(r):
+    """For a server that reads only text: earlier pictures of a conversation become a note, so that it can go on -> whether the last message has one, too"""
+    M = r.get('messages') if isinstance(r, dict) else None; picture = lambda x: isinstance(x, dict) and x.get('type') == 'image_url'; L = [m for m in M if isinstance(m, dict) and isinstance(m.get('content'), list)] if isinstance(M, list) else []
+    if L and L[-1] is M[-1] and any(map(picture, L[-1]['content'])): return True
+    for m in L: m['content'] = [dict(type='text', text='[a picture, which this model cannot see]') if picture(x) else x for x in m['content']]
+    return False
+
+
 def serve(o, d, form, engine, ready):
     """o: the options, d: pes.json of the model, engine(): starts the program, ready: what is said behind the address."""
-    ends = set(d['end_tokens']); said = collections.OrderedDict(); tok = form.Tokenizer(os.path.join(o.model, form.WORDS)); print('Loading ...', flush=True); name = d['model']; sees = os.path.exists(os.path.join(o.model, 'vision.bin')); born = int(time.time()); size = sum(e.stat().st_size for e in os.scandir(o.model) if e.is_file())
+    ends = set(d['end_tokens']); said = collections.OrderedDict(); tok = form.Tokenizer(os.path.join(o.model, form.WORDS)); print('Loading ...', flush=True); name = d['model']; blind = sight(o); sees = not blind; born = int(time.time()); size = sum(e.stat().st_size for e in os.scandir(o.model) if e.is_file())
 
     def about(path):
         """What other programs ask for before the first question. The fields are those of the OpenAI API, llama-server and LM Studio."""
@@ -199,8 +214,9 @@ def serve(o, d, form, engine, ready):
             try:
                 n = int(s.headers.get('Content-Length') or 0)
                 if n > 64 << 20: return s.error(413, 'the request is too large')
-                r = json.loads(s.rfile.read(n)); ids, g, stop, reader = request(form, tok, r, is_chat, o.think, o.context, d['sampling'], said.get)
-                if g.get('pics') and not sees: raise Bad('for pictures the model folder needs the picture part (see the README)')
+                r = json.loads(s.rfile.read(n))
+                if blind and unseen(r): raise Bad(f'this server reads only text: {blind}')
+                ids, g, stop, reader = request(form, tok, r, is_chat, o.think, o.context, d['sampling'], said.get)
             except Bad as e: return s.error(400, str(e), **e.more)
             except (ValueError, AttributeError): return s.error(400, 'the request is not valid JSON')
             Out(s, r, is_chat, ids, g, reader, stop).run()
@@ -297,6 +313,7 @@ def serve(o, d, form, engine, ready):
     except BaseException: running.end(); raise
     if engine.reads: print(color.side(f'Prompts are read by {engine.reads}'))
     print(color.ready('Ready') + ' at ' + color.copy(f'http://{o.host}:{o.port}/v1') + f'   ({ready})', flush=True)
+    print('Reads text and pictures' if sees else f'Reads only text: {blind}')
     if second: threading.Thread(target=second.serve_forever, daemon=True).start()
     print(color.side('Stop it with Ctrl+C, or from anywhere with: pes stop')); print(color.side((f'OpenCode and other programs that look for LM Studio (port {LMSTUDIO}) can find it by themselves. If it is not in the list of OpenCode' if second or o.port == LMSTUDIO else 'For OpenCode' if o.no_lmstudio else f'Port {LMSTUDIO} is in use (LM Studio?), so programs that look for LM Studio will not find pes. For OpenCode') + ': pes connect'), flush=True)
     if o.host not in ('127.0.0.1', 'localhost', '::1'): print(color.warning('Everyone who can reach this address can use it: there is no password.'), flush=True)

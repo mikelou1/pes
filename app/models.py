@@ -86,8 +86,11 @@ def longest(k, ram, kv): return min(LONGEST, max(0, int((ram - MODELS[k]['least'
 def names(): return ' or '.join(MODELS)
 
 
+def short(f): return next((k for k in MODELS if os.path.realpath(folder(k)) == os.path.realpath(f)), None)      # the short name of a model folder
+
+
 def find(x):
     """What the user typed for a model -> (its folder, its short name or None). A short name, or the path of a folder with pes.json"""
     if x in MODELS: return folder(x), x
-    if os.path.isfile(os.path.join(x, 'pes.json')): return x, next((k for k in MODELS if os.path.realpath(folder(k)) == os.path.realpath(x)), None)
+    if os.path.isfile(os.path.join(x, 'pes.json')): return x, short(x)
     raise Refuse(f'there is no model "{x}". Write {names()}, or the path of a model folder.')

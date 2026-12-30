@@ -119,6 +119,7 @@ Tell the user the address, how to start `pes` again, and which model and `--ram`
 | "is it connected" | `PES_MODELS` names a drive that is not there: ask the user to connect it |
 | "there is another program called pes" | ask the user, and do not replace it |
 | "several are running" | add the `--port` of the one you mean, it is in the list below the message |
+| "reads only text" | it was started with `--no-pictures`, or `vision.bin` is missing: run `pes pull` for the model again |
 | "cannot be read safely" | the settings of OpenCode have a mistake in the line it names: tell the user, and do not repair it without asking |
 | "port 8000 cannot be used" | add `--port 8001`, and use it in the addresses above |
 

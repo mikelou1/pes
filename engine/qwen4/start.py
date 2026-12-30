@@ -19,7 +19,7 @@ def helper(m, o):
     if not g or o.vram == 0: return None, ''
     lib, src, cmd = 'libpes_gpu.dylib', 'metal.mm', ['clang++', '-O2', '-std=c++17', '-fobjc-arc', '-shared', 'metal.mm', '-framework', 'Metal', '-framework', 'MetalPerformanceShaders', '-framework', 'Foundation']
     lib = os.path.join(e, lib)
-    if o.cmd == 'serve' and os.path.exists(os.path.join(o.model, 'vision.bin')) and not o.dry_run: pictures(e)
+    if o.cmd == 'serve' and not o.no_pictures and os.path.exists(os.path.join(o.model, 'vision.bin')) and not o.dry_run: pictures(e)
     if fresh(lib, [os.path.join(e, f) for f in (src, 'gpu.h', 'steps.h')]) or o.dry_run: return g, ''
     print('Compiling the part for the GPU ...', flush=True)
     try: q = subprocess.run(cmd + ['-o', lib + '.new'], cwd=e, capture_output=True, text=True); bad = q.stderr[-600:] if q.returncode else ''

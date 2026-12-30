@@ -133,6 +133,7 @@ These options work for every model. For the values of `--quality` and `--think` 
 | `--quality 90` | percent of next tokens that should be the same as in the original; lower is faster | 90, for Qwen4 with 4 GB 86 |
 | `--think high` | how long it thinks before the answer. More thinking gives better answers, but you wait longer | the longest |
 | `--port 8000`, `--host 127.0.0.1` | the address | |
+| `--no-pictures` | read only text | it reads pictures, too |
 | `--no-lmstudio` | do not also answer at port 1234, where OpenCode and other programs look for LM Studio | it answers there, too |
 | `--dry-run` | only show what would go into memory | |
 
@@ -168,7 +169,7 @@ For every other program that can use an OpenAI address, enter `http://127.0.0.1:
 
 ## Pictures (optional)
 
-Pictures need one more file, `vision.bin`, in the model folder. It is part of the download. Without it everything else works the same, so you can delete it if you only want text. Send a picture the way the OpenAI API does, as base64 data in the message:
+The models read pictures without any setting. The file for them, `vision.bin`, is part of the download. `pes serve` says at the start whether it reads pictures, and `--no-pictures` turns them off. Send a picture the way the OpenAI API does, as base64 data in the message:
 
 ```bash
 echo '{"messages": [{"role": "user", "content": [{"type": "image_url", "image_url": {"url": "data:image/png;base64,'$(base64 -i picture.png)'"}}, {"type": "text", "text": "What does this show?"}]}]}' | curl http://127.0.0.1:8000/v1/chat/completions -H "Content-Type: application/json" -d @-

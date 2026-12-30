@@ -6,26 +6,27 @@ NEXT, SEEN = os.path.join(D, 'next'), os.path.join(D, 'seen'); X = os.path.join(
 open(X, 'w').write(f'''#!{sys.executable}
 import json, sys, time
 print('ready', flush=True)
+pics = 0
 for l in sys.stdin:
-    v = l.split()
+    v = l.split(); pics += v[0] == 'pic'
     if v[0] != 'gen': continue
     n = json.load(open({NEXT!r})); open({SEEN!r}, 'w').write(l); time.sleep(n['wait']); k = 0
     print('p', v[6], flush=True)
     for t in n['ids'][:int(v[1])]: print('t', t, flush=True); k += 1
-    print('e', 'length' if k < len(n['ids']) else 'stop', v[6], 5, k, 100.0, 50.0 if k > 3 else 0.0, 3, 1, 0, 4, 3, 12.5, flush=True)
+    print('e', 'length' if k < len(n['ids']) else 'stop', v[6], 5, k, 100.0, 50.0 if k > 3 else 0.0, 3, 1, 0, 4, 3, 12.5, *[20.0] * (pics > 0), flush=True); pics = 0
 '''); os.chmod(X, 0o755)
 def free():
     with socket.socket() as s: s.bind(('127.0.0.1', 0)); return s.getsockname()[1]
 d = json.load(open(os.path.join(M, 'pes.json'))); P, web.LMSTUDIO = free(), free(); context = 3000; tok = tokens.Tokenizer(os.path.join(M, tokens.WORDS)); S = tok.special; END = d['end_tokens'][0]
-def start(port):
-    f = tempfile.NamedTemporaryFile(delete=False).name; o = argparse.Namespace(model=M, host='127.0.0.1', port=port, context=context, think='low'); return web.serve(o, d, tokens, lambda: web.Engine(X, M, f, d['end_tokens'], context), 'test')
+def start(port, **k):
+    f = tempfile.NamedTemporaryFile(delete=False).name; o = argparse.Namespace(model=M, host='127.0.0.1', port=port, context=context, think='low', **{**dict(no_lmstudio=False, no_pictures=False), **k}); return web.serve(o, d, tokens, lambda: web.Engine(X, M, f, d['end_tokens'], context), 'test')
 web.signal.signal = lambda *a: None; threading.Thread(target=start, args=(P,), daemon=True).start(); B, L = f'http://127.0.0.1:{P}', f'http://127.0.0.1:{web.LMSTUDIO}'; ok = tot = 0
 def check(n, c, x=''):
     global ok, tot; ok += bool(c); tot += 1; print(('ok    ' if c else 'WRONG ') + n, '' if c else x, flush=True)
 def get(p, b=B):
     try: r = u.urlopen(b + p, timeout=5); return r.status, json.loads(r.read())
     except urllib.error.HTTPError as e: return e.code, json.loads(e.read())
-def post(q, ids=(), wait=0, p='/v1/chat/completions'):
+def post(q, ids=(), wait=0, p='/v1/chat/completions', B=B):
     json.dump(dict(ids=list(ids) + [END], wait=wait), open(NEXT, 'w'))
     try:
         r = u.urlopen(u.Request(B + p, json.dumps(q).encode(), {'Content-Type': 'application/json'}), timeout=30)
@@ -67,6 +68,18 @@ s, r = post(dict(messages=[dict(role='user', content='word ' * 2000)], max_token
 s, r = post(dict(messages=U, max_tokens=2), quiet + e('one two three four')); check('finish_reason length', r['choices'][0]['finish_reason'] == 'length', r)
 s, t = post(dict(messages=U, stream=True), quiet + e('Hi'), 6); check('a line that says nothing while a long prompt is read', ': still reading' in t and len(events(t)) > 1, t)
 # ---- a title request makes room for the conversation with tools, and goes on afterwards
+# ---- a server that reads only text
+Q = free(); threading.Thread(target=start, args=(Q,), kwargs=dict(no_lmstudio=True, no_pictures=True), daemon=True).start(); C = f'http://127.0.0.1:{Q}'; pic = dict(type='image_url', image_url=dict(url='data:image/png;base64,iVBORw0KGgo=')); T_ = lambda t: dict(type='text', text=t); user = lambda *c: dict(role='user', content=list(c))
+for _ in range(100):
+    try: get('/health', C); break
+    except OSError: time.sleep(.1)
+s, r = get('/v1/models', C); s2, r2 = get('/api/v1/models', C); check('--no-pictures: listed as text only', r['data'][0]['architecture']['input_modalities'] == ['text'] and r2['models'][0]['capabilities']['vision'] is False and get('/props', C)[1]['modalities']['vision'] is False, r)
+s, r = post(dict(messages=[user(T_('What is this?'), pic)]), e('Hm'), B=C); check('a new picture is refused, and it says why', s == 400 and 'reads only text' in r['error']['message'] and '--no-pictures' in r['error']['message'], r)
+old = [user(T_('What is this?'), pic), dict(role='assistant', content='A cat.')]; now = dict(role='user', content='And now?'); s, r = post(dict(messages=old + [now], reasoning_effort='low'), quiet + e('Fine.'), B=C); got = open(SEEN).read().split()[7:]; same = [user(T_('What is this?'), T_('[a picture, which this model cannot see]'))] + old[1:]
+s2, r2 = post(dict(messages=same + [now], reasoning_effort='low'), quiet + e('Fine.'), B=C); check('an old picture becomes a note, and the chat goes on', s == s2 == 200 and r['choices'][0]['message']['content'] == 'Fine.' and got == open(SEEN).read().split()[7:] and str(e(' cannot')[0]) in got, r)
+s, r = post(dict(messages=[old[0], dict(role='user', content='Then without it')]), quiet + e('Fine.'), B=C); check('also right after a refusal', s == 200, r)
+for what, q in (('no list', dict(messages='x')), ('a number', dict(messages=[1])), ('nothing in it', dict(messages=[user()])), ('no messages', {})): s, r = post(q, e('Hm'), B=C); check(f'broken messages ({what}): no crash', s in (200, 400), r)
+eyes = os.path.exists(M + '/vision.bin'); s, r = post(dict(messages=old[:1]), quiet + e('Fine.')); check('the other server takes the picture' if eyes else 'without vision.bin: says how to get it', s == 200 if eyes else s == 400 and 'pes pull' in r['error']['message'], r)
 Y, LOG = os.path.join(D, 'slow'), os.path.join(D, 'log'); open(Y, 'w').write(f'''#!{sys.executable}
 import os, queue, sys, threading, time
 q = queue.Queue(); threading.Thread(target=lambda: ([q.put(l.split()) for l in sys.stdin], os._exit(0)), daemon=True).start(); print('ready', flush=True)
