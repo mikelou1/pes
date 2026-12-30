@@ -1,8 +1,8 @@
-"""`pes serve` without a model: one section for all settings, with what they mean for the memory. Every number comes from the plan of the model (engine/<name>/plan.py), calculated again after each change."""
+"""`pes serve`, alone or with nothing but a model: one section for all settings, with what they mean for the memory. Every number comes from the plan of the model (engine/<name>/plan.py), calculated again after each change."""
 import argparse, importlib.util, json, os, signal, socket, time
 import color, models, options, pull
-from computer import GB, Refuse, mac
-from memory import ram_budget
+from computer import GB, GIB, Refuse, mac
+from memory import ram_budget, usual
 from section import BOLD, CORE, EXPERTS, GREEN, KV, PLAIN, SIDE, YELLOW, Section, bar, names
 
 LENGTHS = [1 << i for i in range(13, 21)]       # the steps of the context
@@ -26,10 +26,11 @@ def gb(b): return f'{b / GB:.1f}'
 
 class Setup:
     """All values, and what the plan makes of them. context and quality are None as long as they follow the memory"""
-    def __init__(s, args):
+    def __init__(s, args, k=None):
         s.args, s.plans, s.m, s.read = [x for x in args if x != '--accept-license'], {}, mac(), time.time(); s.now, s.hard = ram_budget(s.m, None); s.now = max(0, s.now); K = list(models.MODELS); fits = [k for k in K if not s.cannot(k)]
         if not fits: raise Refuse(f'no model fits into the {gb(s.hard)} GB that this computer can give.' if not all(map(models.chip, K)) else f'{models.MODELS[K[0]]["name"]} {models.chip(K[0])}.')
-        s.k = ([k for k in fits if models.state(k) == 'ready'] or fits)[0]; s.ram = None; s.context = s.quality = None; s.kv, s.think, s.pictures, s.studio = options.KV, None, True, not taken(options.LMSTUDIO); s.port = next(p for p in range(options.PORT, 65536) if not taken(p)); s.closed = not s.studio; s.seen = None
+        if k and s.cannot(k): raise Refuse(s.cannot(k) + '.')
+        s.k = k or ([k for k in fits if models.state(k) == 'ready'] or fits)[0]; s.ram = None; s.context = s.quality = None; s.kv, s.think, s.pictures, s.studio = options.KV, None, True, not taken(options.LMSTUDIO); s.port = next(p for p in range(options.PORT, 65536) if not taken(p)); s.closed = not s.studio; s.seen = None
         for name, f in (('--ram', options.size), ('--context', options.tokens), ('--kv', str), ('--quality', options.percent), ('--think', str), ('--port', options.port)):      # what was given is where the section starts
             v = s.given(name)
             if v is None: continue
@@ -74,9 +75,7 @@ class Setup:
             else: a = c
         return b * 10 ** 8
 
-    def start(s):
-        """The usual memory: leaves 1 GB of what is free, because that changes all the time"""
-        n = ram_budget({**s.m, 'ram_free': s.m['ram_free'] - GB}, None)[0]; one = 10 ** 8 if n >= s.hard else GB // 2; return max(n // one * one, s.least(context=s.context))
+    def start(s): n = s.least(context=s.context); return max(usual(s.m, n), n)      # the usual memory. The smallest that the model takes may be more than what can be used now, and the section says so
 
     def over(s):
         """Is it more than can be used now? What was fine when it was chosen may be up to half a GB too much later"""
@@ -194,14 +193,14 @@ class Setup:
             (s.think, [('better answers, but a longer wait' if s.think == M['think'][-1] else 'answers at once' if s.think == 'off' else 'higher is better, but a longer wait', PLAIN)]),
             ('yes' if s.studio else 'no', [('OpenCode can find it by itself' if s.studio else f'port {options.LMSTUDIO} is used by another program' if s.closed else 'for OpenCode: pes connect', PLAIN)]),
             (str(s.port), [(f'http://{s.host()}:{s.port}/v1', PLAIN)])]
-        L = [(3, [])]
+        L = [(3, [(f'  {models.program()}   {s.m["cpu"]}, {s.m["ram_total"] / GIB:.0f} GB', SIDE)])]
         for i, (r, (v, more)) in enumerate(zip(ROWS, V)):
             v = f'< {typed}_ >' if i == at and typed else f'< {v} >'; L.append((0 if i == at else 1, [('> ' if i == at else '  ', BOLD), (f'{r:12}', BOLD if i == at else PLAIN), (f'{v:21}  ', BOLD if i == at else PLAIN)] + more))
-        parts = [('Core', P['core'], CORE, '#'), ('Experts', P['experts'], EXPERTS, '|'), ('KV cache', P['kv'], KV, '=')]; end = f' {gb(used)} / {gb(s.hard // 10 ** 8 * 10 ** 8)} GB' + ('' if s.now >= s.hard else '   : now')
+        parts = [('Core and program', P['core'], CORE, '#'), ('Experts', P['experts'], EXPERTS, '|'), ('KV cache', P['kv'], KV, '=')]; end = f' {gb(used)} / {gb(s.hard // 10 ** 8 * 10 ** 8)} GB' + ('' if s.now >= s.hard else '   : now')
         if over and not note: note = f'Only {gb(s.now // 10 ** 8 * 10 ** 8)} GB can be used now. With more, macOS swaps and gets slow.'; tone = YELLOW
         else: tone = PLAIN
         if not note and used < s.ram - .05 * GB: note = f'{gb(used)} GB are enough, more has no effect.' if P['all'] else f'Only {gb(used)} GB can be used, because the GPU takes no more in one piece.'
-        return L + [(3, []), (0, [('  ', PLAIN)] + bar(max(10, min(50, width - len(end) - 6)), s.hard, [(b, c, x) for _, b, c, x in parts], s.now) + [(end, PLAIN)]), (1, [('  ', PLAIN)] + names(parts, '(when the context is full)')), (1, [(f'  {note}', tone)] if note else []), (3, []), (2, [('  Enter takes it   Esc keeps the old value' if typed else '  up/down row   left/right change   or type a value   Enter start   Esc quit', SIDE)])]
+        return L + [(3, []), (0, [('  ', PLAIN)] + bar(max(10, min(50, width - len(end) - 6)), s.hard, [(b, c, x) for _, b, c, x in parts], s.now) + [(end, PLAIN)]), (1, [('  ', PLAIN)] + names(parts, '(context full)')), (1, [(f'  {note}', tone)] if note else []), (3, []), (2, [('  Enter takes it   Esc keeps the old value' if typed else '  up/down row   left/right change   or type a value   Enter start   Esc quit', SIDE)])]
 
     def host(s): return next((s.args[i + 1] for i, x in enumerate(s.args[:-1]) if x == '--host'), next((x.split('=', 1)[1] for x in s.args if x.startswith('--host=')), '127.0.0.1'))
 
@@ -241,8 +240,8 @@ def mac_free(m):
     except (KeyError, ValueError): return m['ram_free']
 
 
-def setup(args):
-    """args: options that were given already -> all arguments of the command, with the model"""
-    s = Setup(args); s.run(); k = s.k; found = None
+def setup(args, k=None):
+    """args: options that were given already, k: the model, if one was named -> all arguments of the command, with the model"""
+    s = Setup(args, k); s.run(); k = s.k; found = None
     if models.state(k) != 'ready': found = pull.look(k); pull.ask(k, False, '--accept-license' in args, sum(x for x, _ in found[1].values()), sum(x for x, _ in found[2].values()) - pull.parts(os.path.join(models.folder(k), '.pull'))); pull.pull(k, found=found)
     a = s.command(); print('\nNext time without this:\n  ' + color.copy(f'pes serve {" ".join([k] + a)}') + '\n', flush=True); return [models.folder(k)] + a

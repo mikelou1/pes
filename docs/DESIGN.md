@@ -64,7 +64,9 @@ The original allows up to 16,384 tokens for one picture. `pes` allows 1,792, bec
 ## How much memory it takes
 
 - **Always left free:** a quarter of the memory, at least 2 GiB and at most 16 GiB. That is 4 of 16 and 12 of 48. Asking for more with `--ram` is refused.
-- **Without `--ram`** it takes only what is free now, minus a reserve. The experts get at most as much as Metal allows in one buffer (8.6 GB on a Mac with 16 GB), because the GPU reads them where they lie. `--no-gpu` lifts this limit.
+- **`--ram` counts everything:** the engine, the server in Python (less than 0.1 GB) and a little room for moments when the engine needs more, such as the change from reading to writing. For the server and this room, the plan sets 0.15 GB aside. With Qwen4 and `--ram 6GB`, the whole program used at most 5.93 GB, with texts of up to 33,000 tokens, saved chats and pictures.
+- **The server stays small,** because another process reads the list of words and hands over only the result. Reading it needs up to 0.5 GB for a moment.
+- **Without `--ram`** it takes what is free now, minus a reserve and 1 GB more, because what is free changes all the time. The settings of `pes serve` start with the same amount. The experts get at most as much as Metal allows in one buffer (8.6 GB on a Mac with 16 GB), because the GPU reads them where they lie. `--no-gpu` lifts this limit.
 - **Never more than Metal allows the GPU.**
 - The experts are read past the file cache of the system, so nothing is in memory twice.
 - It does not give memory back while it runs.

@@ -16,6 +16,11 @@ def ram_budget(m, want):
     return want, hard
 
 
+def usual(m, need):
+    """What we take if the user says nothing: 1 GB less than what is free, because that changes all the time, in steps of half a GB. If that is not enough for the model, what it needs, as long as that much can be used now"""
+    now, hard = ram_budget(m, None); n = ram_budget({**m, 'ram_free': m['ram_free'] - GB}, None)[0]; one = GB // 10 if n >= hard else GB // 2; return max(n // one * one, min(-(-need // (GB // 10)) * (GB // 10), now))
+
+
 def price1(d, ram, want, beyond=(1, 2)):       # beyond: how many GB below the smallest and above the largest measured size the lines go on
     """Never beyond what was measured: each size of memory has a lowest and a highest price, and in between sizes these are in between, too"""
     Q = {float(k): sorted(v) for k, v in d['quality'].items()}; G = sorted(Q); g = min(max(ram / GB, G[0] - beyond[0]), G[-1] + beyond[1]); i = min(max(sum(k <= g for k in G) - 1, 0), len(G) - 2); L, H = Q[G[i]], Q[G[i + 1]]; w = (g - G[i]) / (G[i + 1] - G[i])

@@ -1,8 +1,16 @@
 #!/usr/bin/env python3
-"""pes pull MODEL: downloads a model.   pes list: shows the models that are here.   pes serve MODEL: answers at http://127.0.0.1:8000/v1   pes stop: ends it   pes connect: adds it to OpenCode   pes bench MODEL: measures speed and top-1 on fixed texts.
-MODEL is qwen4, mistral5 or the path of a model folder. `pes serve` alone shows all settings, `pes pull` alone lists the models.
-serve and bench first decide what goes into memory and what stays on the SSD, show it, and stop if it would be too much for this computer. --dry-run stops there.
-Needs only Python and the Command Line Tools of Xcode. 1 GB = 1,000,000,000 bytes."""
+"""usage: pes COMMAND [MODEL] [options]
+
+  pes pull MODEL     download a model (alone: list them)
+  pes list           show which models are here, and where
+  pes serve MODEL    set it up and answer at http://127.0.0.1:8000/v1
+  pes stop           end it and free its memory
+  pes connect        add it to OpenCode, after a yes
+  pes bench MODEL    measure speed and top-1 on fixed texts
+
+MODEL is qwen4, mistral5 or the path of a model folder.
+The options of a command: pes serve --help
+With an option, pes serve starts at once: pes serve qwen4 --ram 6GB"""
 import json, os, platform, re, subprocess, sys
 import color
 
@@ -15,7 +23,7 @@ def other():
     return 'this Mac has an Intel chip, and pes needs one from Apple.'
 
 
-if __name__ == '__main__' and sys.argv[1:] and not {'-h', '--help'} & set(sys.argv) and other(): sys.exit(color.no('Not possible:', sys.stderr) + f' {other()}')      # before anything else is loaded, because some of it is missing on other systems
+if __name__ == '__main__' and sys.argv[1:] and sys.argv[1] != '--version' and not {'-h', '--help'} & set(sys.argv) and other(): sys.exit(color.no('Not possible:', sys.stderr) + f' {other()}')      # before anything else is loaded, because some of it is missing on other systems
 from computer import Refuse
 import connect, models, options, pull, running
 
@@ -28,17 +36,17 @@ def engine(args):
 
 
 def model(args):
-    """`serve` and `bench`: finds the model among the arguments and puts its folder first. A missing one is offered for download, and `serve` without one asks."""
+    """`serve` and `bench`: finds the model among the arguments and puts its folder first. A missing one is offered for download. `serve` without an option, or without a model, shows the settings first."""
     i = 1
     while i < len(args) and args[i][:1] == '-': i += 1 if '=' in args[i] or args[i] in options.FLAGS + ('--accept-license',) else 2
     rest = args[1:i] + args[i + 1:]
     if {'-h', '--help'} & set(args): return args
-    if i >= len(args):
-        if args[0] == 'serve':
-            import section, setup                   # not at the top: on Windows this would fail before it can be said that pes does not run there
-            if section.able() and section.front(): return ['serve'] + setup.setup(args[1:])
+    f, k = models.find(args[i]) if i < len(args) else (None, None)
+    if args[0] == 'serve' and (not f or k and not rest):      # a model folder in another place starts at once, because the section only knows the usual ones
+        import section, setup                       # not at the top: on Windows this would fail before it can be said that pes does not run there
+        if section.able() and section.front(): return ['serve'] + setup.setup(rest, k)
+    if not f:
         raise Refuse(f'which model? For example: pes {args[0]} qwen4' + (' (pes serve alone shows all settings, but only in a terminal)' if args[0] == 'serve' else ''))
-    f, k = models.find(args[i])
     if k and models.state(k) != 'ready' and '--dry-run' not in rest:
         if not pull.talk(): raise Refuse(f'{models.MODELS[k]["name"]} is not here yet. Get it with: pes pull {k}')
         pull.pull(k, False, '--accept-license' in rest)
@@ -47,6 +55,8 @@ def model(args):
 
 def main():
     args = sys.argv[1:]
+    if not args or args[0] in ('-h', '--help'): return print(f'{models.program()}\n{__doc__}')
+    if args[0] == '--version': return print(models.program())
     try:
         if args[:1] == ['pull']: return pull.main(args[1:])
         if args[:1] == ['list']: return pull.list_(args[1:])

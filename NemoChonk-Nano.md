@@ -106,7 +106,7 @@ The longer the text, the slower `pes` writes:
   <img src="docs/long_mistral5.png" alt="Average tokens per second of the answer after texts of different lengths, on a MacBook Pro M5 Max. With 8 GB: 89.5 after a short question, 86.7 after 8,000 tokens, 84.2 after 32,000 and 82.0 after 128,000. With 10 GB: 106.5, 101.9, 97.0 and 93.2. With 11 GB: 113.2, 106.0, 105.3 and 94.5. With 17 GB: 130.4, 119.5, 111.8 and 105.6.">
 </picture>
 
-The KV cache is what the model remembers of the text. It grows with the text and takes its room from the experts, so `pes` stays within `--ram`. Without `--context`, a text can be as long as this memory allows: about 704,000 tokens with 8 GB, and 1,048,576 with 10 GB or more.
+The KV cache is what the model remembers of the text. It grows with the text and takes its room from the experts, so `pes` stays within `--ram`. Without `--context`, a text can be as long as this memory allows: about 652,000 tokens with 8 GB, and 1,048,576 with 10 GB or more.
 
 **Why it gets slower:** with 8 GB, a token takes 11 ms after a short question and 12 ms after 128,000 tokens. The model looks through the whole text for every new token. The text itself (KV cache) also takes 0.4 GB of the memory from the experts, so 90 instead of 77 MB per token come from the SSD. A new conversation is as fast as before. More in [Measurements](docs/MEASUREMENTS.md#nemochonk-nano).
 
@@ -117,7 +117,7 @@ The KV cache is what the model remembers of the text. It grows with the text and
 
 | Memory for the model | 8 GB | 10 GB | 11 GB | 17 GB |
 |---|---|---|---|---|
-| Longest text in tokens | 704,512 | 1,048,576 | 1,048,576 | 1,048,576 |
+| Longest text in tokens | 652,288 | 1,048,576 | 1,048,576 | 1,048,576 |
 | *Average tokens per second, answer after ...* | | | | |
 | a short question | **89.5** | **106.5** | **113.2** | **130.4** |
 | 8,000 tokens | **86.7** | **101.9** | **106.0** | **119.5** |

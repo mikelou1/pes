@@ -11,6 +11,13 @@ Two things are measured:
 - **Speed:** average tokens per second of the model's own answers to eight questions, 256 tokens each: all tokens divided by the time for writing them. The peak speed is higher. Six questions are about text and two about code, so it is **mostly text**. All programs guess tokens ahead.
 - **Same next token** (top-1): in how many places of a text the most likely next token is the same as in the original model. The texts are web texts of 1,024 tokens.
 
+**Memory:** `--ram` limits the whole program. When the speeds of `pes` on these pages were measured, it limited only the engine, and the server in Python came on top: up to 0.2 GB with Qwen4 and 0.2 to 0.5 GB with NemoChonk-Nano. Counting it costs a little speed, because fewer experts fit. The same eight questions with Qwen4 on the Mac mini, one run each (6 GB: two), without → with the server in the limit:
+
+| `--ram` | 4 GB | 6 GB | 8 GB | 11 GB |
+|---|---|---|---|---|
+| Average tokens per second | 47.5 → 44.9 | 44.7 → 44.1 | 56.2 → 55.0 | 58.8 → 58.5 |
+| Most memory of the whole program | 4.15 → 3.92 GB | 6.21 → 5.93 GB | 8.15 → 7.93 GB | 11.13 → 10.93 GB |
+
 ## Qwen4-35B
 
 Mac mini M4 with 16 GB, macOS 15.3.1, its own SSD (about 2 GB/s).

@@ -126,7 +126,7 @@ The longer the text, the slower `pes` writes:
   <img src="docs/long_qwen4.png" alt="Average tokens per second of the answer after texts of different lengths, on a Mac mini M4. With 4 GB: 48.6 after a short question, 48.8 after 8,000 tokens, 42.7 after 32,000 and 33.0 after 106,000. With 5 GB: 39.4, 38.7, 35.8 and 24.7 after 128,000. With 6 GB: 46.0, 42.2, 42.0 and 38.8. With 7 GB: 50.9, 49.1, 48.0 and 42.2. With 8 GB: 56.0, 54.0, 53.8 and 46.4.">
 </picture>
 
-The KV cache is what the model remembers of the text. It grows with the text and takes its room from the experts, so `pes` stays within `--ram`. Without `--context`, a text can be as long as this memory allows: from about 110,000 tokens with 4 GB to 702,000 with 8 GB.
+The KV cache is what the model remembers of the text. It grows with the text and takes its room from the experts, so `pes` stays within `--ram`. Without `--context`, a text can be as long as this memory allows: from about 88,000 tokens with 4 GB to 680,000 with 8 GB.
 
 **Why it gets slower:** with 6 GB, a token takes 22 ms after a short question and 26 ms after 128,000 tokens. The model looks through the whole text for every new token, which takes about 2.2 ms of the extra time. Most of the rest is reading from the SSD: the text itself (KV cache) takes 0.9 GB of the memory from the experts, so 34 instead of 30 MB per token come from there. A new conversation is as fast as before. More in [Measurements](docs/MEASUREMENTS.md#long-texts).
 
@@ -137,7 +137,7 @@ The KV cache is what the model remembers of the text. It grows with the text and
 
 | Memory for the model | 4 GB | 5 GB | 6 GB | 7 GB | 8 GB |
 |---|---|---|---|---|---|
-| Longest text in tokens | 110,592 | 259,072 | 406,528 | 555,008 | 702,464 |
+| Longest text in tokens | 88,064 | 236,544 | 384,000 | 532,480 | 679,936 |
 | *Average tokens per second, answer after ...* | | | | | |
 | a short question | **48.6** | **39.4** | **46.0** | **50.9** | **56.0** |
 | 8,000 tokens | **48.8** | **38.7** | **42.2** | **49.1** | **54.0** |
@@ -148,6 +148,8 @@ The KV cache is what the model remembers of the text. It grows with the text and
 | 8,000 tokens | 657 | 664 | 672 | 688 | 678 |
 | 32,000 tokens | 655 | 658 | 663 | 662 | 666 |
 | 128,000 tokens | 531 (106,000) | 613 | 620 | 621 | 624 |
+
+The speeds were measured before `--ram` counted the server in Python, see [Measurements](docs/MEASUREMENTS.md). A text of 106,000 tokens needs `--ram 4.2GB`.
 
 | Tokens in the text | 8,000 | 32,000 | 128,000 | 1,000,000 |
 |---|---|---|---|---|

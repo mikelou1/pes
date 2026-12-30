@@ -2,21 +2,12 @@
 The version is the number in app/version.txt. It goes up when the program changes, not with new pages or charts."""
 import atexit, ctypes, json, os, re, shlex, signal, subprocess, tempfile, threading, time, urllib.error
 import color, pull
-from models import ROOT
+from models import ROOT, VERSION, number, version
 
 RAW, GIT, PAGE = 'https://raw.githubusercontent.com/mikelou1/pes/main/', 'https://github.com/mikelou1/pes.git', 'https://github.com/mikelou1/pes'
 OURS = r'github\.com[:/]mikelou1/pes(\.git)?/?$'      # where a git copy must come from. Another one gets its versions from somewhere else
-FILE, MEMORY = 'app/version.txt', os.path.join(ROOT, '.newest')
+MEMORY = os.path.join(ROOT, '.newest')
 DAY, WAIT, ALLOW = 24 * 3600, 10, 'https'             # seconds between two questions, seconds for an answer, how git may ask
-
-
-def number(b): m = re.fullmatch(rb'\s*(\d{1,6})\s*', b); return int(m[1]) if m else None
-
-
-def installed():
-    try:
-        with open(os.path.join(ROOT, FILE), 'rb') as f: return number(f.read(99))
-    except OSError: return None
 
 
 def remembered():
@@ -53,7 +44,7 @@ def how():
 def public():
     """Asks for the number like any visitor -> (number or None, True if the repository is not public)"""
     try:
-        with pull.opened(RAW + FILE, {'User-Agent': 'pes'}, WAIT) as r: return number(r.read(99)), False
+        with pull.opened(RAW + VERSION, {'User-Agent': 'pes'}, WAIT) as r: return number(r.read(99)), False
     except urllib.error.HTTPError as e: e.close(); return None, e.code == 404
     except Exception: return None, False              # offline, blocked, no sensible answer: another time
 
@@ -80,13 +71,13 @@ def private():
             p = subprocess.Popen(['git', '-c', 'credential.interactive=false', 'clone', '-q', '--bare', '--template=', '--depth', '1', '--filter=blob:limit=99', '--branch', 'main', GIT, 'x'], cwd=t, env=env, stdin=no, stdout=no, stderr=no, start_new_session=True); atexit.register(end, p)      # a session of its own has no terminal to ask in
             try: p.wait(2 * WAIT)
             finally: end(p); atexit.unregister(end)
-            return number(subprocess.run(['git', '-C', 'x', 'show', f'main:{FILE}'], cwd=t, env=dict(env, GIT_NO_LAZY_FETCH='1'), stdin=no, stdout=subprocess.PIPE, stderr=no, timeout=WAIT).stdout[:99])
+            return number(subprocess.run(['git', '-C', 'x', 'show', f'main:{VERSION}'], cwd=t, env=dict(env, GIT_NO_LAZY_FETCH='1'), stdin=no, stdout=subprocess.PIPE, stderr=no, timeout=WAIT).stdout[:99])
         except (OSError, subprocess.SubprocessError): return None
 
 
 def start():
     """Asks in the background if the last question is a day old -> a function that gives the notice, or '' """
-    here = installed(); newest, asked = remembered()
+    here = version(); newest, asked = remembered()
     if not here or os.environ.get('PES_UPDATE_CHECK', '').strip().lower() in ('0', 'no', 'off', 'false'): return lambda: ''
 
     def ask():

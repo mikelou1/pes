@@ -1,4 +1,4 @@
-"""The section of `pes serve` without a model, in a made-up terminal. No model runs: a small stand-in is started instead and shows its arguments.   python3 tests/test_setup.py [show]"""
+"""The section of `pes serve` without options, in a made-up terminal. No model runs: a small stand-in is started instead and shows its arguments.   python3 tests/test_setup.py [show]"""
 import json, os, re, shutil, signal, socket, subprocess, sys, tempfile, time
 R = os.path.dirname(os.path.dirname(os.path.abspath(__file__))); sys.path.insert(0, R + '/tests'); from screen import Screen, Terminal
 T = os.path.realpath(tempfile.mkdtemp()); bad = n = 0
@@ -9,7 +9,7 @@ def model(name, engine, *more):
 START = f'''import sys, os, json; sys.path.insert(0, {R + "/app"!r}); import computer, models, setup, options, time
 GB = 10 ** 9; total = float(os.environ["TOTAL"]) * 1.073741824
 def mac():
-    free = float(open(os.environ["FREE"]).read() if os.path.exists(os.environ["FREE"]) else os.environ["FREE"]); return dict(ram_total=int(total * GB), ram_free=int(free * GB), unified=True, gpu=dict(kind="metal", limit=int(total * GB * (2 / 3 if total < 35 else 3 / 4)), piece=int(total * GB / 2)))      # as on real Macs
+    free = float(open(os.environ["FREE"]).read() if os.path.exists(os.environ["FREE"]) else os.environ["FREE"]); return dict(cpu="Apple M9", ram_total=int(total * GB), ram_free=int(free * GB), unified=True, gpu=dict(kind="metal", limit=int(total * GB * (2 / 3 if total < 35 else 3 / 4)), piece=int(total * GB / 2)))      # as on real Macs
 setup.mac = mac; models.PLACES = models.PLACES[:1]; models.i8mm = lambda: not os.environ.get("M1"); real_taken = setup.taken; setup.taken = lambda p: str(p) in os.environ["USED"].split() or p > 9000 and real_taken(p)
 if os.environ.get("CRASH"): setup.Setup.take = lambda *a: 1 / 0
 import pes; real = pes.engine
@@ -21,15 +21,25 @@ def ok(what, good, o=''):
 def cmd(o): return (re.findall(r'(?m)^  (pes serve .*)$', o) or [''])[-1]
 def row(t, name): return next((l[2:] for l in t.screen.text().split('\n')[::-1] if re.match(name + ' +<', l[2:])), '')
 def value(t, name): return re.search(r'< (.*?) >', row(t, name))[1]
-def note(t): L = t.screen.text().split('\n'); return L[next(i for i in range(len(L) - 1, -1, -1) if '(when the context is full)' in L[i]) + 1].strip()
+def note(t): L = t.screen.text().split('\n'); return L[next(i for i in range(len(L) - 1, -1, -1) if '(context full)' in L[i]) + 1].strip()
 def clean(t): return t.settings() == t.before and not t.screen.hidden and not t.screen.unknown and 'Traceback' not in t.screen.text() and t.screen.text().startswith(t.first.rstrip('\n'))
-SETUP = ('Esc quit', '(when the context is full)', '< ')
+SETUP = ('Esc quit', '(context full)', '< ')
 
 
 Q, M = model('Qwen4-35B-A3B-HiRound', 'qwen4', 'vision.bin'), os.path.join(T, 'NemoChonk-Nano-95B-A7B-Preview-HiRound')
 t = start(); o = t.screen.text(); print(o); ok('all rows, the bar and the keys', all(row(t, r) for r in ('Model', 'Memory', 'Pictures', 'Context', 'KV cache', 'Quality', 'Thinking', 'LM Studio', 'Port')) and re.search(r'\[#+\|+=+ *:? *\] [\d.]+ / 11\.4 GB', o), o); ok('history stays above it, the cursor is hidden', o.startswith(t.first) and t.screen.hidden, o)
 t.type('enter'); o = t.read(until='STARTED'); ok('Enter: the section is gone, the command stays', t.code == 0 and re.search(r'^pes serve qwen4 --ram [\d.]+GB --kv nvfp4 --quality 90 --think xhigh --port 8000$', cmd(o)) and not any(x in o for x in SETUP) and clean(t), o)
 v = subprocess.run([sys.executable, '-c', START, *cmd(o).split()[1:]], env=dict(os.environ, PES_MODELS=T, TOTAL='16', FREE='9', USED=''), capture_output=True, text=True).stdout; ok('the command it prints starts the same', 'STARTED' in v and v.strip().split('STARTED')[1] == o.split('STARTED')[1], v + o); t.close()
+
+
+# ---- a model alone, a model with an option, no terminal
+now = open(R + '/app/version.txt').read().strip(); t = start('qwen4'); o = t.screen.text(); ok('a model alone: the section, with this model', value(t, 'Model') == 'Qwen4-35B-A3B' and all(row(t, r) for r in ('Memory', 'Port')), o); ok('the version and the computer are at the top', re.search(rf'(?m)^  pes {now}   Apple M9, 16 GB$', o), o); t.type('enter'); o = t.read(until='STARTED'); ok('Enter starts it, and the line for the next time has options', t.code == 0 and cmd(o).startswith('pes serve qwen4 --ram ') and clean(t), o); t.close()
+MB = model(os.path.basename(M), 'mistral5'); t = start('mistral5', total=48, free=22); ok('also if it is not the first one', value(t, 'Model') == 'Mistral 5 Nano', t.screen.text()); t.type('esc'); t.close(); t = start(M, total=48, free=22); ok('a model folder in the usual place, too', value(t, 'Model') == 'Mistral 5 Nano', t.screen.text()); t.type('esc'); t.close()
+def direct(*a, **env): return subprocess.run([sys.executable, '-c', START, 'serve', *a], env={**os.environ, **dict(PES_MODELS=T, TOTAL='16', FREE='9', USED=''), **env}, stdin=subprocess.DEVNULL, capture_output=True, text=True)
+other = os.path.join(tempfile.mkdtemp(), 'mine'); shutil.copytree(Q, other)
+for what, a in (('with --ram', ('qwen4', '--ram', '6GB')), ('an option before the model', ('--context=32k', 'qwen4')), ('--dry-run', ('qwen4', '--dry-run')), ('a model folder in another place', (other,))):
+    t = Terminal([sys.executable, '-c', START, 'serve', *a], 100, 30, **dict(PES_MODELS=T, TOTAL='16', FREE='9', USED='', NO_COLOR='1', TERM='xterm-256color')); o = t.read(until='STARTED'); ok(f'{what}: starts at once', 'STARTED' in o and 'Esc quit' not in o and not re.search('Next time', o), o); t.close()
+v = direct('qwen4'); ok('a model without a terminal: starts at once', 'STARTED' in v.stdout and 'Memory  ' not in v.stdout, v.stdout + v.stderr); t = start('mistral5', total=8, free=6, h=10); o = t.read(until='Not possible'); ok('a model that is too large for this computer: says so', t.code == 1 and 'is too large for this computer' in o and '< ' not in o, o); t.close(); shutil.rmtree(MB)
 
 
 # ---- typed values
@@ -54,7 +64,7 @@ t.type('8125', 'esc'); ok('Esc while typing: the old value', value(t, 'Port') ==
 # ---- the arrows, and the limits of the plan
 MB = model(os.path.basename(M), 'mistral5'); t = start(total=48, free=22); ok('both models are here', value(t, 'Model') == 'Qwen4-35B-A3B', t.screen.text()); t.type('up', 'right', 'left', 'down', 'up', 'mistral', 'enter'); ok('to the other model: its own values', value(t, 'Model') == 'Mistral 5 Nano' and value(t, 'Thinking') == 'max' and 'at most 38.6 GB' in row(t, 'Memory'), t.screen.text())
 ok('without vision.bin: off, and how to get it', value(t, 'Pictures') == 'off' and 'pes pull mistral5' in row(t, 'Pictures'), t.screen.text()); t.type('down', '12', 'enter', 'down', 'down', 'left', 'left', 'left'); o = t.screen.text(); ok('the context in steps', value(t, 'Context') == '128k tokens' and '0.4 GB, 0.19 GB per 64k more' in row(t, 'Context'), o)
-def bars(t): return re.findall(r'\[([^\]]*)\] ([\d.]+) / ([\d.]+) GB', t.screen.text())[-1], [float(x) for x in re.findall(r'# Core ([\d.]+)   \| Experts ([\d.]+)   = KV cache ([\d.]+)', t.screen.text())[-1]]
+def bars(t): return re.findall(r'\[([^\]]*)\] ([\d.]+) / ([\d.]+) GB', t.screen.text())[-1], [float(x) for x in re.findall(r'# Core and program ([\d.]+)   \| Experts ([\d.]+)   = KV cache ([\d.]+)', t.screen.text())[-1]]
 (b, used, most), P = bars(t); ok('bar and numbers fit together', used == '12.0' and most == '38.6' and abs(sum(P) - 12) < .11 and abs(len(re.findall('[#|=]', b)) - 12 / 38.6 * len(b)) <= 1 and b.count(':') == 1 and abs(b.index(':') / len(b) - (22 - 2.58) / 38.6) < .04, (b, P)); t.type('down', 'right'); (b, _, _), P2 = bars(t); ok('fp16: 3.6 times the KV cache, taken from the experts', value(t, 'KV cache') == 'fp16' and abs(P2[2] / P[2] - 3.5) < .4 and abs(sum(P2) - 12) < .11 and P2[1] < P[1], (P, P2)); t.type('left')
 t.type('up', 'up', 'up', *['left'] * 14, wait=.03); low = value(t, 'Memory'); ok('memory stops where the model does not fit any more, and says why', 'need at least' in note(t) and low == re.search(r'at least ([\d.]+ GB)', note(t))[1].replace('.0 ', ' ') and 'first take a shorter context' in note(t), t.screen.text())
 t.type('enter'); o = t.read(until='STARTED'); ok('and that is still possible', t.code == 0 and f'--ram {low.replace(" ", "")} --context 128k' in cmd(o), o); t.close()
@@ -66,14 +76,14 @@ t = start(total=16, free=5); t.type('down', 'down', '100k', 'enter', 'down', 'ri
 import random; sys.path.insert(0, R + '/app'); import computer, models, setup; from computer import GB, Refuse
 models.PLACES = [T]; setup.taken = lambda p: p in (8003, 8004); rnd = random.Random(7); wrong = []; k = 0
 for i in range(200):
-    total = rnd.choice((8, 16, 24, 32, 48, 128)) * 1.073741824; free = rnd.uniform(.5, total); m = dict(ram_total=int(total * GB), ram_free=int(free * GB), unified=True, gpu=dict(kind='metal', limit=int(total * GB * (2 / 3 if total < 35 else 3 / 4)), piece=int(total * GB / 2))); setup.mac = lambda: m; models.i8mm = lambda: rnd.random() < 2; s = setup.Setup(['--no-gpu'] * (i % 5 == 0) + ['--context', '4k'] * (i % 7 == 0))
+    total = rnd.choice((8, 16, 24, 32, 48, 128)) * 1.073741824; free = rnd.uniform(.5, total); m = dict(cpu='Apple M9 Ultra', ram_total=int(total * GB), ram_free=int(free * GB), unified=True, gpu=dict(kind='metal', limit=int(total * GB * (2 / 3 if total < 35 else 3 / 4)), piece=int(total * GB / 2))); setup.mac = lambda: m; models.i8mm = lambda: rnd.random() < 2; s = setup.Setup(['--no-gpu'] * (i % 5 == 0) + ['--context', '4k'] * (i % 7 == 0))
     for _ in range(80):
         r = rnd.choice(setup.ROWS); q = rnd.random(); k += 1
         try: s.step(r, rnd.choice((-1, 1))) if q < .7 else s.take(r, dict(Model=rnd.choice(('qwen4', 'mistral5')), Memory=f'{rnd.uniform(0, 45):.1f}', Pictures='on', Context=f'{rnd.randrange(1, 1200)}k', Quality=str(rnd.randrange(70, 99)), Thinking='low', Port='9000').get(r, 'fp16' if r == 'KV cache' else 'no'))
         except setup.No as e: ('\n' in str(e) or len(str(e)) > 77) and wrong.append(e)
         try: P = s.plan(); wide = [x for x in (''.join(y for y, _ in l) for _, l in s.lines(width=80)) if len(x.rstrip()) > 80]; wide and wrong.append(wide); assert abs(P['core'] + P['experts'] + P['kv'] - s.ram) < 2e7 or P['core'] + P['experts'] + P['kv'] < s.ram
         except (Refuse, AssertionError, ValueError, StopIteration, KeyError) as e: wrong.append((total, free, r, s.command(), repr(e))); break
-m = dict(ram_total=int(17.18 * GB), ram_free=9 * GB, unified=True, gpu=dict(kind='metal', limit=int(11.45 * GB), piece=int(8.5 * GB))); s = setup.Setup(['--context', '4k']); W = []
+m = dict(cpu='Apple M9', ram_total=int(17.18 * GB), ram_free=9 * GB, unified=True, gpu=dict(kind='metal', limit=int(11.45 * GB), piece=int(8.5 * GB))); s = setup.Setup(['--context', '4k']); W = []
 for low in (False, True):
     if low: s.ram = s.least()
     for by in (-1, 1):
@@ -90,7 +100,7 @@ s = setup.Setup(['--ram', '12GB', '--context=256k']); s.model('mistral5'); P = s
 
 # ---- what was given, small computers, other states
 t = start('--ram', '6GB', '--port=8127', '--no-pictures', '--think', 'low'); o = t.screen.text(); ok('what stands in the command is where it starts', value(t, 'Memory') == '6 GB' and value(t, 'Port') == '8127' and value(t, 'Pictures') == 'off' and value(t, 'Thinking') == 'low', o); t.type('enter'); o = t.read(until='STARTED'); ok('and it is not there twice', cmd(o) == 'pes serve qwen4 --ram 6GB --kv nvfp4 --quality 90 --think low --port 8127 --no-pictures', o); t.close()
-t = start('--ram', '4GB', '--no-gpu', '--host', '0.0.0.0'); ok('4 GB: the default of the quality is 86; the address of --host', value(t, 'Quality') == '86%' and 'http://0.0.0.0:8000' in row(t, 'Port'), t.screen.text()); ok('--no-gpu: no pictures, and more room for experts', value(t, 'Pictures') == 'off' and 'need the GPU' in row(t, 'Pictures') and bars(t)[1][0] == 2.0, t.screen.text()); t.type('enter'); o = t.read(until='STARTED'); ok('other options go along', cmd(o).endswith('--no-gpu --host 0.0.0.0') and "'vram': 0" in o, o); t.close()
+t = start('--ram', '4GB', '--no-gpu', '--host', '0.0.0.0'); ok('4 GB: the default of the quality is 86; the address of --host', value(t, 'Quality') == '86%' and 'http://0.0.0.0:8000' in row(t, 'Port'), t.screen.text()); ok('--no-gpu: no pictures, and more room for experts', value(t, 'Pictures') == 'off' and 'need the GPU' in row(t, 'Pictures') and bars(t)[1][0] == 2.2, t.screen.text()); t.type('enter'); o = t.read(until='STARTED'); ok('other options go along', cmd(o).endswith('--no-gpu --host 0.0.0.0') and "'vram': 0" in o, o); t.close()
 for a, says in ((('--ram', '40GB'), 'is too much'), (('--ram', '1GB'), 'needs at least'), (('--ram', 'x'), 'is not a size'), (('--ram', '4GB', '--context', '900k'), 'needs at least'), (('--kv', 'fp8'), 'nvfp4 or fp16'), (('--think', 'x'), '--think is')): t = start(*a); o = t.read(until='Not possible'); ok(f'{" ".join(a)}: says why, and does not start', t.code == 1 and says in o and clean(t), o); t.close()
 F = os.path.join(T, 'free'); open(F, 'w').write('3'); t = start(FREE=F); o = t.screen.text(); ok('too little free memory: starts at the smallest size with a warning', 'macOS swaps' in note(t) and float(value(t, 'Memory')[:-3]) < 4, o); open(F, 'w').write('11'); t.read(until='10.0 GB can be used now', most=8); ok('notices when other programs were closed', '10.0 GB can be used now' in row(t, 'Memory') and not note(t), t.screen.text()); t.close()
 open(F, 'w').write('9'); t = start(FREE=F); ok('the default leaves 1 GB of what is free', value(t, 'Memory') == '7 GB' and '8.0 GB can be used now' in row(t, 'Memory') and not note(t), t.screen.text())
@@ -117,14 +127,13 @@ t = start(); c = t.screen.count; t.read(quiet=2, most=2.5); ok('nothing is writt
 t = start(); os.kill(t.pid, signal.SIGTERM); o = t.read(until='stopped'); ok('SIGTERM', t.code == 1 and clean(t) and not any(x in o for x in SETUP), o); t.close()
 t = start(CRASH='1'); t.type('9', 'enter'); o = t.read(until='ZeroDivisionError'); ok('a mistake in the program', t.settings() == t.before and not t.screen.hidden and 'Esc quit' not in o, o); t.close()
 t = start(); t.type('\x1a', wait=.3); ok('Ctrl+Z does nothing here', 'Esc quit' in t.screen.text() and t.code is None, t.screen.text()); t.type('\033[5~', '\033OQ', '\033[200~', '\t', wait=.1); ok('other keys do nothing', '> Pictures' in t.screen.text(), t.screen.text()); t.type('\x04'); t.read(until='stopped'); ok('Ctrl+D ends it', t.code == 1 and clean(t), t.screen.text()); t.close()
-t = start(NO_COLOR=''); o = t.screen.text(); ok('with colors: the same texts, one sign in the bar, a color for each part', {'36', '94', '35', '1', '2'} <= t.screen.colors and re.search(r'\[\|+ *:? *\]', o) and 'Core 2.4   Experts' in o and not t.screen.unknown, (t.screen.colors, o)); t.close()
+t = start(NO_COLOR=''); o = t.screen.text(); ok('with colors: the same texts, one sign in the bar, a color for each part', {'36', '94', '35', '1', '2'} <= t.screen.colors and re.search(r'\[\|+ *:? *\]', o) and 'Core and program 2.5   Experts' in o and not t.screen.unknown, (t.screen.colors, o)); t.close()
 
 
 # ---- without a terminal
 def plain(**k): r = subprocess.run([sys.executable, '-c', START, 'serve'], env={**os.environ, **dict(PES_MODELS=T, TOTAL='16', FREE='9', USED='', NO_COLOR='1'), **k}, stdin=subprocess.DEVNULL, capture_output=True, text=True); return r.returncode, r.stdout + r.stderr
 c, o = plain(); ok('without a terminal: refuses with the hint', c == 1 and 'which model? For example: pes serve qwen4' in o and '\033' not in o, o)
 t = Terminal([sys.executable, '-c', START, 'serve'], PES_MODELS=T, TOTAL='16', FREE='9', USED='', TERM='dumb'); o = t.read(until='which model?'); ok('TERM=dumb: the same', t.code == 1 and 'which model?' in o and t.screen.colors <= {'31', '0', ''} and clean(t), o); t.close()
-t = start('qwen4'); o = t.read(until='STARTED'); ok('with a model there is no section', t.code == 0 and not any(x in o for x in SETUP), o); t.close()
 t = start('--ram', '6GB', 'qwen4', '--think', 'low'); o = t.read(until='STARTED'); ok('options before the model', "'think': 'low'" in o and "'ram': 6000000000" in o, o); t.close()
 shutil.rmtree(Q); shutil.rmtree(MB); t = start(); ok('no model here: says how large the download is', '37 GB to download' in row(t, 'Model'), t.screen.text()); t.type('enter'); o = t.read(until='Not possible'); ok('and without a connection one line', t.code == 1 and 'cannot be reached' in o and clean(t) and not any(x in o for x in SETUP), o); t.close()
 shutil.rmtree(T); print(f'{n - bad} of {n} right'); sys.exit(bad > 0)

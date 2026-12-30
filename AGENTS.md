@@ -66,7 +66,7 @@ pes pull mistral5 --accept-license
 
 ## 5. Start it
 
-Always give the model and `--ram`, because `pes serve` alone waits for keys. First look at the plan:
+Always give the model and `--ram`, because without an option `pes serve` shows its settings in a terminal and waits for keys. First look at the plan:
 
 ```bash
 pes serve qwen4 --ram 8GB --dry-run
@@ -131,7 +131,7 @@ Tell the user the address, how to start `pes` again, and which model and `--ram`
 
 ## Update or remove
 
-`pes serve` says "This version of pes is outdated" when a newer one is out, and shows the command for this copy. Tell the user, and ask before you stop `pes` with `pes stop` and update it. A copy without the file `app/version.txt` is too old for this notice. `PES_UPDATE_CHECK=0` turns off the question to GitHub, which is asked at most once a day.
+`pes --version` prints the version. Name it when you report a problem. `pes serve` says "This version of pes is outdated" when a newer one is out, and shows the command for this copy. Tell the user, and ask before you stop `pes` with `pes stop` and update it. A copy without the file `app/version.txt` is too old for this notice. `PES_UPDATE_CHECK=0` turns off the question to GitHub, which is asked at most once a day.
 
 ```bash
 git -C ~/pes pull && ~/pes/install.sh

@@ -82,10 +82,11 @@ platform.machine = lambda: chip[:6] if chip != 'arm64' else chip
 if free != '-': shutil.disk_usage = lambda p: collections.namedtuple('U', 'total used free')(0, 0, int(free))
 sys.argv = [P := os.environ['PROG'] + '/app/pes.py', *a]; sys.path.insert(0, os.path.dirname(P)); runpy.run_path(P, run_name='__main__')"""
 def like(who, chip, free, *a): S['sent'], S['asked'] = 0, []; r = subprocess.run([sys.executable, '-c', LIKE, who, chip, str(free), *a], env=dict(ENV, PROG=PROG), stdin=subprocess.DEVNULL, capture_output=True, text=True); return r.returncode, r.stdout, r.stderr
-S['extra'] = []; fresh()
+S['extra'] = []; fresh(); NOW = open(PROG + '/app/version.txt').read().strip()
 for who, chip, what in (('linux', 'x86_64 ', 'only for Macs'), ('linux', 'arm64', 'only for Macs'), ('win32', 'AMD64  ', 'only for Macs'), ('darwin', 'x86_64 0', 'Intel chip, and pes'), ('darwin', 'x86_64 1', 'Use another one, for example /usr/bin/python3')):
     for a in ('pull qwen4', 'pull', 'list', 'stop', 'serve', 'serve qwen4', 'bench qwen4', 'nonsense'): c, o, e = like(who, chip, '-', *a.split()); ok(f'{who}, {chip.strip()}, pes {a}: one sentence', c == 1 and not o and what in e and e.count('\n') == 1 and e.startswith('Not possible: ') and not S['asked'] and not os.path.exists(D), o + e)
-    for a in ('', '--help', 'pull --help', 'serve --help', 'stop --help'): c, o, e = like(who, chip, '-', *a.split()); ok(f'{who}, {chip.strip()}, pes {a or "alone"}: the help', c == 0 and 'usage: pes' in o and not e, o + e)
+    for a in ('', '--help', 'pull --help', 'serve --help', 'stop --help'): c, o, e = like(who, chip, '-', *a.split()); ok(f'{who}, {chip.strip()}, pes {a or "alone"}: the help', c == 0 and 'usage: pes' in o and not e and (a not in ('', '--help') or o.startswith(f'pes {NOW}\nusage: pes ') and o.count('pes bench') == 1 and max(map(len, o.split('\n'))) <= 80), o + e)
+    c, o, e = like(who, chip, '-', '--version'); ok(f'{who}, {chip.strip()}, pes --version: one line', c == 0 and o == f'pes {NOW}\n' and not e, o + e)
 G = 10 ** 9; c, o, e = like('darwin', 'arm64', 10 * G + ALL - 1, 'pull', 'qwen4'); ok('one byte too few: stops before the download', c == 1 and 'the download needs 0.1 GB, and 10 GB of the disk have to stay free. Only 10.1 GB are free now, so 0.1 GB are missing.' in e and S['sent'] == 0 and not os.path.exists(D), o + e)
 c, o, e = like('darwin', 'arm64', 4 * G, 'pull', 'qwen4'); ok('says how much is missing', c == 1 and 'Only 4.0 GB are free now, so 6.2 GB are missing.' in e and 'after the download' not in o, o + e)
 c, o, e = like('darwin', 'arm64', 10 * G + ALL, 'pull', 'qwen4'); ok('just enough room, and how much stays free', c == 0 and right() and '10.1 GB on this disk, 10.0 GB after the download' in o, o + e)

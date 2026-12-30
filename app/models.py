@@ -1,17 +1,31 @@
 """The models pes can run, one entry each. Every part that needs their names, sizes or settings takes them from here."""
-import json, os
+import json, os, re
 from computer import GB, Refuse, i8mm
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PLACES = list(dict.fromkeys(os.path.abspath(os.path.expanduser(p)) for p in (os.environ.get('PES_MODELS'), '~/.pes/models', os.path.join(ROOT, 'models')) if p))      # where models are looked for, in this order. New ones go to the first place; until December 2026 they went to the last
+VERSION = 'app/version.txt'                     # one number. It goes up when the program changes, not with new pages or charts
 LONGEST, QUALITY = 1 << 20, 90                  # tokens, and the default of --quality: the same for all models so far
 
-# gb: size of the download   ram: memory it was measured with, in GB   least: bytes it needs besides the KV cache   kv: bytes of the KV cache per token   think: from least to most, the last one is the default   i8mm: it calculates on the processor and needs an M2 or newer   small: (GB, --quality) where less memory makes 90 too slow, in between a straight line
+# gb: size of the download   ram: memory it was measured with, in GB   least: bytes it needs besides the KV cache   program: bytes for the server in Python and for moments when the engine needs a little more, measured, in `least` too   kv: bytes of the KV cache per token   think: from least to most, the last one is the default   i8mm: it calculates on the processor and needs an M2 or newer   small: (GB, --quality) where less memory makes 90 too slow, in between a straight line
 # ssd: GB/s of the SSD that the published speeds were measured with   reads: GB of memory -> MB read from it per token of an answer, after a short question and after 128,000 tokens (docs/MEASUREMENTS.md)   look: GB of memory that a picture needs while it is read
 MODELS = dict(
-    qwen4=dict(name='Qwen4-35B-A3B', repo='mikelou/Qwen4-35B-A3B-HiRound', gb=37, ram=(4, 8), least=3_248_288_704, kv=dict(nvfp4=6759, fp16=24576), quality=(80, 92), small=((4, 86), (5, 90)), ssd=2.2, reads={4: (27, 40), 5: (34, 56), 6: (30, 34), 7: (26, 31), 8: (22, 26)}, look=0, i8mm=True, think=('off', 'low', 'high', 'xhigh'), license=None),
-    mistral5=dict(name='Mistral 5 Nano', repo='mikelou/NemoChonk-Nano-95B-A7B-Preview-HiRound', gb=54, ram=(8, 17), least=5_970_000_000, kv=dict(nvfp4=2880, fp16=10240), quality=(85, 93), ssd=13, reads={8: (77, 90), 10: (46, 52), 11: (35, 41), 17: (12, 13)}, look=.2, think=('low', 'high', 'max'), license=('Mistral 5 Ecosystem Open-Weight License', 'LICENSE.md')),
+    qwen4=dict(name='Qwen4-35B-A3B', repo='mikelou/Qwen4-35B-A3B-HiRound', gb=37, ram=(4, 8), least=3_398_288_704, program=150_000_000, kv=dict(nvfp4=6759, fp16=24576), quality=(80, 92), small=((4, 86), (5, 90)), ssd=2.2, reads={4: (27, 40), 5: (34, 56), 6: (30, 34), 7: (26, 31), 8: (22, 26)}, look=0, i8mm=True, think=('off', 'low', 'high', 'xhigh'), license=None),
+    mistral5=dict(name='Mistral 5 Nano', repo='mikelou/NemoChonk-Nano-95B-A7B-Preview-HiRound', gb=54, ram=(8, 17), least=6_120_000_000, program=150_000_000, kv=dict(nvfp4=2880, fp16=10240), quality=(85, 93), ssd=13, reads={8: (77, 90), 10: (46, 52), 11: (35, 41), 17: (12, 13)}, look=.2, think=('low', 'high', 'max'), license=('Mistral 5 Ecosystem Open-Weight License', 'LICENSE.md')),
 )
+
+
+def number(b): m = re.fullmatch(rb'\s*(\d{1,6})\s*', b); return int(m[1]) if m else None
+
+
+def version():
+    """Which version of pes this is, or None in a copy without the number"""
+    try:
+        with open(os.path.join(ROOT, VERSION), 'rb') as f: return number(f.read(99))
+    except OSError: return None
+
+
+def program(): n = version(); return 'pes' + (f' {n}' if n else '')      # as `pes --version` prints it
 
 
 def name(k): return MODELS[k]['repo'].split('/')[1]

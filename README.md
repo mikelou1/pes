@@ -102,12 +102,13 @@ mistral5  missing        -  -
 ## Run
 
 ```bash
-pes serve qwen4 --ram 6GB
+pes serve qwen4
 ```
 
-**`pes serve` alone shows all settings** and what they mean for the memory:
+**This first shows all settings** and what they mean for the memory:
 
 ```
+  pes 4   Apple M4, 16 GB
 > Model       < Qwen4-35B-A3B >      ready
   Memory      < 6 GB >               9.1 GB can be used now, at most 11.4 GB
   Pictures    < on >                 no extra memory
@@ -119,23 +120,25 @@ pes serve qwen4 --ram 6GB
   Port        < 8000 >               http://127.0.0.1:8000/v1
 
   [||||||||||||||||||||||||||              :         ] 6.0 / 11.4 GB   : now
-  Core 2.4   Experts 2.7   KV cache 0.9   (when the context is full)
+  Core and program 2.5   Experts 2.6   KV cache 0.9   (context full)
 
   up/down row   left/right change   or type a value   Enter start   Esc quit
 ```
 
-The arrow keys stop where a setting is not possible, and it says why. The `:` marks how much memory can be used right now.
+Enter starts it. The arrow keys stop where a setting is not possible, and it says why. The `:` marks how much memory can be used right now.
+
+With an option it starts at once, for example `pes serve qwen4 --ram 6GB`. After the settings, `pes` prints this line with your values for the next time.
 
 **While it runs, the last lines show what goes on**, and a line for every answer stays above them:
 
 ```
   Qwen4-35B-A3B   http://127.0.0.1:8000/v1   reading 75%
-  [||||||||||||||||||||||||||||||||||||||||||||||||||] 6.1 / 6.0 GB
-  Core 2.5   Experts 3.5   KV cache 0.1
-  Writing     48 tokens/s (last)              Reading     628 tokens/s
-  This chat   8,220 of 32,768 tokens
+  [||||||||||||||||||||||||||||||||||||||||||||||||| ] 5.9 / 6.0 GB
+  Core and program 2.4   Experts 3.4   KV cache 0.1
+  Writing     46 tokens/s (last)              Reading     637 tokens/s
+  This chat   8,211 of 32,768 tokens
   Saved chats 0 of 16, 0.0 of 7.9 GB on the SSD
-  From SSD    24 MB per token (normal 30)     guesses right 72%
+  From SSD    27 MB per token (normal 30)     guesses right 74%
 ```
 
 The speeds are those of the last seconds of reading and writing, so pauses do not count. `/stats` has the same numbers for other programs.
@@ -152,7 +155,7 @@ These options work for every model. For the values of `--quality` and `--think` 
 
 | Option | Meaning | Default |
 |---|---|---|
-| `--ram 6GB` | memory for everything together | what is free now, minus a reserve |
+| `--ram 6GB` | memory for everything together, `pes` itself included | what is free now, minus a reserve |
 | `--context 32k` | longest text in tokens | as long as `--ram` allows |
 | `--kv nvfp4` | numbers of the KV cache: `nvfp4` (4.5 bpw) or `fp16` (3.6 times larger) | nvfp4 |
 | `--quality 90` | percent of next tokens that should be the same as in the original; lower is faster | 90, for Qwen4 with 4 GB 86 |

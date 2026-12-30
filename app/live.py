@@ -1,6 +1,6 @@
 """What goes on while `pes serve` runs: the last lines in the terminal, and GET /stats. Nothing is measured or drawn while nothing happens."""
 import atexit, collections, os, queue, signal, threading, time
-import running, section
+import models, running, section
 from section import BOLD, CORE, EXPERTS, KV, PLAIN, SIDE, YELLOW
 
 
@@ -54,7 +54,7 @@ def normal(o, tokens):
 def stats(engine, o, name):
     """Everything as numbers. No text of a conversation"""
     m, now = engine.meter, engine.now; state = 'stopped' if engine.p.poll() is not None else m.state if now else 'paused' if engine.line else 'waiting'; used = running.memory(os.getpid()) + running.memory(engine.p.pid); kv, experts = int(m.kv * 1e6), int(m.experts * 1e6); n = normal(o, m.chat); left = m.of - m.start[1] if m.start else 0
-    return dict(model=name, state=state, progress=round((m.done - m.start[1]) / left, 3) if state == 'reading' and left > 0 else None, waiting=len(engine.line), memory=dict(used=used, limit=getattr(o, 'most', None), core=max(0, used - experts - kv), experts=experts, kv_cache=kv),
+    return dict(version=models.version(), model=name, state=state, progress=round((m.done - m.start[1]) / left, 3) if state == 'reading' and left > 0 else None, waiting=len(engine.line), memory=dict(used=used, limit=getattr(o, 'most', None), core=max(0, used - experts - kv), experts=experts, kv_cache=kv),
         writing=dict(tokens_per_second=m.write and round(m.write, 1), now=state == 'writing'), reading=dict(tokens_per_second=m.read and round(m.read, 1), now=state == 'reading'), chat=dict(tokens=m.chat, limit=o.context), saved=dict(chats=int(m.chats), most=int(m.most), bytes=int(m.saved * 1e6), limit=int(m.room * 1e6)),
         ssd=dict(mb_per_token=m.each and round(m.each, 1), normal=n and n[1]), guesses_right=m.right and round(m.right, 3), total=dict(m.total))
 
@@ -70,7 +70,7 @@ def lines(x, url, width):
         if len(cells) == 2 and max(46, long[0] + 3) + long[1] < width: L.append((rank, cells[0] + [(' ' * max(3, 46 - long[0]), PLAIN)] + cells[1]))
         else: L.extend((rank, q if i == 0 else [('  ', PLAIN)] + q) for i, q in enumerate(cells))
     L.append((0, [(name, BOLD)] + [(place, SIDE)] * (len(name + place + state) < width) + [(state, YELLOW if x['state'] == 'stopped' else PLAIN)]))
-    parts = [('Core', M['core'], CORE, '#'), ('Experts', M['experts'], EXPERTS, '|'), ('KV cache', M['kv_cache'], KV, '=')]; end = f' {gb(used)} / {gb(most)} GB' + '   more than --ram' * over
+    parts = [('Core and program' if width >= 60 else 'Core', M['core'], CORE, '#'), ('Experts', M['experts'], EXPERTS, '|'), ('KV cache', M['kv_cache'], KV, '=')]; end = f' {gb(used)} / {gb(most)} GB' + '   more than --ram' * over
     L.append((0, [('  ', PLAIN)] + section.bar(max(10, min(50, width - len(end) - 6)), max(most, 1), [(b, q, s) for _, b, q, s in parts]) + [(end, YELLOW if over else PLAIN)])); L.append((3, [('  ', PLAIN)] + section.names(parts)))
     add(1, [('  Writing     ', PLAIN)] + speed(w), [('Reading     ', PLAIN)] + speed(r)); add(2, [(f'  This chat   {c["tokens"]:,} of {c["limit"]:,} tokens', PLAIN)], *[[(f'waiting: {x["waiting"]}', PLAIN)]] * bool(x['waiting']))
     L.append((4, [('  Saved chats ' + (f'{k["chats"]} of {k["most"]}, {k["bytes"] / 1e9:.{1 + (0 < k["bytes"] < 1e9)}f} of {gb(k["limit"])} GB on the SSD' if k['limit'] else 'none, because less than 10 GB of the disk are free'), PLAIN)])); s = x['ssd']
