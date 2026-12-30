@@ -1,2 +1,15 @@
 #!/bin/zsh
-exec python3 "${0:A:h}/app/pes.py" "$@"
+# Starts app/pes.py with the first python3 in the PATH. If that one is older than 3.9, made for Intel or broken, the one of the Command Line Tools is used.
+fit() { "$@" -S -c 'import os, sys; sys.exit(sys.version_info < (3, 9) or os.uname()[4] != "arm64")' } < /dev/null &> /dev/null
+
+s=${0:A:h}/app/pes.py; p=(python3)
+if [[ ${${commands[python3]:-/usr/bin/python3}:A} = /usr/bin/python3 ]] || ! fit $p; then      # /usr/bin/python3 only passes on to the one of the tools, and without them it opens a window
+    t=$(xcode-select -p 2> /dev/null) && t+=/usr/bin/python3; p=(/usr/bin/arch -arm64 "$t")
+    if [[ ! -x $t ]] || ! fit $p; then
+        [[ $(sysctl -n hw.optional.arm64 2> /dev/null) = 1 ]] || exec python3 $s "$@"      # another computer: the program itself says so
+        if [[ -x $t ]]; then print -u2 "Not possible: pes needs python3 for Apple chips, 3.9 or newer.\nUpdate the Command Line Tools with Software Update in System Settings, or get\nPython from https://www.python.org/downloads"
+        else print -u2 "Not possible: there is no python3 that pes can use. Apple's tools bring one:\n  xcode-select --install"; fi
+        exit 1
+    fi
+fi
+exec $p $s "$@"
