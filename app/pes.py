@@ -17,7 +17,7 @@ def other():
 
 if __name__ == '__main__' and sys.argv[1:] and not {'-h', '--help'} & set(sys.argv) and other(): sys.exit(color.no('Not possible:', sys.stderr) + f' {other()}')      # before anything else is loaded, because some of it is missing on other systems
 from computer import Refuse
-import connect, models, options, pull, running, section
+import connect, models, options, pull, running
 
 
 def engine(args):
@@ -34,7 +34,9 @@ def model(args):
     rest = args[1:i] + args[i + 1:]
     if {'-h', '--help'} & set(args): return args
     if i >= len(args):
-        if args[0] == 'serve' and section.able() and section.front(): import setup; return ['serve'] + setup.setup(args[1:])
+        if args[0] == 'serve':
+            import section, setup                   # not at the top: on Windows this would fail before it can be said that pes does not run there
+            if section.able() and section.front(): return ['serve'] + setup.setup(args[1:])
         raise Refuse(f'which model? For example: pes {args[0]} qwen4' + (' (pes serve alone shows all settings, but only in a terminal)' if args[0] == 'serve' else ''))
     f, k = models.find(args[i])
     if k and models.state(k) != 'ready' and '--dry-run' not in rest:
