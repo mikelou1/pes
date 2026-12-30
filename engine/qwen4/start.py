@@ -1,5 +1,6 @@
 """pes serve and pes bench for Qwen4: compiles the program, decides what goes where, starts it"""
 import array, json, os, platform, re, subprocess, sys, tempfile
+from check import Check
 from computer import GB, GIB, Refuse, disk_speed, i8mm, mac
 from memory import aim
 from plan import plan, price, settings, show
@@ -67,10 +68,14 @@ def prepare(o):
         if o.quality < models.QUALITY: P['notes'].append(models.why(o.quality, ram))
     if not o.dry_run and ready and not have: missing.append('the PLE table' + (f' in {o.ple}' if o.ple else '') + '. `pes pull qwen4` gets what is missing')
     if o.dry_run: missing = []
-    real = disk_speed(o.model, d['parts'][0]['bytes']) if not o.ssd_limit and P['ssd'] > 0 and not missing else None; ssd = o.ssd_limit / 1e9 if o.ssd_limit else max(.05, min((real or 1e9) / 1e9, 20)); show(m, d, P, f'held to {ssd:g} GB/s' if o.ssd_limit else f'measured {real / 1e9:.1f} GB/s' if real else '')
+    piece, disk, o.check = d['parts'][0]['bytes'], not o.ssd_limit and P['ssd'] > 0 and not missing, None
+    if ready and not o.dry_run and not missing: o.check = Check('qwen4', m, o.model, piece, disk); real = o.check.ssd
+    else: real = disk_speed(o.model, piece) if disk else None
+    ssd = o.ssd_limit / 1e9 if o.ssd_limit else max(.05, min((real or 1e9) / 1e9, 20)); show(m, d, P, f'held to {ssd:g} GB/s' if o.ssd_limit else f'measured {real / 1e9:.1f} GB/s' if real else '')
     if o.dry_run: print('With this memory: ' + aim(price(d, P['base'] + P['levels'][0]['experts'], o.quality)[1], o.quality)); sys.exit()
     if not ready: raise Refuse(f'the program for {d["model"]} is not ready yet. --dry-run shows what would go where.')
     if missing: raise Refuse(f'the model folder is not complete: {", ".join(missing)}')
+    if o.check: o.check.say()
     n = o.cores or max(1, min(16, (os.cpu_count() or 4) - 2)); return d, m, P, ssd, n, build(m, d)
 
 
@@ -99,7 +104,7 @@ def bench(o):
         if p.returncode or not R: os.remove(f); raise Refuse('the program stopped:\n' + ''.join(log[-8:]))
         return R, mem
     f = write_settings(sets); R, mem = go(f, T, o.tokens)
-    a = lambda k: sum(r[k] for r in R) / len(R); t = 1000 / a('ms'); res = dict(model=d['model'], computer=f'{m["cpu"]}, {m["ram_total"] / GIB:.0f} GB', price=mu, ram=used, context=o.context, kv=o.kv, ple=P['ple'], cores=n, ssd_gbs=ssd, ssd_limited=bool(o.ssd_limit), tokens_per_second=t, top1=a('top1') if 'top1' in R[0] else None, memory_peak=mem, mb_read_per_token=a('mb'), texts=R)
+    a = lambda k: sum(r[k] for r in R) / len(R); t = 1000 / a('ms'); res = dict(model=d['model'], computer=f'{m["cpu"]}, {m["ram_total"] / GIB:.0f} GB', price=mu, ram=used, context=o.context, kv=o.kv, ple=P['ple'], cores=n, **({**o.check.json(), 'ssd_gbs': ssd} if o.check else {'ssd_gbs': ssd}), ssd_limited=bool(o.ssd_limit), tokens_per_second=t, top1=a('top1') if 'top1' in R[0] else None, memory_peak=mem, mb_read_per_token=a('mb'), texts=R)
     print(f'\n{t:.1f} tokens/s' + (f' at {res["top1"]:.1f}% top-1' if res['top1'] else '') + f'   memory {mem / GB:.2f} GB   {a("mb"):.0f} MB read per token\nper token: {a("core") + a("head") + a("rows") + a("policy"):.1f} ms core, {a("experts"):.1f} ms experts, {a("guess"):.1f} ms guesses, {a("wait"):.1f} ms waiting for the SSD')
     res['prompt'] = []
     for card in [1, 0] if P['card'] else [0]:

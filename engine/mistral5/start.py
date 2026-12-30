@@ -1,6 +1,7 @@
 """pes serve and pes bench for Mistral 5 Nano: compiles the program, decides what goes where, starts it"""
 import array, json, os, platform, subprocess, sys, tempfile
-from computer import GB, Refuse, disk_speed, mac
+from check import Check
+from computer import GB, Refuse, mac
 from memory import aim
 from plan import budget, price
 import models, options
@@ -25,10 +26,10 @@ def prepare(o):
     q = price(d, experts, o.quality)[1]
     if o.dry_run: print(f'\nWith this memory: {aim(q, o.quality)}' if q else ''); sys.exit()
     if missing: raise Refuse(f'the model folder is not complete: {", ".join(missing[:6])}')
-    ssd = min(max(disk_speed(o.model, d['parts'][0]['bytes']) or 1e9, 2e8), 2e10) / 1e9; faster = min(max(ssd / d.get('price_ssd', 2.2), .2), 6)      # the prices were found for one speed of the SSD; a faster one brings more in a millisecond
+    o.check = Check('mistral5', m, o.model, d['parts'][0]['bytes']); ssd = min(max(o.check.ssd or 1e9, 2e8), 2e10) / 1e9; faster = min(max(ssd / d.get('price_ssd', 2.2), .2), 6)      # the prices were found for one speed of the SSD; a faster one brings more in a millisecond
     low = min(experts, d['least_expert_bytes']); table = {}                   # a long text takes memory from the experts, and with less memory the same quality has another price
     for i in range(9): e = low + (experts - low) * i / 8; table[f'gb{i}'], table[f'price{i}'] = e / GB, price(d, e, o.quality)[0] * faster
-    print(f'SSD        {ssd:.1f} GB/s, read when needed\n' + (f'With this memory: {aim(q, o.quality)}\n' if q else ''), flush=True)
+    print(f'SSD        {ssd:.1f} GB/s, read when needed\n' + (f'With this memory: {aim(q, o.quality)}' if q else ''), flush=True); o.check.say(); print(flush=True)
     return d, dict(ram_gb=r / GB, price=table['price8'], mbms=ssd * 1000, draft=int(not o.no_draft), kv4=int(o.kv == 'nvfp4'), chunk=512, **table), q, build()      # chunk: tokens of a prompt that are calculated at once. The experts are read once for up to 8,192 tokens
 
 
@@ -54,7 +55,7 @@ def bench(o):
     finally: [os.path.exists(x) and os.remove(x) for x in [f, f + '.out'] + ask]
     print('\n' + (f'{1000 * new / ms:.1f} tokens/s' if ms else '') + (' at ' if ms and hits else '') + (f'{sum(hits) / len(hits):.1f}% top-1' if hits else '') + f', {peak:.1f} GB of memory at most')
     if o.json:
-        with open(o.json, 'w') as h: json.dump(dict(tokens_per_second=1000 * new / ms if ms else None, top1=sum(hits) / len(hits) if hits else None, peak_gb=peak, settings=s), h, indent=1)
+        with open(o.json, 'w') as h: json.dump(dict(tokens_per_second=1000 * new / ms if ms else None, top1=sum(hits) / len(hits) if hits else None, peak_gb=peak, **o.check.json(), settings=s), h, indent=1)
 
 
 # ---------------------------------------------------------------- pes serve

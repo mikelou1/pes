@@ -149,6 +149,8 @@ pes stop
 
 If several are running, it asks which one, or takes the one you name with `--port 8000`. It only stops what `pes` started.
 
+**Speed check:** before it loads the model, `pes` measures the SSD and the RAM, which takes about a second. If one is much slower than at earlier starts, it measures again and then warns you. It names a reason only if it finds one: an external or network drive, a Time Machine backup, a full SSD, Low Power Mode, swapping or heat. It changes nothing and starts anyway.
+
 ## OpenCode and other programs
 
 Start `pes serve`, then OpenCode. The model is in its list without any setting, because `pes` also answers at the address where OpenCode looks for LM Studio (port 1234, if it is free). It learns from there how long a text can be, and that tools and pictures work.
@@ -169,7 +171,7 @@ PNG, JPEG, WebP, HEIC and GIF (first image) work. Addresses on the web are refus
 
 ## Measure it yourself
 
-`pes bench qwen4 --ram 6GB` measures the speed and the agreement with the original model on your Mac. Close other programs while it runs.
+`pes bench qwen4 --ram 6GB` measures the speed and the agreement with the original model on your Mac. Close other programs while it runs. `--json results.json` saves the results, with the speed of your SSD and RAM.
 
 ## Technical details
 

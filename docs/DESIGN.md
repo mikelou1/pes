@@ -113,6 +113,7 @@ The parts of an expert lie next to each other, so any run of parts is a single r
 | `app/web.py` | the OpenAI-compatible addresses and tool calls | nothing |
 | `app/update.py`, `version.txt` | the notice about a newer version, and the number of this one | nothing |
 | `app/running.py` | `pes stop`, and the notes about what is running | the system |
+| `app/check.py` | the speed check before a start, and what could make a computer slow | the system |
 | `app/color.py` | the five colors, only in a terminal | nothing |
 | `engine/shared/keep.h` | saves conversations on the SSD, so only what is new is read | nothing |
 | `models/<name>/pes.json` | sizes, bpw and quality table of a model | the model |
@@ -161,6 +162,10 @@ A new system needs its own function in `app/computer.py` that returns the same f
 
 In `engine/qwen4/`, fill the functions in `gpu/gpu.h` as `metal.mm` does. The steps in `gpu/steps.h` are shared.
 
+### The speed check
+
+`app/check.py` compares the SSD and the RAM with the last eight starts on this computer, which are in `~/.pes/.speeds.json`. Below 70% of what is usual it measures again, and if that is slow too, it warns. For the RAM of a chip in `HEALTHY` there is also a number from a Mac where nothing else ran. For now that is only the M4: 110 GB/s, measured 20 times with `ram_speed` (108.7 to 109.6), where Apple states 120. To add a chip, measure it the same way. `ssd` in `app/models.py` is the speed of the SSD that the published numbers of a model were measured with.
+
 ## Tests
 
 - `tests/test_api.py`: 18 checks of a running server
@@ -170,6 +175,7 @@ In `engine/qwen4/`, fill the functions in `gpu/gpu.h` as `metal.mm` does. The st
 - `tests/test_keep.cpp`, `test_keep.py`: saved conversations, with a toy model and with a running server
 - `tests/test_pull.py`, `test_ask.py`, `test_install.sh`, `test_update.py`: download, questions, installation and the notice about a newer version, nothing outside a temporary folder changes
 - `tests/test_stop.py`: `pes stop` with real processes and a stand-in for the engine
+- `tests/test_check.py`: the speed check with made-up speeds and causes
 - `tests/test_color.py`: the same text with and without color
 - `tests/test_pes.py`: the memory plan on 20,000 made-up computers
 - `tests/test_kernels.cpp`: every matrix loop against a slow version
