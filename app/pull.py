@@ -9,10 +9,10 @@ PIECE, LINES, TRIES = 32 << 20, 8, 7            # bytes of a request, requests a
 def site(): return (os.environ.get('HF_ENDPOINT') or 'https://huggingface.co').rstrip('/')
 
 
-def opened(url, head=None):
+def opened(url, head=None, wait=30):
     c = ssl.create_default_context()
     if not c.cert_store_stats()['x509_ca'] and os.path.exists('/etc/ssl/cert.pem'): c.load_verify_locations('/etc/ssl/cert.pem')      # some versions of Python for the Mac come without certificates
-    return u.urlopen(u.Request(url, headers=head or {}), timeout=30, context=c)
+    return u.urlopen(u.Request(url, headers=head or {}), timeout=wait, context=c)
 
 
 def listing(repo):

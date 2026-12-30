@@ -109,6 +109,8 @@ Tell the user the address, how to start `pes` again, and which model and `--ram`
 
 ## Update or remove
 
+`pes serve` says "This version of pes is outdated" when a newer one is out, and shows the command for this copy. Tell the user, and ask before you stop `pes` and update it. A copy without the file `app/version.txt` is too old for this notice. `PES_UPDATE_CHECK=0` turns off the question to GitHub, which is asked at most once a day.
+
 ```bash
 git -C ~/pes pull && ~/pes/install.sh
 ```
@@ -121,4 +123,6 @@ This removes only the command. The program and the models stay in `~/pes`. Delet
 
 ## If you change the code
 
-How it works is in [docs/DESIGN.md](docs/DESIGN.md). These tests need no model: `tests/test_pes.py`, `tests/test_ask.py`, `tests/test_pull.py` and `tests/test_install.sh`.
+How it works is in [docs/DESIGN.md](docs/DESIGN.md). These tests need no model: `tests/test_pes.py`, `tests/test_ask.py`, `tests/test_pull.py`, `tests/test_update.py` and `tests/test_install.sh`.
+
+When the program changes (`app/`, `engine/`, `pes` or `install.sh`), raise the number in `app/version.txt` by one in the same push. Everyone with a lower number then sees the notice, so do not raise it for pages, charts or tests.

@@ -111,6 +111,7 @@ The parts of an expert lie next to each other, so any run of parts is a single r
 | `app/models.py`, `options.py` | names, sizes and defaults of all models, the options of the commands | nothing |
 | `app/pull.py`, `ask.py`, `install.sh` | download, the questions of `pes serve`, the command `pes` | nothing |
 | `app/web.py` | the OpenAI-compatible addresses and tool calls | nothing |
+| `app/update.py`, `version.txt` | the notice about a newer version, and the number of this one | nothing |
 | `engine/shared/keep.h` | saves conversations on the SSD, so only what is new is read | nothing |
 | `models/<name>/pes.json` | sizes, bpw and quality table of a model | the model |
 
@@ -165,7 +166,7 @@ In `engine/qwen4/`, fill the functions in `gpu/gpu.h` as `metal.mm` does. The st
 - `tests/test_prompt.py`: long prompts, follow-up questions, hanging up. With `long`, one text of about 14,500 tokens with 12 facts, for a server with `--no-gpu`
 - `tests/test_web.py`, `test_tools.py`: the addresses and tool calls, without a model in memory
 - `tests/test_keep.cpp`, `test_keep.py`: saved conversations, with a toy model and with a running server
-- `tests/test_pull.py`, `test_ask.py`, `test_install.sh`: download, questions and installation, nothing outside a temporary folder changes
+- `tests/test_pull.py`, `test_ask.py`, `test_install.sh`, `test_update.py`: download, questions, installation and the notice about a newer version, nothing outside a temporary folder changes
 - `tests/test_pes.py`: the memory plan on 20,000 made-up computers
 - `tests/test_kernels.cpp`: every matrix loop against a slow version
 - `tests/test_unit.cpp`: the loops for the matrix unit of the M4 and newer against the normal ones

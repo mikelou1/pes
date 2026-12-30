@@ -2,6 +2,7 @@
 What differs between models (chat format, tool calls, thinking) is in the tokens.py of the model, here called `form`."""
 import collections, http.server, json, os, random, select, signal, socket, subprocess, sys, threading, time, uuid
 from computer import Refuse
+import update
 
 LMSTUDIO = 1234                                    # programs such as OpenCode look for LM Studio at this port, and ask it for context, tools and pictures
 
@@ -285,12 +286,13 @@ def serve(o, d, form, engine, ready):
     if o.port != LMSTUDIO:
         try: second = None if used(LMSTUDIO) else S(('127.0.0.1', LMSTUDIO), H)
         except OSError: pass
-    signal.signal(signal.SIGTERM, signal.default_int_handler); engine = engine()
+    signal.signal(signal.SIGTERM, signal.default_int_handler); outdated = update.start(); engine = engine()
     if engine.reads: print(f'Prompts are read by {engine.reads}')
     print(f'Ready at http://{o.host}:{o.port}/v1   ({ready})', flush=True)
     if second: threading.Thread(target=second.serve_forever, daemon=True).start()
     print('OpenCode and other programs that look for LM Studio find it by themselves.' if second or o.port == LMSTUDIO else f'Port {LMSTUDIO} is in use (LM Studio?), so programs that look for LM Studio will not find pes.', flush=True)
     if o.host not in ('127.0.0.1', 'localhost', '::1'): print('Everyone who can reach this address can use it: there is no password.', flush=True)
+    if note := outdated(): print(note + '\n', flush=True)
     try: web.serve_forever()
     except KeyboardInterrupt: print('\nstopped')
     finally: engine.p.stdin.close(); engine.p.terminate(); engine.p.wait()

@@ -6,6 +6,7 @@ tests/test_kernels
 tests/test_cache
 tests/test_unit
 *.new
+.newest
 models/*
 !models/Qwen4-35B-A3B-HiRound/
 models/Qwen4-35B-A3B-HiRound/*

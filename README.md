@@ -78,6 +78,8 @@ git clone https://github.com/mikelou1/pes && cd pes && ./install.sh
 
 `install.sh` makes `pes` a command by setting a link to this folder. It needs no `sudo`, and `./install.sh --uninstall` removes the link. Without it, write `./pes` instead of `pes`.
 
+**Updates:** When a newer version is out, `pes serve` says so and shows the command that updates your copy. For this it asks GitHub for the newest version number, at most once a day. The request says nothing about you, your Mac or the model, and `PES_UPDATE_CHECK=0` turns it off. A copy without the file `app/version.txt` is too old to tell you, so run `git pull` in its folder once.
+
 Then get a model:
 
 ```bash
