@@ -106,13 +106,23 @@ This is about the [chart with normal quantizations](../Qwen4-35B.md#what-90-mean
 
 ## NemoChonk-Nano
 
-MacBook Pro M5 Max with 48 GB, macOS 26.5, where `pes` was limited to 8, 10, 11 and 17 GB. The numbers are on the [page of the model](../NemoChonk-Nano.md#what-speed-to-expect).
+MacBook Pro M5 Max with 48 GB, macOS 26.5, where `pes` was limited to 8, 10, 11 and 17 GB. The numbers at the default `--quality 90`:
+
+| Memory for the model | 8 GB | 10 GB | 11 GB | 17 GB |
+|---|---|---|---|---|
+| Tokens per second | **89.5** | **106.5** | **113.2** | **130.4** |
+| Tokens per second, on code only | 95.1 | 108.6 | 125.8 | 146.8 |
+| Same next token as the original model | **90.0%** | **90.2%** | **89.9%** | **90.3%** |
+| Seconds to read 1,000 tokens | 1.6 | 1.4 | 1.3 | 0.8 |
+| GB really used | 7.9 | 9.9 | 10.9 | 16.9 |
+
+The other settings of `--quality` and the long texts are on the [page of the model](../NemoChonk-Nano.md#what-speed-to-expect).
 
 - The SSD of this Mac reads 13 GB/s, several times faster than in most Macs. With a slower SSD, `pes` is slower and more memory helps more. On a Mac with 16 GB it had only short tests (Mac mini M4, 8 GB for the model, answers of 64 to 77 tokens): 18.5 to 20.2 tokens per second, and 90.1% on one text.
-- The speeds on short questions are the average of two runs, which differed by up to 9%.
+- The speeds on short questions are the average of two runs, which differed by up to 9%. Two more runs on the same questions, made together with the long texts, gave 91.9, 107.1, 113.4 and 130.5 tokens per second.
 - `pes` guesses tokens ahead with the draft model DFlash2.
-- Same next token: eight web texts of 1,024 tokens.
-- Long texts: a new conversation for every length, first the text, then the same eight questions. Every case ran at least twice. The writing speeds of these runs differed by up to 12%, the reading speeds by up to 50%.
+- Same next token: eight web texts of 1,024 tokens. The three precisions in the [chart of what 90% means](../NemoChonk-Nano.md#what-90-means): 48 web texts, with every expert at the same precision.
+- Long texts: a new conversation for every length, first the text, then the same eight questions. Every case ran at least twice. The writing speeds of these runs differed by up to 12%, the reading speeds by up to 50%. MB read from the SSD per token, after a short question → after 128,000 tokens, with 8, 10, 11 and 17 GB: 77 → 90, 46 → 52, 35 → 41, 12.4 → 12.5.
 
 ## On your own Mac
 
