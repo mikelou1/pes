@@ -50,6 +50,7 @@ def show(m, d, P, speed):
         t = sum(b for _, b in l['fixed']) + l['experts']; most = P['base'] + P['pool'] if l is P['levels'][0] else t; print(f'{l["name"]:28}{f(t)}   (' + (f'{most / GB:.1f} GB with the longest text, ' if most > t + GB // 20 else '') + f'limit {l["limit"] / GB:.1f} GB)')
         for n, b in l['fixed'] + [('Experts', l['experts'])]: print(f'  {n:26}{f(b)}' + (P['grows'] if n.startswith('KV') else f'   {b / P["whole"]:.0%} of all experts' + (f', {P["long"] / P["whole"]:.0%} with the longest text' if l is P['levels'][0] and round(100 * P['long'] / P['whole']) < round(100 * b / P['whole']) else '') if n == 'Experts' else ''))
     print(f'{"SSD, read when needed":28}{f(P["ssd"])}   {speed}' if P['ssd'] > 0 else 'Everything fits. Nothing is read from the SSD while it runs.')
+    if P.get('tip'): print(P['tip'])
     if P.get('ple'): print(f'{"PLE table, on the SSD":28}{P["ple"].replace("bpw", " bpw"):>9}')
     for n in P['notes']: print(f'\nNote: {n}')
     print(flush=True)

@@ -28,7 +28,7 @@ def prepare(o):
     ssd = min(max(disk_speed(o.model, d['parts'][0]['bytes']) or 1e9, 2e8), 2e10) / 1e9; faster = min(max(ssd / d.get('price_ssd', 2.2), .2), 6)      # the prices were found for one speed of the SSD; a faster one brings more in a millisecond
     low = min(experts, d['least_expert_bytes']); table = {}                   # a long text takes memory from the experts, and with less memory the same quality has another price
     for i in range(9): e = low + (experts - low) * i / 8; table[f'gb{i}'], table[f'price{i}'] = e / GB, price(d, e, o.quality)[0] * faster
-    print(f'SSD        {ssd:.1f} GB/s, read when needed\n' + (f'With this memory: {aim(q, o.quality)}\n' if q else ''), flush=True)
+    speed, tip = models.ssd('mistral5', ssd); print(f'SSD        read when needed, {speed}\n' + (tip + '\n' if tip else '') + (f'With this memory: {aim(q, o.quality)}\n' if q else ''), flush=True); o.normal = models.normal('mistral5', r, o, ssd)
     return d, dict(ram_gb=r / GB, price=table['price8'], mbms=ssd * 1000, draft=int(not o.no_draft), kv4=int(o.kv == 'nvfp4'), chunk=512, **table), q, build()      # chunk: tokens of a prompt that are calculated at once. The experts are read once for up to 8,192 tokens
 
 
@@ -38,7 +38,7 @@ def write_settings(s): f = tempfile.NamedTemporaryFile('w', suffix='.txt', prefi
 # ---------------------------------------------------------------- pes bench
 
 def bench(o):
-    d, s, q, exe = prepare(o); s['context'] = o.context; f = write_settings(s); B = os.path.join(o.model, 'bench'); T = json.load(open(os.path.join(B, 'questions.json')))[:o.texts]; new = ms = peak = 0; hits = []; ask = [f'{f}.{i}' for i in range(len(T))]
+    d, s, q, exe = prepare(o); s['context'] = o.context; f = write_settings(s); B = os.path.join(o.model, 'bench'); T = json.load(open(os.path.join(B, 'questions.json')))[:o.texts]; new = ms = peak = mb = 0; hits = []; ask = [f'{f}.{i}' for i in range(len(T))]
     def lines(*x):
         nonlocal peak; err = tempfile.TemporaryFile('w+'); p = subprocess.Popen([exe, *map(str, x)], stdout=subprocess.PIPE, stderr=err, text=True)
         for l in p.stdout:
@@ -49,12 +49,12 @@ def bench(o):
     try:
         for g, x in zip(ask, T):
             with open(g, 'wb') as h: array.array('i', x['ids']).tofile(h)
-        for i, r in enumerate(lines('run', o.model, f, o.tokens, f + '.out', *ask) if ask else []): new += r['new']; ms += r['ms']; print(f'  question {i + 1}   {r["tokens_per_second"]:5.1f} tokens/s   {r["right"]} of {r["guesses"]} guesses right in {r["steps"]} steps   {r["mb_per_token"]:.0f} MB read per token', flush=True)
+        for i, r in enumerate(lines('run', o.model, f, o.tokens, f + '.out', *ask) if ask else []): new += r['new']; ms += r['ms']; each = r['mb_per_token'] * (r['prompt'] + r['new']); mb += each; print(f'  question {i + 1}   {r["tokens_per_second"]:5.1f} tokens/s   {r["right"]} of {r["guesses"]} guesses right in {r["steps"]} steps   {each / max(1, r["new"]):.0f} MB read per token', flush=True)
         for i, r in enumerate(lines('top1', o.model, f, *[os.path.join(B, f'{k}_{i}.bin') for i in range(o.top1) for k in ('txt', 'ref')]) if o.top1 else []): hits.append(r['top1']); print(f'  text {i + 1:2}   top-1 {r["top1"]:.1f}%', flush=True)
     finally: [os.path.exists(x) and os.remove(x) for x in [f, f + '.out'] + ask]
-    print('\n' + (f'{1000 * new / ms:.1f} tokens/s' if ms else '') + (' at ' if ms and hits else '') + (f'{sum(hits) / len(hits):.1f}% top-1' if hits else '') + f', {peak:.1f} GB of memory at most')
+    print('\n' + (f'{1000 * new / ms:.1f} tokens/s' if ms else '') + (' at ' if ms and hits else '') + (f'{sum(hits) / len(hits):.1f}% top-1' if hits else '') + f', {peak:.1f} GB of memory at most' + (f', {mb / new:.0f} MB read per token' + (f' (normal with {o.normal[0]} GB: {o.normal[1]})' if o.normal else '') if new else ''))
     if o.json:
-        with open(o.json, 'w') as h: json.dump(dict(tokens_per_second=1000 * new / ms if ms else None, top1=sum(hits) / len(hits) if hits else None, peak_gb=peak, settings=s), h, indent=1)
+        with open(o.json, 'w') as h: json.dump(dict(tokens_per_second=1000 * new / ms if ms else None, top1=sum(hits) / len(hits) if hits else None, peak_gb=peak, mb_read_per_token=mb / new if new else None, settings=s), h, indent=1)
 
 
 # ---------------------------------------------------------------- pes serve

@@ -7,9 +7,10 @@ PLACES = list(dict.fromkeys(os.path.abspath(os.path.expanduser(p)) for p in (os.
 LONGEST, QUALITY = 1 << 20, 90                  # tokens, and the default of --quality: the same for all models so far
 
 # gb: size of the download   ram: memory it was measured with, in GB   least: bytes it needs besides the KV cache   kv: bytes of the KV cache per token   think: from least to most, the last one is the default   i8mm: it calculates on the processor and needs an M2 or newer   small: (GB, --quality) where less memory makes 90 too slow, in between a straight line
+# ssd: GB/s of the SSD that the published speeds were measured with   reads: GB of memory -> MB read from it per token of an answer, after a short question and after 128,000 tokens (docs/MEASUREMENTS.md)
 MODELS = dict(
-    qwen4=dict(name='Qwen4-35B-A3B', repo='mikelou/Qwen4-35B-A3B-HiRound', gb=37, ram=(4, 8), least=3_248_288_704, kv=dict(nvfp4=6759, fp16=24576), quality=(80, 92), small=((4, 86), (5, 90)), i8mm=True, think=('off', 'low', 'high', 'xhigh'), license=None),
-    mistral5=dict(name='Mistral 5 Nano', repo='mikelou/NemoChonk-Nano-95B-A7B-Preview-HiRound', gb=54, ram=(8, 17), least=5_970_000_000, kv=dict(nvfp4=2880, fp16=10240), quality=(85, 93), think=('low', 'high', 'max'), license=('Mistral 5 Ecosystem Open-Weight License', 'LICENSE.md')),
+    qwen4=dict(name='Qwen4-35B-A3B', repo='mikelou/Qwen4-35B-A3B-HiRound', gb=37, ram=(4, 8), least=3_248_288_704, kv=dict(nvfp4=6759, fp16=24576), quality=(80, 92), small=((4, 86), (5, 90)), ssd=2.2, reads={4: (27, 40), 5: (34, 56), 6: (30, 34), 7: (26, 31), 8: (22, 26)}, i8mm=True, think=('off', 'low', 'high', 'xhigh'), license=None),
+    mistral5=dict(name='Mistral 5 Nano', repo='mikelou/NemoChonk-Nano-95B-A7B-Preview-HiRound', gb=54, ram=(8, 17), least=5_970_000_000, kv=dict(nvfp4=2880, fp16=10240), quality=(85, 93), ssd=13, reads={8: (77, 90), 10: (46, 52), 11: (35, 41), 17: (12, 13)}, think=('low', 'high', 'max'), license=('Mistral 5 Ecosystem Open-Weight License', 'LICENSE.md')),
 )
 
 
@@ -66,6 +67,17 @@ def quality(k, ram):
 
 
 def why(q, ram): return f'With {ram / GB:.1f} GB the aim is {q}% top-1. --quality {QUALITY} is slower and closer to the original model.'
+
+
+def ssd(k, speed):
+    """The measured speed next to the one behind the published numbers, and what to try when it is less than half of it"""
+    n = MODELS[k]['ssd']; return f'measured {speed:.1f} GB/s ({n:g} GB/s for the published speeds)', '' if speed >= n / 2 else 'Tip: with a slow SSD, answers get faster with more memory (--ram), a lower --quality, or the model on the built-in SSD instead of an external drive.'
+
+
+def normal(k, ram, o, speed):
+    """What the SSD should have to deliver: (GB of the measurement, MB per token after a short question, after 128,000 tokens), or None for settings without a measurement. A much slower or faster SSD is none either, because then other experts are worth reading."""
+    M = MODELS[k]; g = min(M['reads'], key=lambda g: abs(g - ram / GB))
+    return (g, *M['reads'][g]) if min(M['reads']) - .5 <= ram / GB <= max(M['reads']) + .5 and o.quality == quality(k, ram) and o.kv == 'nvfp4' and not getattr(o, 'no_draft', False) and not getattr(o, 'ssd_limit', None) and .5 <= speed / M['ssd'] <= 2 else None
 
 
 def longest(k, ram, kv): return min(LONGEST, max(0, int((ram - MODELS[k]['least']) // MODELS[k]['kv'][kv])) // 1024 * 1024)      # the longest text this memory has room for

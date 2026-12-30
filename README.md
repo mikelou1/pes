@@ -65,7 +65,7 @@ DeepSeek-V4.1-Flash on a PC with an NVIDIA card is planned. Its [files and resul
 ## What you need
 
 - A Mac with an Apple chip. For Qwen4 it must be an M2 or newer, or a MacBook Neo.
-- Free space on the SSD: 50 GB for Qwen4, 65 GB for Mistral. 10 GB of that stay free after the download
+- Free space on the SSD: 50 GB for Qwen4, 65 GB for Mistral (10 GB of it stay free after the download)
 - Python 3.9 or newer and the Command Line Tools of Xcode (`xcode-select --install`)
 
 A quarter of the RAM always stays free for macOS and other programs, and macOS lets the GPU use about two thirds of it. That is why a Mac with 8 GB can give a model up to 5.7 GB, and one with 16 GB up to 11.4 GB. If you ask for more, `pes` refuses.
