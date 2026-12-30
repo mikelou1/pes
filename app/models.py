@@ -142,7 +142,7 @@ def pace(k, ram, q):
 def slow(k, ram, q, most=0):
     """A warning if this quality takes much longer than a lower one, because only few experts fit into this memory. most: the largest memory here"""
     S = MODELS[k]['speeds']; ram = max(ram, min(S) * GB); q = min(q, max(S[max(g for g in S if g * GB <= ram)])); own, low = pace(k, ram, q), pace(k, ram, 86)
-    if not own or not low or own / low > .67: return ''
+    if not own or not low or own / low > .68: return ''
     more = pace(k, ram + GB, q) if ram + GB <= most else None; x = lambda f: f'{round(f * 20) / 20:g}x'
     return f'{q:g}% is slow with {round(ram / GB, 1):g} GB. 86% is {x(low / own)} as fast' + (f', and {q:g}% with {round(ram / GB + 1, 1):g} GB {x(more / own)}.' if more else '.')
 
