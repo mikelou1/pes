@@ -1,7 +1,7 @@
 """Says when a newer version of pes is published. Only `pes serve` uses it. It never changes the program, and the start never waits for it.
 The version is the number in app/version.txt. It goes up when the program changes, not with new pages or charts."""
 import atexit, ctypes, json, os, re, shlex, signal, subprocess, tempfile, threading, time, urllib.error
-import pull
+import color, pull
 from models import ROOT
 
 RAW, GIT, PAGE = 'https://raw.githubusercontent.com/mikelou1/pes/main/', 'https://github.com/mikelou1/pes.git', 'https://github.com/mikelou1/pes'
@@ -45,8 +45,8 @@ def ours():
 
 def how():
     """How to update this copy, depending on how it was installed"""
-    if cloned(): return f'To update, stop pes and run:\n  git -C {shlex.quote(ROOT)} pull'
-    if os.path.realpath(os.environ.get('PES_HOME') or os.path.expanduser('~/.pes')) == os.path.realpath(ROOT): return f'To update, stop pes and run:\n  curl -fsSL {RAW}install.sh | sh'
+    if cloned(): return 'To update, stop pes and run:\n  ' + color.copy(f'git -C {shlex.quote(ROOT)} pull')
+    if os.path.realpath(os.environ.get('PES_HOME') or os.path.expanduser('~/.pes')) == os.path.realpath(ROOT): return 'To update, stop pes and run:\n  ' + color.copy(f'curl -fsSL {RAW}install.sh | sh')
     return f'Get the newest one at {PAGE}'
 
 
@@ -96,6 +96,6 @@ def start():
         if closed and cloned(): n = private()
         if n: newest = n; remember(n)
 
-    def notice(): return f'\nThis version of pes is outdated. You have version {here}, the newest is {newest}. {how()}' if newest > here and ours() else ''
+    def notice(): return '\n' + color.warning('This version of pes is outdated.') + f' You have version {here}, the newest is {newest}. {how()}' if newest > here and ours() else ''
     if not 0 <= time.time() - asked < DAY: threading.Thread(target=ask, daemon=True).start()
     return notice

@@ -130,6 +130,6 @@ After an update, run `pes pull` for the model again. It checks the files and dow
 
 ## If you change the code
 
-How it works is in [docs/DESIGN.md](docs/DESIGN.md). These tests need no model: `tests/test_pes.py`, `tests/test_ask.py`, `tests/test_pull.py`, `tests/test_update.py` and `tests/test_install.sh`.
+How it works is in [docs/DESIGN.md](docs/DESIGN.md). These tests need no model: `tests/test_pes.py`, `tests/test_ask.py`, `tests/test_pull.py`, `tests/test_update.py`, `tests/test_color.py` and `tests/test_install.sh`.
 
 When the program changes (`app/`, `engine/`, `pes` or `install.sh`), raise the number in `app/version.txt` by one in the same push. Everyone with a lower number then sees the notice, so do not raise it for pages, charts or tests.

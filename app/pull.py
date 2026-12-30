@@ -1,6 +1,6 @@
 """pes pull: downloads a model, continues after an interruption, and checks every file at the end. Needs no other program."""
 import array, concurrent.futures as cf, fcntl, hashlib, json, os, shutil, ssl, sys, threading, time, urllib.error, urllib.request as u
-import models
+import color, models
 from computer import GB, Refuse
 
 PIECE, LINES, TRIES = 32 << 20, 8, 7            # bytes of a request, requests at once, tries per piece
@@ -157,7 +157,7 @@ def pull(k, asked=True, accept=False, found=None):
         if need: raise Refuse((str(e) if isinstance(e, Refuse) else 'stopped.') + f' What is there is kept, `pes pull {k}` continues.')
         raise
     finally: lock.close(); os.path.exists(lock.name) and os.remove(lock.name)
-    print(f'{M["name"]} is complete: {d}')
+    print(color.ready(f'{M["name"]} is complete:') + f' {d}')
 
 
 def parts(tmp):
@@ -170,14 +170,17 @@ def parts(tmp):
 
 def table():
     print(f'{"":2}{"Name":11}{"Model":17}{"Download":11}{"Memory":13}')
-    for k, M in models.MODELS.items(): s = models.state(k); print(f'  {k:11}{M["name"]:17}{M["gb"]:>2} GB      {M["ram"][0]} to {M["ram"][1]} GB'.ljust(54) + {'ready': 'ready, ' + models.folder(k), 'part': f'not complete, `pes pull {k}` continues'}.get(s, models.chip(k) and 'this Mac cannot run it, it ' + models.chip(k) or f'pes pull {k}'))
+    for k, M in models.MODELS.items(): s = models.state(k); print(f'  {k:11}{M["name"]:17}{M["gb"]:>2} GB      {M["ram"][0]} to {M["ram"][1]} GB'.ljust(54) + {'ready': color.ready('ready') + ', ' + models.folder(k), 'part': f'not complete, `pes pull {k}` continues'}.get(s, models.chip(k) and 'this Mac cannot run it, it ' + models.chip(k) or f'pes pull {k}'))
 
 
 def list_(args):
     """One line per model: name, ready / partly / missing, size on the SSD, folder"""
     import argparse
     argparse.ArgumentParser(prog='pes list', description='Lists the models: name, state (ready, partly = download not complete, missing = not here), size on the SSD, folder.').parse_args(args)
-    for k in models.MODELS: s, f = models.found(k); print(f'{k:10}' + (f'{"ready" if s == "ready" else "partly":9}{f"{models.size(f) / GB:.1f}GB":>7}  {f}' if s else f'{"missing":9}{"-":>7}  -'))
+    for k in models.MODELS:
+        s, f = models.found(k)
+        if not s: print(color.side(f'{k:10}{"missing":9}{"-":>7}  -')); continue
+        s = 'ready' if s == 'ready' else 'partly'; print(f'{k:10}' + (color.warning if s == 'partly' else color.ready)(s) + ' ' * (9 - len(s)) + f'{f"{models.size(f) / GB:.1f}GB":>7}  ' + color.side(f))
 
 
 def main(args):
@@ -185,4 +188,4 @@ def main(args):
     a = argparse.ArgumentParser(prog='pes pull', description='Downloads a model and checks it. Without a name: lists the models.'); a.add_argument('model', nargs='?', help=models.names()); a.add_argument('--accept-license', action='store_true', help='you have read and accept the license of the model'); o = a.parse_args(args)
     if not o.model: return table()
     if o.model not in models.MODELS: raise Refuse(f'there is no model "{o.model}" to download. Write {models.names()}.')
-    pull(o.model, accept=o.accept_license); print(f'Start it with: pes serve {o.model}')
+    pull(o.model, accept=o.accept_license); print('Start it with: ' + color.copy(f'pes serve {o.model}'))

@@ -5,7 +5,7 @@ serve and bench first decide what goes into memory and what stays on the SSD, sh
 Needs only Python and the Command Line Tools of Xcode. 1 GB = 1,000,000,000 bytes."""
 import json, os, re, sys
 from computer import Refuse
-import models, options, pull
+import color, models, options, pull
 
 
 def engine(args):
@@ -38,9 +38,9 @@ def main():
         if args[:1] == ['list']: return pull.list_(args[1:])
         if args and args[0] in ('serve', 'bench'):
             args = model(args)
-            if len(args) > 1 and models.foreign(args[1]): print(f'The settings of this model are from another version of pes. Update pes, then run: pes pull {models.find(args[1])[1] or "MODEL"}', flush=True)
+            if len(args) > 1 and models.foreign(args[1]): print(color.warning('The settings of this model are from another version of pes.') + ' Update pes, then run: ' + color.copy(f'pes pull {models.find(args[1])[1] or "MODEL"}'), flush=True)
         engine(args).main(args, __doc__)
-    except Refuse as e: sys.exit(f'Not possible: {e}')
+    except Refuse as e: sys.exit(color.no('Not possible:', sys.stderr) + f' {e}')
     except KeyboardInterrupt: sys.exit('\nstopped')
 
 

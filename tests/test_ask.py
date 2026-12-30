@@ -14,7 +14,7 @@ pes.engine = engine; sys.argv[0] = "pes"; pes.main()'''
 def run(answers, *args, total=16, free=9, **env):
     """Types one answer after every question -> all that was shown"""
     pid, fd = pty.fork()
-    if not pid: os.environ.update(PES_MODELS=T, TOTAL=str(total), FREE=str(free), HF_ENDPOINT='http://127.0.0.1:9', COLUMNS='200', **env); os.execv(sys.executable, [sys.executable, '-c', START, *args])
+    if not pid: os.environ.update(PES_MODELS=T, TOTAL=str(total), FREE=str(free), HF_ENDPOINT='http://127.0.0.1:9', COLUMNS='200', **{'NO_COLOR': '1', **env}); os.execv(sys.executable, [sys.executable, '-c', START, *args])
     o, A, t, seen = '', list(answers), time.time(), 0
     while time.time() - t < 20:
         if select.select([fd], [], [], .1)[0]:

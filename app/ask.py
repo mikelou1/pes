@@ -1,6 +1,6 @@
 """`pes serve` without a model: asks for everything, one line each. Enter takes what stands in brackets."""
 import argparse, os, socket
-import models, options, pull
+import color, models, options, pull
 from computer import GB, Refuse, mac
 from memory import ram_budget
 
@@ -34,7 +34,7 @@ def questions(args):
     given = {x.split('=')[0] for x in args if x[:2] == '--'}; m = mac(); free, hard = ram_budget(m, None); K = list(models.MODELS); fits = [k for k in K if models.MODELS[k]['least'] < hard and not models.chip(k)]; ready = [k for k in fits if models.state(k) == 'ready']; bad = argparse.ArgumentTypeError; new = []
     if not fits: raise Refuse(f'no model fits into the {hard / GB:.1f} GB that this computer can give.')
     print()
-    for i, k in enumerate(K): M = models.MODELS[k]; print(f'  {i + 1}  {k:10}{M["name"]:16}{M["ram"][0]} to {M["ram"][1]} GB of memory'.ljust(54) + (models.chip(k) or 'too large for this computer' if k not in fits else {'ready': 'ready', 'part': 'download not complete'}.get(models.state(k), f'{M["gb"]} GB to download')))
+    for i, k in enumerate(K): M = models.MODELS[k]; print(f'  {i + 1}  {k:10}{M["name"]:16}{M["ram"][0]} to {M["ram"][1]} GB of memory'.ljust(54) + (models.chip(k) or 'too large for this computer' if k not in fits else {'ready': color.ready('ready'), 'part': 'download not complete'}.get(models.state(k), f'{M["gb"]} GB to download')))
     def which(s):
         k = K[int(s) - 1] if s in map(str, range(1, len(K) + 1)) else s.lower()
         if k not in K: raise bad(f'"{s}" is not in the list, write {models.names()}')
@@ -75,4 +75,4 @@ def questions(args):
             return p
         p = next(p for p in range(options.PORT, 65536) if not taken(p)); new += ['--port', str(ask('Port', (p, p), door))]
     if found: pull.pull(k, found=found)
-    rest = [x for x in args if x != '--accept-license']; print(f'\nNext time without questions:\n  pes serve {" ".join([k] + new + rest)}\n', flush=True); return [models.folder(k)] + new + rest
+    rest = [x for x in args if x != '--accept-license']; print('\nNext time without questions:\n  ' + color.copy(f'pes serve {" ".join([k] + new + rest)}') + '\n', flush=True); return [models.folder(k)] + new + rest

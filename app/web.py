@@ -2,7 +2,7 @@
 What differs between models (chat format, tool calls, thinking) is in the tokens.py of the model, here called `form`."""
 import collections, http.server, json, os, random, select, signal, socket, subprocess, sys, threading, time, uuid
 from computer import Refuse
-import update
+import color, update
 
 LMSTUDIO = 1234                                    # programs such as OpenCode look for LM Studio at this port, and ask it for context, tools and pictures
 
@@ -261,7 +261,7 @@ def serve(o, d, form, engine, ready):
                     if s.calls: m['tool_calls'] = s.calls
                     s.h.reply(200, dict(s.head, object='chat.completion', choices=[dict(index=0, message=m, finish_reason=s.why())], usage=s.usage(), timings=s.timings()))
                 else: s.h.reply(200, dict(s.head, object='text_completion', choices=[dict(index=0, text=s.text['content'], finish_reason=s.why())], usage=s.usage(), timings=s.timings()))
-            except (BrokenPipeError, ConnectionResetError): s.h.close_connection = True; print('The other side hung up, answer stopped.', flush=True)
+            except (BrokenPipeError, ConnectionResetError): s.h.close_connection = True; print(color.side('The other side hung up, answer stopped.'), flush=True)
             except (RuntimeError, ValueError) as e:
                 with s.pen:
                     s.end.set()
@@ -269,7 +269,7 @@ def serve(o, d, form, engine, ready):
                     else: s.h.error(400 if isinstance(e, ValueError) else 500, str(e))
             finally: s.end.set(); s.it.close()
             d = s.done
-            if 'ms' in d: print(f'{d["prompt"]:.0f} tokens read' + (f' ({d["kept"]:.0f} known)' if d['kept'] else '') + (f' with {len(s.g["pics"])} picture' + 's' * (len(s.g['pics']) > 1) + f' ({d["ms_pictures"] / 1000:.1f} s)' if s.g.get('pics') else '') + f' in {d["ms_prompt"] / 1000:.1f} s, {d["new"]:.0f} written' + (f', {1000 * d["new"] / d["ms"]:.1f} tokens/s' if d['new'] > 9 and d['ms'] else '') + f', {d["mb"] / max(1, d["new"] + d["prompt"] - d["kept"]):.0f} MB read per token', flush=True)
+            if 'ms' in d: print(color.side(f'{d["prompt"]:.0f} tokens read' + (f' ({d["kept"]:.0f} known)' if d['kept'] else '') + (f' with {len(s.g["pics"])} picture' + 's' * (len(s.g['pics']) > 1) + f' ({d["ms_pictures"] / 1000:.1f} s)' if s.g.get('pics') else '') + f' in {d["ms_prompt"] / 1000:.1f} s, {d["new"]:.0f} written' + (f', {1000 * d["new"] / d["ms"]:.1f} tokens/s' if d['new'] > 9 and d['ms'] else '') + f', {d["mb"] / max(1, d["new"] + d["prompt"] - d["kept"]):.0f} MB read per token'), flush=True)
 
     class S(http.server.ThreadingHTTPServer):
         daemon_threads = True
@@ -287,11 +287,11 @@ def serve(o, d, form, engine, ready):
         try: second = None if used(LMSTUDIO) else S(('127.0.0.1', LMSTUDIO), H)
         except OSError: pass
     signal.signal(signal.SIGTERM, signal.default_int_handler); outdated = update.start(); engine = engine()
-    if engine.reads: print(f'Prompts are read by {engine.reads}')
-    print(f'Ready at http://{o.host}:{o.port}/v1   ({ready})', flush=True)
+    if engine.reads: print(color.side(f'Prompts are read by {engine.reads}'))
+    print(color.ready('Ready') + ' at ' + color.copy(f'http://{o.host}:{o.port}/v1') + f'   ({ready})', flush=True)
     if second: threading.Thread(target=second.serve_forever, daemon=True).start()
-    print('OpenCode and other programs that look for LM Studio find it by themselves.' if second or o.port == LMSTUDIO else f'Port {LMSTUDIO} is in use (LM Studio?), so programs that look for LM Studio will not find pes.', flush=True)
-    if o.host not in ('127.0.0.1', 'localhost', '::1'): print('Everyone who can reach this address can use it: there is no password.', flush=True)
+    print(color.side('OpenCode and other programs that look for LM Studio find it by themselves.' if second or o.port == LMSTUDIO else f'Port {LMSTUDIO} is in use (LM Studio?), so programs that look for LM Studio will not find pes.'), flush=True)
+    if o.host not in ('127.0.0.1', 'localhost', '::1'): print(color.warning('Everyone who can reach this address can use it: there is no password.'), flush=True)
     if note := outdated(): print(note + '\n', flush=True)
     try: web.serve_forever()
     except KeyboardInterrupt: print('\nstopped')

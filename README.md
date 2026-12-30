@@ -139,6 +139,8 @@ These options work for every model. For the values of `--quality` and `--think` 
 
 Close large programs first, because a Mac that has to swap becomes slow.
 
+In a terminal the output has a few colors. `NO_COLOR=1` turns them off.
+
 ## OpenCode and other programs
 
 Start `pes serve`, then OpenCode. The model is in its list without any setting, because `pes` also answers at the address where OpenCode looks for LM Studio (port 1234, if it is free). It learns from there how long a text can be, and that tools and pictures work.
