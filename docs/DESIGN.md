@@ -26,7 +26,7 @@ The model's own MTP head guesses the next tokens, up to 8. The model checks seve
 
 ## How a prompt is read
 
-A prompt is known from the start, so it needs no guesses and no second look. It is read in one sweep, layer by layer:
+A prompt is known from the start, so it needs no guesses and no second look. Only its last token is written like the tokens of an answer, but at a fiftieth of the price, because it decides the first word. The rest is read in one sweep, layer by layer:
 
 1. The layer calculates its core for all tokens of the prompt and finds out which experts they need.
 2. For every expert the damage of leaving it out is added up over all these tokens. If that is worth the reading time, the expert is loaded, once for all tokens.
