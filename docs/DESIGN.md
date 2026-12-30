@@ -33,7 +33,11 @@ A prompt is known from the start, so it needs no guesses and no second look. It 
 3. While the layer calculates, the SSD already reads what the next layers will most likely need.
 4. The experts that are most useful stay in memory for the answer.
 
-The GPU and the processor share the work. The GPU part takes 0.37 GB, which counts towards `--ram`. At the start `serve` times both ways and prints from how many tokens on the GPU helps.
+The GPU and the processor share the work. The GPU part takes 0.37 GB, which counts towards `--ram`. On an M4 or newer, sharing the work needs about 0.09 GB more. That part is not in the plan, but the highest measured memory use with it stays below `--ram` at every size. At the start `serve` times both ways and prints from how many tokens on the GPU helps.
+
+- **The core:** the GPU calculates it in steps of 256 tokens. Only the attention needs its tokens in order. What comes before and after it belongs to one token alone, so on an M4 or newer the processor calculates part of that for the next steps, with its matrix unit (SME2). Who does what is decided while it runs, so that both sides always have work.
+- **The experts:** the GPU takes the ones that many tokens need, the processor the others.
+- **On an M2 or M3**, which have no such unit, the GPU does the whole core.
 
 ## The KV cache
 
@@ -43,7 +47,7 @@ The GPU and the processor share the work. The GPU part takes 0.37 GB, which coun
 - **Place:** the cache lies in the memory of the experts and grows with the text. When it needs more room, the experts that help least are given up. When a new text starts, they get the room back.
 - **Length:** without `--context`, a text can grow until the experts have only their least room left (0.86 GB), or up to 1,048,576 tokens, the limit of the model.
 - **Price:** with less room for the experts, the same `--quality` has another price. `pes` works out nine prices at the start and changes between them while the text grows.
-- **Reading it:** up to 2,048 tokens, every token looks at the whole cache. In longer texts, the model first ranks groups of four tokens with a small index and looks only at the best 512 groups. So a longer text costs hardly more time per token. The GPU does this for prompts, the processor for answers.
+- **Reading it:** up to 2,048 tokens, every token looks at the whole cache. In longer texts, the model first ranks groups of four tokens with a small index and looks only at the best 512 groups. So a longer text costs only a little more time per token. The GPU does this for prompts, for many tokens in one matrix product, and the processor for answers.
 
 ## How a picture is read
 
@@ -74,7 +78,7 @@ The original allows up to 16,384 tokens for one picture. `pes` allows 1,792, bec
 | `pes.json` | sizes and bpw of the parts, table for `--quality` | 2 KB |
 | `experts.bin` | all experts, one after another | 20.6 GB |
 | `core.bin`, `luts.bin`, `mtp*.bin` | what every token needs, and the MTP head | 1.7 GB |
-| `rows.bin` | the exact rows of the output layer, read for the 64 best candidates | 1.0 GB |
+| `rows.bin` | the exact rows of the output layer. After a rough look at all words, only the rows that can still win are read, at most 64 | 1.0 GB |
 | `embed.bin` | the word table | 1.0 GB |
 | `index.bin` | norms for the long-text rule of the model | 10 KB |
 | `start.bin` | which experts 16 ordinary texts used; decides what is loaded first | 4 MB |
@@ -126,15 +130,17 @@ Only Qwen4 calculates on the processor, so `engine/qwen4/` has more:
 | Place | What is there | Depends on |
 |---|---|---|
 | `prompt.h`, `prompt_gpu.h` | reading a prompt on the processor and with the GPU | the network |
+| `prompt_share.h` | the part of the core that the processor calculates while the GPU reads a prompt | the network, the processor |
 | `networks/qwen4.h` | the network of Qwen4-35B-A3B | the network |
 | `kernels/matrix.h` | threads, formats of core and experts, lists of work | nothing |
 | `kernels/matrix_arm.h`, `neon.h` | the loops for ARM processors (Apple M2 and newer) | the processor |
+| `kernels/matrix_sme.h` | the loops for the matrix unit of the M4 and newer, only for prompts | the processor |
 | `kernels/matrix_x86.h`, `avx512.h` | the loops for processors with AVX-512 | the processor |
 | `gpu/gpu.h`, `steps.h` | what a graphics card has to offer, and its steps | nothing |
 | `gpu/metal.mm` | the part for Apple GPUs | the graphics card |
 | `gpu/picture.mm`, `picture.h`, `tower.h` | opens a picture and runs the picture part on Apple GPUs | the graphics card, the network |
 
-`engine/mistral5/` has `steps.metal` and `pictures.metal` with everything the GPU calculates, and `draft.h` for the draft model. See [MISTRAL5.md](MISTRAL5.md).
+`engine/mistral5/` has `steps.metal` and `pictures.metal` with everything the GPU calculates, `matrix.metal` for the matrix units of the M5 and newer, and `draft.h` for the draft model. See [MISTRAL5.md](MISTRAL5.md).
 
 ### Adding a model
 
@@ -144,7 +150,7 @@ Only Qwen4 calculates on the processor, so `engine/qwen4/` has more:
 
 ### Adding a processor
 
-In `engine/qwen4/`, write `kernels/matrix_<name>.h` with the same functions as `matrix_arm.h` and include it in `matrix.h`. A processor may keep the weights in RAM in its own order. ARM does: the core is put into another order while it is loaded, in the same space. `tests/test_kernels.cpp` compares every loop with a slow version.
+In `engine/qwen4/`, write `kernels/matrix_<name>.h` with the same functions as `matrix_arm.h` and include it in `matrix.h`. A processor may keep the weights in RAM in its own order. ARM does: the core is put into another order while it is loaded, in the same space. `tests/test_kernels.cpp` compares every loop with a slow version, `tests/test_unit.cpp` those for the matrix unit.
 
 A new system needs its own function in `app/computer.py` that returns the same fields as `mac()`.
 
@@ -156,10 +162,11 @@ In `engine/qwen4/`, fill the functions in `gpu/gpu.h` as `metal.mm` does. The st
 
 - `tests/test_api.py`: 18 checks of a running server
 - `tests/test_picture.py`: 13 checks with pictures that it draws itself
-- `tests/test_prompt.py`: long prompts, follow-up questions, hanging up
+- `tests/test_prompt.py`: long prompts, follow-up questions, hanging up. With `long`, one text of about 14,500 tokens with 12 facts, for a server with `--no-gpu`
 - `tests/test_web.py`, `test_tools.py`: the addresses and tool calls, without a model in memory
 - `tests/test_keep.cpp`, `test_keep.py`: saved conversations, with a toy model and with a running server
 - `tests/test_pull.py`, `test_ask.py`, `test_install.sh`: download, questions and installation, nothing outside a temporary folder changes
 - `tests/test_pes.py`: the memory plan on 20,000 made-up computers
 - `tests/test_kernels.cpp`: every matrix loop against a slow version
+- `tests/test_unit.cpp`: the loops for the matrix unit of the M4 and newer against the normal ones
 - `tests/test_cache.cpp`: the KV cache in both formats, processor against GPU, up to 40,000 tokens

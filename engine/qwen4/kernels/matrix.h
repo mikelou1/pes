@@ -81,6 +81,7 @@ struct Exp { const uint8_t *p[5][8]; const uint16_t *sc; const Lut *lg, *ld; int
 static void mk_lut(const float *lv /*[4][32]*/, Lut &T) { for (int L = 0; L < 4; L++) { const int n = 4 << L; float m = 0; for (int i = 0; i < n; i++) m = std::max(m, std::fabs(lv[L * 32 + i])); T.unit[L] = m > 0 ? m / 127 : 1; for (int i = 0; i < 64; i++) T.t[L][i] = 128 + (int)std::lround(lv[L * 32 + i % n] / T.unit[L]); } T.c0 = T.t[0][0]; T.ch = T.t[0][1] - T.t[0][0]; T.cl = T.t[0][2] - T.t[0][0]; }
 #ifdef __aarch64__
 #include "matrix_arm.h"
+#include "matrix_sme.h"
 #else
 #include "matrix_x86.h"
 #endif

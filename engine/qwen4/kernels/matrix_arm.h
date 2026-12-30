@@ -24,13 +24,13 @@ template <int M> struct Acc {                                                   
 //   B = 5: bit k of byte 64 + j belongs to weight 16 k + j;   B = 6: bits 2 f, 2 f + 1 of byte 64 + 16 u + j belong to weight 64 u + 16 f + j
 //   B = 2, 3: bits 2 f, 2 f + 1 of byte 16 u + j belong to weight 64 u + 16 f + j;   B = 3: bit k of byte 32 + j is the third bit of weight 16 k + j
 template <int N> static IN uint8x16_t mv(uint8x16_t x) { if constexpr (N > 0) return vshlq_n_u8(x, N); else if constexpr (N < 0) return vshrq_n_u8(x, -N); else return x; }
-template <int B> static IN void codes(const uint8_t *c, const uint8x16x4_t &T, uint8x16_t (*w)[4]) {                                                    // -> w[column group][4 rows each], 4 columns, already looked up in the table of levels
+template <int B, int f0 = 0, int NF = 4> static IN void codes(const uint8_t *c, const uint8x16x4_t &T, uint8x16_t (*w)[4]) {                                                    // -> w[column group][4 rows each], 4 columns, already looked up in the table of levels
     const uint8x16_t mf = vdupq_n_u8(15); const uint8x16x2_t T2 = {{T.val[0], T.val[1]}};
     const auto one = [&](auto U, auto F) { constexpr int u = decltype(U)::value, f = decltype(F)::value, k = 4 * u + f; uint8x16_t q;
         if constexpr (B <= 3) { q = mv<-2 * f>(vld1q_u8(c + 16 * u)); if constexpr (f < 2) q = vandq_u8(q, mf); if constexpr (B == 3) q = vbslq_u8(vdupq_n_u8(4), mv<2 - k>(vld1q_u8(c + 32)), q); w[u][f] = vqtbl1q_u8(T.val[0], q); }      // the table repeats itself, bits that do not belong here do no harm
         else { const uint8x16_t z = vld1q_u8(c + 32 * u + 16 * (f / 2)); if constexpr (f % 2) q = vshrq_n_u8(z, 4); else q = vandq_u8(z, mf);
             if constexpr (B == 4) w[u][f] = vqtbl1q_u8(T.val[0], q); else if constexpr (B == 5) w[u][f] = vqtbl2q_u8(T2, vbslq_u8(vdupq_n_u8(16), mv<4 - k>(vld1q_u8(c + 64)), q)); else w[u][f] = vqtbl4q_u8(T, vbslq_u8(vdupq_n_u8(48), mv<4 - 2 * f>(vld1q_u8(c + 64 + 16 * u)), q)); } };
-    const auto two = [&](auto U) { one(U, std::integral_constant<int, 0>()); one(U, std::integral_constant<int, 1>()); one(U, std::integral_constant<int, 2>()); one(U, std::integral_constant<int, 3>()); }; two(std::integral_constant<int, 0>()); two(std::integral_constant<int, 1>());
+    const auto two = [&](auto U) { one(U, std::integral_constant<int, f0>()); one(U, std::integral_constant<int, f0 + 1>()); if constexpr (NF == 4) { one(U, std::integral_constant<int, 2>()); one(U, std::integral_constant<int, 3>()); } }; two(std::integral_constant<int, 0>()); two(std::integral_constant<int, 1>());
 }
 static void repack(uint8_t *c, size_t n, int B) {                                                // n groups of 128 weights, in place
     uint8_t q[128], o[96]; for (size_t g = 0; g < n; g++, c += 16 * B) { for (int i = 0; i < 128; i += 8) { uint64_t x = 0; memcpy(&x, c + i / 8 * B, B); for (int k = 0; k < 8; k++) q[i + k] = x >> (k * B) & ((1 << B) - 1); } memset(o, 0, sizeof o);
@@ -41,6 +41,20 @@ template <int B, int M> static void k_q(const uint8_t *c, const uint8_t *lut, in
     for (int v = 0; v < nv; v += 4, c += 2 * st) { for (int i = 0; i < 2 * st; i += 128) __builtin_prefetch(c + 1536 + i); int8x16_t X[M]; for (int m = 0; m < M; m++) X[m] = vld1q_s8(x[m] + 4 * v); uint8x16_t w[2][4]; codes<B>(c, T, w); A.template add<0>(w[0], X); A.template add<1>(w[1], X); codes<B>(c + st, T, w); A.template add<2>(w[0], X); A.template add<3>(w[1], X); }
     for (int m = 0; m < M; m++) for (int i = 0; i < 4; i++) vst1q_s32(o[m] + 4 * i, A.a[m][i]);
 }
+// 5 to 8 tokens: the sums of 16 rows do not fit into the 32 registers, so 8 rows at a time, first half h = 0, then h = 1. 1,024 columns at a time, so that the second half finds everything in the first cache
+template <int B, int M, int h> static void k_h(const uint8_t *c, const uint8x16x4_t &T, int nv, const int8_t *const *x, int32_t (*o)[16]) {
+    int32x4_t a[M][2]; for (int m = 0; m < M; m++) for (int i = 0; i < 2; i++) a[m][i] = vld1q_s32(o[m] + 8 * h + 4 * i); constexpr int st = 16 * B;
+    for (int v = 0; v < nv; v += 4, c += 2 * st) { if constexpr (h == 0) for (int i = 0; i < 2 * st; i += 128) __builtin_prefetch(c + 1536 + i); int8x16_t X[M]; uint8x16_t w[2][4]; for (int m = 0; m < M; m++) X[m] = vld1q_s8(x[m] + 4 * v);
+        const auto add = [&](auto K) { constexpr int k = decltype(K)::value; const uint8x16_t *q = w[k % 2] + 2 * h;
+            #pragma clang loop unroll(full)
+            for (int m = 0; m < M; m++) { a[m][0] = vusdotq_laneq_s32(a[m][0], q[0], X[m], k); a[m][1] = vusdotq_laneq_s32(a[m][1], q[1], X[m], k); } };
+        codes<B, 2 * h, 2>(c, T, w); add(std::integral_constant<int, 0>()); add(std::integral_constant<int, 1>()); codes<B, 2 * h, 2>(c + st, T, w); add(std::integral_constant<int, 2>()); add(std::integral_constant<int, 3>()); }
+    for (int m = 0; m < M; m++) for (int i = 0; i < 2; i++) vst1q_s32(o[m] + 8 * h + 4 * i, a[m][i]);
+}
+template <int B, int M> static void k_2(const uint8_t *c, const uint8_t *lut, int nv, const int8_t *const *x, const int32_t *corr, int32_t (*o)[16]) {
+    const uint8x16x4_t T = vld1q_u8_x4(lut); for (int m = 0; m < M; m++) for (int i = 0; i < 16; i++) o[m][i] = corr[m];
+    for (int v = 0; v < nv; v += 256) { const int n = std::min(256, nv - v); const int8_t *q[M]; for (int m = 0; m < M; m++) q[m] = x[m] + 4 * v; const uint8_t *w = c + (size_t)v * 8 * B; k_h<B, M, 0>(w, T, n, q, o); k_h<B, M, 1>(w, T, n, q, o); }
+}
 template <int M> static void k_g(const uint8_t *c, const float *sc, const float *z, int ng, const Vec8 *const *v, float *const *y) {                          // 8.3 bpw: scale and zero for every 128 weights
     float32x4_t t[M][4]; for (int m = 0; m < M; m++) for (int i = 0; i < 4; i++) t[m][i] = vdupq_n_f32(0);
     for (int g = 0; g < ng; g++, c += 2048) {
@@ -49,13 +63,14 @@ template <int M> static void k_g(const uint8_t *c, const float *sc, const float 
     }
     for (int m = 0; m < M; m++) for (int i = 0; i < 4; i++) vst1q_f32(y[m] + 4 * i, t[m][i]);
 }
-template <int B> static void k_qm(int M, const uint8_t *c, const uint8_t *lut, int nv, const int8_t *const *x, const int32_t *corr, int32_t (*o)[16]) { many(M, [&](auto n) { k_q<B, n.value>(c, lut, nv, x, corr, o); }); }
+static constexpr int PM = 8;                                                                     // tokens per call: the weights are unpacked only once for up to 8
+template <int B> static void k_qm(int M, const uint8_t *c, const uint8_t *lut, int nv, const int8_t *const *x, const int32_t *corr, int32_t (*o)[16]) { switch (M) { case 1: k_q<B, 1>(c, lut, nv, x, corr, o); break; case 2: k_q<B, 2>(c, lut, nv, x, corr, o); break; case 3: k_q<B, 3>(c, lut, nv, x, corr, o); break; case 4: k_q<B, 4>(c, lut, nv, x, corr, o); break; case 5: k_2<B, 5>(c, lut, nv, x, corr, o); break; case 6: k_2<B, 6>(c, lut, nv, x, corr, o); break; case 7: k_2<B, 7>(c, lut, nv, x, corr, o); break; default: k_2<B, 8>(c, lut, nv, x, corr, o); } }
 static void mat_block(const Mat &A, int i, int N, const Vec8 *const *v, float *const *y) {       // one block of A for N tokens
     const int s = i / (A.R / 16), r = i % (A.R / 16);
     if (A.b == 8) { const uint8_t *c = A.c + (size_t)r * A.C * 16; const float *sc = A.sc + (size_t)r * A.C / 8, *z = A.z + (size_t)r * A.C / 8; const int ng = A.C / 128; for (int m = 0, st = fit(N); m < N; m += st) { float *yy[6]; const int M = std::min(st, N - m); for (int q = 0; q < M; q++) yy[q] = y[m + q] + r * 16; many(M, [&](auto n) { k_g<n.value>(c, sc, z, ng, v + m, yy); }); } return; }
     const int cs = A.C / A.S, nv = cs / 4, g0 = s * cs / 128, ng = std::max(1, cs / 128); const uint8_t *c = A.c + (size_t)i * A.blk();
-    for (int m = 0, st = fit(N); m < N; m += st) {
-        const int M = std::min(st, N - m); const int8_t *x[6]; int32_t cr[6], o[6][16]; for (int q = 0; q < M; q++) { x[q] = v[m + q]->q + s * cs; int32_t t = 0; for (int g = 0; g < ng; g++) t += v[m + q]->sum[g0 + g]; cr[q] = -128 * t; }
+    for (int m = 0, st = N <= PM ? N : N <= 2 * PM ? (N + 1) / 2 : PM; m < N; m += st) {
+        const int M = std::min(st, N - m); const int8_t *x[PM]; int32_t cr[PM], o[PM][16]; for (int q = 0; q < M; q++) { x[q] = v[m + q]->q + s * cs; int32_t t = 0; for (int g = 0; g < ng; g++) t += v[m + q]->sum[g0 + g]; cr[q] = -128 * t; }
         switch (A.b) { case 2: k_qm<2>(M, c, A.lut, nv, x, cr, o); break; case 3: k_qm<3>(M, c, A.lut, nv, x, cr, o); break; case 4: k_qm<4>(M, c, A.lut, nv, x, cr, o); break; case 5: k_qm<5>(M, c, A.lut, nv, x, cr, o); break; default: k_qm<6>(M, c, A.lut, nv, x, cr, o); }
         for (int q = 0; q < M; q++) for (int j = 0; j < 16; j += 4) vst1q_f32(y[m + q] + s * A.R + r * 16 + j, vmulq_f32(vmulq_n_f32(vld1q_f32(A.sc + r * 16 + j), A.unit * v[m + q]->s[0]), vcvtq_f32_s32(vld1q_s32(o[q] + j))));
     }

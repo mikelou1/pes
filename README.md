@@ -17,7 +17,7 @@ How much memory to give a model with `--ram`:
   <img src="docs/ram.png" alt="Which model to use, and how much memory to give it, by the RAM of the Mac. Qwen4-35B with 4 GB on a Mac with 8 GB, 7 GB on 12 GB and 8 GB on 16 GB. NemoChonk-Nano with 11 GB on a Mac with 18 GB, 15 GB on 24 GB, and 17 GB on 32 GB or more. With 256k context: 5.7, 8.5, 9.8, 11.8, 15.8 and 17.8 GB.">
 </picture>
 
-The thick line is enough for most uses. For long texts of up to 256k tokens, take the thin line. It is calculated: Qwen4 was tried with up to 128,000 tokens, NemoChonk-Nano not yet with long texts. On a Mac with 8 GB, the thin line leaves less than 3 GB for everything else, so close other programs first.
+The thick line is enough for most uses. For long texts of up to 256k tokens, take the thin line. It is calculated: both models were tried with up to 128,000 tokens. On a Mac with 8 GB, the thin line leaves less than 3 GB for everything else, so close other programs first.
 
 - [Supported models and computers](#supported-models-and-computers)
 - [What you need](#what-you-need)
@@ -40,14 +40,25 @@ The sizes are the memory for the model, which you set with `--ram`. "/" means th
 
 Not supported: Qwen4 needs an instruction that the M1 lacks (I8MM), Intel Macs have no Apple chip, and Mistral needs at least 8 GB for itself, which a Mac with 8 GB does not have free.
 
-Qwen4 was tried on a Mac with 16 GB and NemoChonk-Nano on one with 48 GB, the other sizes follow from the memory they need. The 15 GB for a Mac with 24 GB are not measured, but 11 and 17 GB are, and both are about equally fast. NemoChonk-Nano also fits on a Mac with 16 GB, with 8 to 11 GB for the model. It had only short tests there, on a Mac mini M4 with 8 GB for the model: 18 to 20 tokens per second.
+Qwen4 was tried on a Mac with 16 GB and NemoChonk-Nano on one with 48 GB, the other sizes follow from the memory they need. The 15 GB for a Mac with 24 GB are not measured, but 11 and 17 GB are. NemoChonk-Nano also fits on a Mac with 16 GB, with 8 to 11 GB for the model. It had only short tests there, on a Mac mini M4 with 8 GB for the model: 18 to 20 tokens per second.
 
 | Model | Name for `pes` | Weights | Memory for the model | Download | Tokens per second at the default |
 |---|---|---|---|---|---|
-| [Qwen4-35B-A3B](Qwen4-35B.md) | `qwen4` | 35 billion | 4 to 8 GB | [37 GB](https://huggingface.co/mikelou/Qwen4-35B-A3B-HiRound) | 36.4 to 50.1 (Mac mini M4) |
-| [NemoChonk-Nano-95B-A7B-Preview](NemoChonk-Nano.md) (Mistral 5 Nano) | `mistral5` | 95 billion | 8 to 17 GB | [54 GB](https://huggingface.co/mikelou/NemoChonk-Nano-95B-A7B-Preview-HiRound) | 82.7 to 98.6 (MacBook Pro M5 Max) |
+| [Qwen4-35B-A3B](Qwen4-35B.md) | `qwen4` | 35 billion | 4 to 8 GB | [37 GB](https://huggingface.co/mikelou/Qwen4-35B-A3B-HiRound) | 39.4 to 56.0 (Mac mini M4) |
+| [NemoChonk-Nano-95B-A7B-Preview](NemoChonk-Nano.md) (Mistral 5 Nano) | `mistral5` | 95 billion | 8 to 17 GB | [54 GB](https://huggingface.co/mikelou/NemoChonk-Nano-95B-A7B-Preview-HiRound) | 89.5 to 130.4 (MacBook Pro M5 Max) |
 
-The models are larger than the memory they get. `pes` keeps the most useful parts of their experts in memory, reads others from the SSD when that is worth the time, and leaves out what hardly matters. At the default setting, about 90% of the next tokens are the same as in the original model (Qwen4 with 4 GB: about 86%).
+The models are larger than the memory they get. `pes` keeps the most useful parts of their experts in memory, reads others from the SSD when that is worth the time, and leaves out what hardly matters. At the default setting, about 90% of the next tokens are the same as in the original model (Qwen4 with 4 GB: 85%).
+
+### What 90% means
+
+This is how close normal quantization gets to the original model, where every weight stays in memory:
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/quants_both_dark.png">
+  <img src="docs/quants_both.png" alt="Same next token as the original model, against the bits per weight. Qwen4-35B, whole model: Unsloth Dynamic recipe: 71.5% at 2.10 bpw (IQ1_S), 78.8% at 2.59 (IQ2_XXS), 84.8% at 3.32 (IQ2_M), 89.2% at 4.30 (Q3_K_XL), 91.9% at 5.25 (Q4_K_M), 92.0% at 5.50 (Q4_K_XL). llama-quantize: 62.6% at 2.95 bpw (Q2_K), 72.7% at 3.84 (Q3_K_M), 88.2% at 4.86 (Q4_K_M), 91.1% at 5.69 (Q5_K_M). Lines mark pes with 5 to 8 GB at 89 to 90% and with 4 GB at 85%. NemoChonk-Nano, experts: 81.5% with every expert in 2.25 bpw, 88.2% in 3.25 bpw and 96.4% in 4.25 bpw. A line marks pes at 90%.">
+</picture>
+
+So 90% is about as close as a Q3 or Q4 file. For Qwen4 such a file needs about 20 GB of memory, `pes` 5 to 8 GB. A lower `--quality` is faster. The charts of the speed are on the pages of [Qwen4](Qwen4-35B.md#what-speed-to-expect) and [NemoChonk-Nano](NemoChonk-Nano.md#what-speed-to-expect).
 
 DeepSeek-V4.1-Flash on a PC with an NVIDIA card is planned. Its [files and results](https://huggingface.co/mikelou/DeepSeek-V4.1-Flash-1214-HiRound) are on Hugging Face, the program for it is not in this repository yet.
 

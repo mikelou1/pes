@@ -29,7 +29,7 @@ def prepare(o):
     low = min(experts, d['least_expert_bytes']); table = {}                   # a long text takes memory from the experts, and with less memory the same quality has another price
     for i in range(9): e = low + (experts - low) * i / 8; table[f'gb{i}'], table[f'price{i}'] = e / GB, price(d, e, o.quality)[0] * faster
     print(f'SSD        {ssd:.1f} GB/s, read when needed\n' + (f'With this memory: {aim(q, o.quality)}\n' if q else ''), flush=True)
-    return d, dict(ram_gb=r / GB, price=table['price8'], mbms=ssd * 1000, draft=int(not o.no_draft), kv4=int(o.kv == 'nvfp4'), chunk=1024 if ssd < 6 or experts < 5 * GB else 512, **table), q, build()      # chunk: tokens of a prompt that are read at once. More of them share what comes from the SSD, but need 0.2 GB
+    return d, dict(ram_gb=r / GB, price=table['price8'], mbms=ssd * 1000, draft=int(not o.no_draft), kv4=int(o.kv == 'nvfp4'), chunk=512, **table), q, build()      # chunk: tokens of a prompt that are calculated at once. The experts are read once for up to 8,192 tokens
 
 
 def write_settings(s): f = tempfile.NamedTemporaryFile('w', suffix='.txt', prefix='pes_', delete=False); f.write(''.join(f'{k} {v!r}\n' for k, v in s.items())); f.close(); return f.name

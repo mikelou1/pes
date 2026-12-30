@@ -18,12 +18,12 @@ With more memory, the answers get closer to the original model at the same speed
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/memory_qwen4_dark.png">
-  <img src="docs/memory_qwen4.png" alt="Same next tokens as the original model, by the memory for the model. At 40 tokens per second: 87.2% with 4 GB, 89.5% with 5 GB, 90.7% with 6 GB, 91.7% with 7 GB and 92.0% with 8 GB. At 50 tokens per second: 84.5, 87.4, 88.9, 90.5 and 90.7%. 4 and 5 GB fit on a Mac with 8 GB, 6 and 7 GB on one with 12 GB, and 8 GB on one with 16 GB.">
+  <img src="docs/memory_qwen4.png" alt="Same next tokens as the original model, by the memory for the model. At 40 tokens per second: 86.5% with 4 GB, 88.6% with 5 GB, 89.8% with 6 GB, 90.8% or more with 7 GB and 90.4% with 8 GB. At 50 tokens per second: 84.7, 86.9, 89.0, 89.8 and 89.8%. 4 and 5 GB fit on a Mac with 8 GB, 6 and 7 GB on one with 12 GB, and 8 GB on one with 16 GB.">
 </picture>
 
 **Recommended:** `--ram 4GB` on a Mac with 8 GB, `7GB` with 12 GB, and `8GB` with 16 GB or more. More than 8 GB was not measured.
 
-The chart is for the Mac mini M4. It is calculated from the measured points [further down](#what-speed-to-expect), as a straight line between two settings.
+The chart is for the Mac mini M4. It is calculated from the measured points [further down](#what-speed-to-expect), as a straight line between two settings. Between 6, 7 and 8 GB, differences below about 0.4 points are within the measuring error.
 
 ## Start it
 
@@ -61,14 +61,12 @@ Mac mini M4 with 16 GB, macOS 15.3.1, its own SSD (about 2 GB/s):
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/results_dark.png">
-  <img src="docs/results.png" alt="Five charts for 4 to 8 GB: tokens per second against the share of next tokens that are the same as in the original model, from about 76% to 92%. At the default setting, pes writes 45.9 tokens per second with 4 GB at 85.8%, and 36.4, 42.0, 47.2 and 50.1 with 5 to 8 GB near 90%. With 6, 7 and 8 GB, Strata 0.2.44 writes 7.9, 10.2 and 11.8, llama.cpp 6.6, 7.5 and 8.5. oMLX writes 8.1, 8.8 and 10.0 at 86.4%.">
+  <img src="docs/results.png" alt="Five charts for 4 to 8 GB: tokens per second against the share of next tokens that are the same as in the original model, from about 78% to 91%. At the default setting, pes writes 48.6 tokens per second with 4 GB at 85.0%, and 39.4, 46.0, 50.9 and 56.0 with 5 to 8 GB at 88.7 to 89.7%. With 6, 7 and 8 GB, Strata 0.2.44 writes 7.9, 10.2 and 11.8, llama.cpp 6.6, 7.5 and 8.5. oMLX writes 8.1, 8.8 and 10.0 at 86.4%.">
 </picture>
 
-Further up is faster, further right is closer to the original model. Every point of `pes` is one setting of `--quality`, and the large one is the default: 90%, and about 86% with 4 GB. With 4 and 5 GB, only `pes` was tested.
+Further up is faster, further right is closer to the original model. Every point of `pes` is one setting of `--quality`, and the large one is the default. It aims at 90%, with 4 GB at 86%, and reached 88.7 to 89.7%, with 4 GB 85.0%. With 4 and 5 GB, only `pes` was tested.
 
-The dashed lines are the speed on code alone, all others are **mostly text**: six questions about text and two about code. On code, `pes` is mostly 18 to 31% faster than on text. All programs guess tokens ahead (MTP) and ran unchanged on the same Mac.
-
-The chart was measured with the original PLE table and an fp16 cache, except for the points below 85% with 4 and 5 GB. With the defaults (PLE table in 4.5 bpw, cache in NVFP4), `--quality 90` gives 90.0% on average instead of 90.4% on the same texts, at the same speed.
+The dashed lines are the speed on code alone, all others are **mostly text**: six questions about text and two about code. On code, `pes` is mostly 23 to 33% faster than on text. All programs guess tokens ahead (MTP) and ran unchanged on the same Mac.
 
 **Missing experts really come from the SSD**, not from the file cache of macOS. We checked it with the counter of macOS, see [Measurements](docs/MEASUREMENTS.md#missing-experts-come-from-the-ssd). The [numbers behind the chart](docs/MEASUREMENTS.md#the-numbers) are there, too.
 
@@ -76,16 +74,16 @@ These are the speeds to expect with each `--quality`, for answers without thinki
 
 | Tokens per second | 4 GB | 5 GB | 6 GB | 7 GB | 8 GB |
 |---|---|---|---|---|---|
-| `--quality 91` | / | / | 31 | 40 | 46 |
-| `--quality 90` | 24 | **37** | **42** | **47** | **50** |
-| `--quality 89` | 32 | 42 | 46 | 54 | 54 |
-| `--quality 88` | 36 | 48 | 51 | 57 | 55 |
-| `--quality 86` | **45** | 53 | 55 | 58 | 58 |
-| `--quality 80` | 59 | 65 | 63 | 63 | 62 |
+| `--quality 91` | / | / | 32 | 45 | 49 |
+| `--quality 90` | 23 | **39** | **46** | **51** | **56** |
+| `--quality 89` | 29 | 47 | 51 | 59 | 60 |
+| `--quality 88` | 35 | 53 | 56 | 61 | 61 |
+| `--quality 86` | **49** | 59 | 61 | 64 | 65 |
+| `--quality 80` | 65 | 71 | 69 | 69 | 71 |
 
-Bold is the default. "/" means that this memory does not reach this quality. The lowest setting that was measured is 76 to 81%, depending on the memory.
+Bold is the default. "/" means that this memory does not reach this quality. The lowest setting that was measured is 78 to 80%, depending on the memory.
 
-Below about 88 the answers get worse much faster than the speed grows. The exception is 4 GB, where 86 writes almost twice as fast as 90. That is why it is the default there. Between 4 and 5 GB, the default lies in between.
+Below about 88 the answers get worse much faster than the speed grows. The exception is 4 GB, where 86 writes 2.1 times as fast as 90. That is why it is the default there. Between 4 and 5 GB, the default lies in between.
 
 ### Reading speed (prefill)
 
@@ -93,27 +91,19 @@ Before the answer starts, `pes` reads your question and any text that comes with
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/prefill_qwen4_dark.png">
-  <img src="docs/prefill_qwen4.png" alt="Tokens read per second on a Mac mini M4 with 8 GB for the model. pes reads 341 tokens per second in a text of 1,000 tokens, 329 with 8,000, 310 with 32,000 and 277 with 128,000. With 1,000 tokens, oMLX 0.8.9 reads 126, llama.cpp b13759 87 and Strata 0.2.44 17 tokens per second.">
+  <img src="docs/prefill_qwen4.png" alt="Tokens read per second on a Mac mini M4, by the length of the text. With 4 GB: 433 with 1,000 tokens, 632 with 8,000, 620 with 32,000 and 467 with 106,000. With 5 GB: 357, 615, 614 and 546 with 128,000. With 6 GB: 407, 638, 640 and 590. With 7 GB: 445, 666, 656 and 604. With 8 GB: 457, 678, 663 and 614. With 1,000 tokens and 6 GB, oMLX 0.8.9 reads 116, llama.cpp b13759 79 and Strata 0.2.44 10 tokens per second. With 8 GB, they read 126, 87 and 17.">
 </picture>
 
-This is with 8 GB for the model. With 4 to 7 GB, `pes` is at most 5% slower. A text of 8,000 tokens takes about 25 seconds, one of 128,000 about 8 minutes. The other programs were measured only with 1,000 tokens. Strata reads faster on macOS 26, which was not tested.
-
-**With OpenCode** 2.6.3 and 6 GB, for one small task with a file:
-
-| | First action | Whole answer |
-|---|---|---|
-| First session, reads 6,470 tokens of instructions | 23.2 s | 27.2 s |
-| New session in the same folder | 1.7 s | 4.7 s |
-| New session in another folder | 12.8 s | 17.4 s |
+This is with 8 GB for the model. A text of 8,000 tokens takes about 12 seconds, one of 128,000 about 3.6 minutes. With 5 to 7 GB, texts of this length are read up to 11% more slowly. With 4 GB, the longest text that fits (106,000 tokens) is read at 467 tokens per second. The other programs were measured only with 1,000 tokens. Strata reads faster on macOS 26, which was not tested.
 
 ### What 90% means
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/quants_dark.png">
-  <img src="docs/quants.png" alt="What a share of same next tokens means in normal quantization, against the bits per weight of the whole model. Unsloth Dynamic recipe: 71.5% at 2.10 bpw (IQ1_S), 78.8% at 2.59 (IQ2_XXS), 84.8% at 3.32 (IQ2_M), 89.2% at 4.30 (Q3_K_XL), 91.9% at 5.25 (Q4_K_M), 92.0% at 5.50 (Q4_K_XL). llama-quantize: 62.6% at 2.95 bpw (Q2_K), 72.7% at 3.84 (Q3_K_M), 88.2% at 4.86 (Q4_K_M), 91.1% at 5.69 (Q5_K_M). Lines mark pes with 5 to 8 GB at 90% and with 4 GB at 86%.">
+  <img src="docs/quants.png" alt="What a share of same next tokens means in normal quantization, against the bits per weight of the whole model. Unsloth Dynamic recipe: 71.5% at 2.10 bpw (IQ1_S), 78.8% at 2.59 (IQ2_XXS), 84.8% at 3.32 (IQ2_M), 89.2% at 4.30 (Q3_K_XL), 91.9% at 5.25 (Q4_K_M), 92.0% at 5.50 (Q4_K_XL). llama-quantize: 62.6% at 2.95 bpw (Q2_K), 72.7% at 3.84 (Q3_K_M), 88.2% at 4.86 (Q4_K_M), 91.1% at 5.69 (Q5_K_M). Lines mark pes with 5 to 8 GB at 89 to 90% and with 4 GB at 85%.">
 </picture>
 
-At 90%, `pes` is as close to the original as a normal quantization with about 4.6 bits per weight, between Q3_K_XL and Q4_K_M of Unsloth. That needs about 20 GB of memory, `pes` 5 to 8 GB. 86% is like about 3.6 bits per weight (16 GB).
+With 5 to 8 GB, `pes` is as close to the original as a normal quantization with 4.2 to 4.5 bits per weight, about like Q3_K_XL of Unsloth. That needs about 18 to 20 GB of memory. With 4 GB, it is like about 3.4 bits per weight (15 GB).
 
 How this was measured is in [Measurements](docs/MEASUREMENTS.md#what-90-means).
 
@@ -123,14 +113,14 @@ The longer the text, the slower `pes` writes:
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/long_qwen4_dark.png">
-  <img src="docs/long_qwen4.png" alt="Tokens per second of the answer after texts of different lengths, on a Mac mini M4. With 4 GB: 44.5 after a short question, 38.9 after 8,000 tokens, 33.0 after 32,000 and 24.1 after 106,000. With 5 GB: 36.9, 30.9, 28.4 and 19.4 after 128,000. With 6 GB: 42.6, 35.3, 32.9 and 25.8. With 7 GB: 49.4, 40.2, 36.1 and 27.7. With 8 GB: 51.6, 42.5, 39.4 and 29.9.">
+  <img src="docs/long_qwen4.png" alt="Tokens per second of the answer after texts of different lengths, on a Mac mini M4. With 4 GB: 48.6 after a short question, 48.8 after 8,000 tokens, 42.7 after 32,000 and 33.0 after 106,000. With 5 GB: 39.4, 38.7, 35.8 and 24.7 after 128,000. With 6 GB: 46.0, 42.2, 42.0 and 38.8. With 7 GB: 50.9, 49.1, 48.0 and 42.2. With 8 GB: 56.0, 54.0, 53.8 and 46.4.">
 </picture>
 
 The KV cache is what the model remembers of the text. It grows with the text and takes its room from the experts, so `pes` stays within `--ram`. Without `--context`, a text can be as long as this memory allows: about 110,000 tokens with 4 GB, 259,000 with 5 GB, 406,000 with 6 GB, 555,000 with 7 GB and 702,000 with 8 GB.
 
-**Why it gets slower:** after a long text, an answer needs more from the SSD. With 6 GB, it is 47 instead of 31 MB per token after 128,000 tokens, which is about two thirds of the extra time. The rest is calculation, because the model searches the whole text for every new token. A new conversation is as fast as before. More in [Measurements](docs/MEASUREMENTS.md#long-texts).
+**Why it gets slower:** with 6 GB, a token takes 22 ms after a short question and 26 ms after 128,000 tokens. The model looks through the whole text for every new token, which takes about 2.2 ms of the extra time. Most of the rest is reading from the SSD: the text itself (KV cache) takes 0.9 GB of the memory from the experts, so 34 instead of 30 MB per token come from there. A new conversation is as fast as before. More in [Measurements](docs/MEASUREMENTS.md#long-texts).
 
-**These speeds are for the default quality: 90%, and about 86% with 4 GB.** A lower `--quality` is faster. With 6 GB and a short question, `pes` writes 51 tokens per second at 88% and 42 at 90%. With long texts, only the default was measured. These are runs of their own on the Mac mini, without thinking, so the first points differ a little from the [chart above](#what-speed-to-expect).
+**These speeds are for the default quality: 89 to 90%, with 4 GB 85%.** A lower `--quality` is faster. With 6 GB and a short question, `pes` writes 56 tokens per second at 88% and 46 at 90%. With long texts, only the default was measured. All speeds are from the Mac mini, without thinking.
 
 <details>
 <summary><b>All numbers:</b> speed, reading speed and size of the KV cache</summary>
@@ -139,14 +129,14 @@ The KV cache is what the model remembers of the text. It grows with the text and
 |---|---|---|---|---|---|
 | Longest text in tokens | 110,592 | 259,072 | 406,528 | 555,008 | 702,464 |
 | *Tokens per second, answer after ...* | | | | | |
-| a short question | **44.5** | **36.9** | **42.6** | **49.4** | **51.6** |
-| 8,000 tokens | **38.9** | **30.9** | **35.3** | **40.2** | **42.5** |
-| 32,000 tokens | **33.0** | **28.4** | **32.9** | **36.1** | **39.4** |
-| 128,000 tokens | **24.1** (106,000) | **19.4** | **25.8** | **27.7** | **29.9** |
+| a short question | **48.6** | **39.4** | **46.0** | **50.9** | **56.0** |
+| 8,000 tokens | **48.8** | **38.7** | **42.2** | **49.1** | **54.0** |
+| 32,000 tokens | **42.7** | **35.8** | **42.0** | **48.0** | **53.8** |
+| 128,000 tokens | **33.0** (106,000) | **24.7** | **38.8** | **42.2** | **46.4** |
 | *Tokens read per second* | | | | | |
-| 8,000 tokens | 321 | 322 | 328 | 325 | 329 |
-| 32,000 tokens | 307 | 305 | 309 | 306 | 310 |
-| 128,000 tokens | 265 (106,000) | 271 | 275 | 273 | 277 |
+| 8,000 tokens | 632 | 615 | 638 | 666 | 678 |
+| 32,000 tokens | 620 | 614 | 640 | 656 | 663 |
+| 128,000 tokens | 467 (106,000) | 546 | 590 | 604 | 614 |
 
 | Tokens in the text | 8,000 | 32,000 | 128,000 | 1,000,000 |
 |---|---|---|---|---|

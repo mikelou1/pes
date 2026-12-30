@@ -2,7 +2,7 @@
 import json, sys, time, urllib.request as u
 B = sys.argv[1] if len(sys.argv) > 1 else 'http://127.0.0.1:8000'; ok = tot = 0
 def ask(m, **k):
-    t = time.time(); r = json.loads(u.urlopen(u.Request(B + '/v1/chat/completions', json.dumps(dict(messages=m, temperature=0, reasoning_effort='low', max_tokens=300, **k)).encode(), {'Content-Type': 'application/json'}), timeout=600).read()); x = r['choices'][0]['message']; q = r['timings']; return x, r['usage']['prompt_tokens'], q['cache_n'], q['prompt_ms'], time.time() - t
+    t = time.time(); r = json.loads(u.urlopen(u.Request(B + '/v1/chat/completions', json.dumps(dict(messages=m, temperature=0, reasoning_effort='low', max_tokens=1500, **k)).encode(), {'Content-Type': 'application/json'}), timeout=600).read()); x = r['choices'][0]['message']; q = r['timings']; return x, r['usage']['prompt_tokens'], q['cache_n'], q['prompt_ms'], time.time() - t
 def check(n, c, x=''):
     global ok, tot; ok += bool(c); tot += 1; print(('ok    ' if c else 'WRONG ') + n, x, flush=True)
 stamp = str(int(time.time())); S = [dict(role='system', content=f'Session {stamp}. ' + ' '.join(f'Rule {i}: item {i * 7919 % 1000} belongs to shelf {i * 104729 % 97}.' for i in range(180)))]; U = lambda t: dict(role='user', content=t)

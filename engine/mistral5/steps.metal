@@ -75,13 +75,15 @@ kernel void mulbig(device const uint *C [[buffer(0)]], device const uchar *S [[b
 
 // ---------------------------------------------------------------- the three streams of the state
 // read: shares f0..f2, loudness, factor per place.   a: step of X  f: shares, eps
-kernel void readmix(device const float *H [[buffer(0)]], device const float *W [[buffer(1)]], device half *X [[buffer(2)]], constant Par &p [[buffer(3)]], POS) {
-    device const float *h = H + (size_t)G.x * 9216; float v[24]; float q = 0; ALL for (int i = 0; i < 24; i++) { const int k = i * 128 + T; v[i] = p.f[0] * h[k] + p.f[1] * h[3072 + k] + p.f[2] * h[6144 + k]; q += v[i] * v[i]; }
-    threadgroup float A[4]; q = simd_sum(q); if (l == 0) A[sg] = q; threadgroup_barrier(mem_flags::mem_threadgroup); const float r = rsqrt((A[0] + A[1] + A[2] + A[3]) / 3072.f + p.f[3]); ALL for (int i = 0; i < 24; i++) { const int k = i * 128 + T; X[(size_t)G.x * p.a[0] + k] = half(v[i] * r * W[k]); }
+kernel void readmix(device const float *H [[buffer(0)]], device const float *W [[buffer(1)]], device half *X [[buffer(2)]], constant Par &p [[buffer(3)]], POS) {      // 768 threads, each has 4 places
+    device const float4 *h = (device const float4 *)(H + (size_t)G.x * 9216) + T; const float4 v = p.f[0] * h[0] + p.f[1] * h[768] + p.f[2] * h[1536], w = float4(((device const packed_float4 *)W)[T]);
+    threadgroup float A[24]; const float a = simd_sum(dot(v, v)); if (l == 0) A[sg] = a; threadgroup_barrier(mem_flags::mem_threadgroup); float q = 0; ALL for (int i = 0; i < 24; i++) q += A[i];
+    *((device half4 *)(X + (size_t)G.x * p.a[0]) + T) = half4(v * rsqrt(q / 3072.f + p.f[3]) * w);
 }
 // write: every stream is damped (f0..f2) and gets its share (f3..f5) of u (+ v if a0)
-kernel void addmix(device float *H [[buffer(0)]], device const float *U [[buffer(1)]], device const float *V [[buffer(2)]], constant Par &p [[buffer(3)]], POS) {
-    device float *h = H + (size_t)G.x * 9216; for (int k = T; k < 3072; k += 128) { const size_t i = (size_t)G.x * 3072 + k; const float u = U[i] + (p.a[0] ? V[i] : 0.f); ALL for (int j = 0; j < 3; j++) h[j * 3072 + k] = h[j * 3072 + k] * p.f[j] + p.f[3 + j] * u; }
+kernel void addmix(device float *H [[buffer(0)]], device const float *U [[buffer(1)]], device const float *V [[buffer(2)]], constant Par &p [[buffer(3)]], POS) {      // 768 threads, each has 4 places
+    device float4 *h = (device float4 *)(H + (size_t)G.x * 9216) + T; const size_t i = (size_t)G.x * 768 + T; float4 u = ((device const float4 *)U)[i]; if (p.a[0]) u += ((device const float4 *)V)[i];
+    const float4 a = h[0], b = h[768], c = h[1536]; h[0] = a * p.f[0] + p.f[3] * u; h[768] = b * p.f[1] + p.f[4] * u; h[1536] = c * p.f[2] + p.f[5] * u;
 }
 
 // ---------------------------------------------------------------- Gated Delta Product
@@ -115,8 +117,9 @@ kernel void outgate(device const float *y [[buffer(0)]], device const float *g [
     const size_t i = (size_t)G.y * 1536 + (G.x * 4 + sg) * 64 + l * 2; const int k = (G.x * 4 + sg) * 64 + l * 2; float2 v = float2(y[i], y[i + 1]) * (1.f / 11.313708498984761f) * float2(silu(g[i]), silu(g[i + 1])); v *= rsqrt(simd_sum(dot(v, v)) / 64.f + 1e-5f) * float2(w[k], w[k + 1]); o[i] = half(v.x); o[i + 1] = half(v.y);
 }
 // rows into the ring.  a: position of the first token, tokens
-kernel void keep(device const half *raw [[buffer(0)]], device const half *now [[buffer(1)]], device const float *rn [[buffer(2)]], device half *r0 [[buffer(3)]], device half *r1 [[buffer(4)]], device float *r2 [[buffer(5)]], constant Par &p [[buffer(6)]], POS) {
-    const int n = p.a[1], t = n - 1 - int(G.x); if (t < 0) return; const int o = ((p.a[0] + t) & 15) * DQ, s = t * DQ; for (int k = T * 4; k < DQ; k += 512) { *(device half4 *)(r0 + o + k) = *(device const half4 *)(raw + s + k); *(device half4 *)(r1 + o + k) = *(device const half4 *)(now + s + k); } if (T < 96) r2[((p.a[0] + t) & 15) * 96 + T] = rn[t * 96 + T];
+kernel void keep(device const half *raw [[buffer(0)]], device const half *now [[buffer(1)]], device const float *rn [[buffer(2)]], device half *r0 [[buffer(3)]], device half *r1 [[buffer(4)]], device float *r2 [[buffer(5)]], constant Par &p [[buffer(6)]], POS) {      // 5 x 1,024 threads per token, each has 4 numbers
+    const int n = p.a[1], t = n - 1 - int(G.x); if (t < 0) return; const int r = (p.a[0] + t) & 15, k = (G.y * 1024 + T) * 4; if (k < DQ) { const half4 a = *(device const half4 *)(raw + t * DQ + k), b = *(device const half4 *)(now + t * DQ + k); *(device half4 *)(r0 + r * DQ + k) = a; *(device half4 *)(r1 + r * DQ + k) = b; }
+    if (G.y == 0 && T < 96) r2[r * 96 + T] = rn[t * 96 + T];
 }
 
 // ---------------------------------------------------------------- sparse attention: 16 query heads, one key and one value per position, no positions
@@ -136,21 +139,30 @@ kernel void pack(device const half *X [[buffer(0)]], device uchar *Y [[buffer(1)
         c |= (bc.x | bc.y << 4 | bc.z << 8 | bc.w << 12) << (16 * two); s2 |= bs << (8 * two); }
     if (p.a[0] == 256) { ((device uint *)y)[l] = c; if (qd == 0) ((device ushort *)(y + 128))[l / 4] = s2; } else { ((device ushort *)y)[l] = c; if (qd == 0) y[64 + l / 4] = s2; }
 }
-// index: value of every earlier position for every new token.  a: position of the first token, places per row, bytes per position, first token of this round
+// index: value of every earlier position for every new token, N_ tokens at once.  a: position of the first token, places per row, bytes per position, first token of this round, number of tokens
 kernel void rank(device const half *q [[buffer(0)]], device const uchar *K [[buffer(1)]], device const float *w [[buffer(2)]], device float *s [[buffer(3)]], constant Par &p [[buffer(4)]], POS) {
-    const int t = G.y + p.a[3], P = p.a[0] + t, i = G.x * 4 + sg; if (i > P) return; device const uchar *b = K + (size_t)i * p.a[2]; const float4 k = O_ ? fp4(((device const ushort *)b)[l]) * scale8(b[64 + l / 4]) : float4(((device const half4 *)b)[l]);
-    float4 d; ALL for (int h = 0; h < 4; h++) d[h] = dot(float4(((device const half4 *)(q + t * 512 + h * 128))[l]), k); d = max(simd_sum(d), 0.f); if (l == 0) s[(size_t)G.y * p.a[1] + i] = dot(d, float4(w[t * 4], w[t * 4 + 1], w[t * 4 + 2], w[t * 4 + 3])) * 0.04419417382415922f;
+    const int i = G.x * 4 + sg; if (i >= p.a[0] + p.a[3] + p.a[4]) return; device const uchar *b = K + (size_t)i * p.a[2]; const float4 k = O_ ? fp4(((device const ushort *)b)[l]) * scale8(b[64 + l / 4]) : float4(((device const half4 *)b)[l]);
+    ALL for (int g = 0; g < N_; g++) { const int t = p.a[3] + G.y * N_ + g; device const half4 *Q = (device const half4 *)(q + t * 512) + l; float4 d = float4(dot(float4(Q[0]), k), dot(float4(Q[32]), k), dot(float4(Q[64]), k), dot(float4(Q[96]), k)); d = max(simd_sum(d), 0.f); if (l == 0 && (int)G.y * N_ + g < p.a[4]) s[(size_t)(G.y * N_ + g) * p.a[1] + i] = dot(d, ((device const packed_float4 *)w)[t]) * 0.04419417382415922f; }
 }
 static inline uint key(float x) { const uint u = as_type<uint>(x); return u & 0x80000000u ? ~u : u | 0x80000000u; }
 #define MOST 2304
-// the positions with the 2,048 largest values, for every token: their limit is found by halving the range of the numbers.  o: number of positions, then the positions
-kernel void limit(device const float *s [[buffer(0)]], device int *o [[buffer(1)]], constant Par &p [[buffer(2)]], threadgroup atomic_uint &c [[threadgroup(0)]], POS) {      // 256 threads
-    const uint n = 256;
-    const int t = G.x + p.a[3], P = p.a[0] + t + 1; device const float *v = s + (size_t)G.x * p.a[1]; uint lo = 0, hi = 0xffffffffu;      // the largest m with at least 2,048 values >= m
-    for (int i = 0; i < 32; i++) { const uint m = lo + (hi - lo) / 2 + 1; if (T == 0) atomic_store_explicit(&c, 0, memory_order_relaxed); threadgroup_barrier(mem_flags::mem_threadgroup); uint a = 0; for (int k = T; k < P; k += n) a += key(v[k]) >= m; a = simd_sum(a); if (l == 0) atomic_fetch_add_explicit(&c, a, memory_order_relaxed); threadgroup_barrier(mem_flags::mem_threadgroup); if (atomic_load_explicit(&c, memory_order_relaxed) >= 2048) lo = m; else hi = m - 1; threadgroup_barrier(mem_flags::mem_threadgroup); }
-    device int *L = o + (size_t)t * (MOST + 1); if (T == 0) atomic_store_explicit(&c, 0, memory_order_relaxed); threadgroup_barrier(mem_flags::mem_threadgroup);
-    for (int k = T; k < P; k += n) if (key(v[k]) >= lo) { const uint a = atomic_fetch_add_explicit(&c, 1, memory_order_relaxed); if (a < MOST) L[1 + a] = k; }
-    threadgroup_barrier(mem_flags::mem_threadgroup); if (T == 0) L[0] = min(atomic_load_explicit(&c, memory_order_relaxed), (uint)MOST);
+#define BINS 2048
+// the positions with the 2,048 largest values, for every token. Their limit is found digit by digit (11, 11 and 10 bits of the number): count how many values have each digit, then go down from the largest digit until 2,048 values are counted.  o: number of positions, then the positions
+kernel void limit(device const float *s [[buffer(0)]], device int *o [[buffer(1)]], constant Par &p [[buffer(2)]], POS) {      // 256 threads
+    const uint n = 256; threadgroup atomic_uint c[BINS]; threadgroup uint A[8], r[2];
+    const int t = G.x + p.a[3], P = p.a[0] + t + 1; device const float *v = s + (size_t)G.x * p.a[1]; uint lo = 0, need = min(P, 2048);
+    for (int shift = 21; shift >= 0; shift -= shift == 21 ? 11 : 10) {
+        for (uint i = T; i < BINS; i += n) atomic_store_explicit(c + i, 0, memory_order_relaxed); threadgroup_barrier(mem_flags::mem_threadgroup);
+        const uint most = shift ? 2048 : 1024; for (int k = T * 4; k < P; k += n * 4) { const float4 x = *(device const packed_float4 *)(v + k); for (int j = 0; j < 4; j++) if (k + j < P) { const uint u = key(x[j]), d = (u - lo) >> shift; if (u >= lo && d < most) atomic_fetch_add_explicit(c + d, 1, memory_order_relaxed); } }
+        threadgroup_barrier(mem_flags::mem_threadgroup);
+        uint m = 0; for (uint i = 0; i < 8; i++) m += atomic_load_explicit(c + sg * 256 + l * 8 + i, memory_order_relaxed); const uint a = simd_sum(m); if (l == 0) A[sg] = a; threadgroup_barrier(mem_flags::mem_threadgroup);
+        uint up = 0; for (uint i = sg + 1; i < 8; i++) up += A[i]; up += a - simd_prefix_inclusive_sum(m);      // values with a larger digit than those of this thread
+        if (up < need && up + m >= need) for (int i = 7; i >= 0; i--) { const uint e = atomic_load_explicit(c + sg * 256 + l * 8 + i, memory_order_relaxed); if (up + e >= need) { r[0] = sg * 256 + l * 8 + i; r[1] = up; break; } up += e; }
+        threadgroup_barrier(mem_flags::mem_threadgroup); lo += r[0] << shift; need -= r[1]; threadgroup_barrier(mem_flags::mem_threadgroup);
+    }
+    device int *L = o + (size_t)t * (MOST + 1); if (T == 0) atomic_store_explicit(c, 0, memory_order_relaxed); threadgroup_barrier(mem_flags::mem_threadgroup);
+    for (int k = T * 4; k < P; k += n * 4) { const float4 x = *(device const packed_float4 *)(v + k); for (int j = 0; j < 4; j++) if (k + j < P && key(x[j]) >= lo) { const uint a = atomic_fetch_add_explicit(c, 1, memory_order_relaxed); if (a < MOST) L[1 + a] = k + j; } }
+    threadgroup_barrier(mem_flags::mem_threadgroup); if (T == 0) L[0] = min(atomic_load_explicit(c, memory_order_relaxed), (uint)MOST);
 }
 // a: position of the first token, bytes per position, 1: only the chosen positions
 kernel void attend(device const half *Q [[buffer(0)]], device const uchar *K [[buffer(1)]], device const uchar *V [[buffer(2)]], device const int *chosen [[buffer(3)]], device half *O [[buffer(4)]], constant Par &p [[buffer(5)]], POS, uint ns [[simdgroups_per_threadgroup]]) {
@@ -171,12 +183,12 @@ kernel void attend(device const half *Q [[buffer(0)]], device const uchar *K [[b
 struct Job { device const uchar *p1; device const uint *p2, *p3; int use, n, pad0, pad1; };      // an expert, its parts, its first use and the number of uses (up to N_)
 struct Use { int tok; float w; };
 #define NG 196608
-// O_: 0 first matrix (768 -> 4,096, inputs by token), 1 second matrix (4,096 -> 768, inputs by use);  a1: first job
+// O_: 0 first matrix (768 -> 4,096, inputs by token), 1 second matrix (4,096 -> 768, inputs by use);  a1: first job, a2: first use in the buffer between the two
 // The bits of 32 weights lie in one word per part. They are turned into whole numbers of one byte, 4 weights at a time (g, g + 8, g + 16, g + 24).
 // With all parts the sizes are 0 1 2 3 4 6 8 12 times half the scale, which is one whole number from -12 to 12. With 1 or 2 parts there are 2 or 4 free sizes and one outlier.
 kernel void expert(device const Job *J [[buffer(0)]], device const Use *U [[buffer(1)]], device const half *X [[buffer(2)]], device half *Y [[buffer(3)]], constant Par &p [[buffer(4)]], POS) {
     const int two = O_, K = O_ ? 128 : 24, W = O_ ? 768 : 4096, LN = O_ ? 32 : 8;      // LN threads share 8 rows
-    device const Job &j = J[p.a[1] + G.y]; const int r0 = (G.x * 4 + sg) * (256 / LN) + l / LN * 8, i0 = two ? 98304 : 0; int in[4]; ALL for (int t = 0; t < N_; t++) in[t] = (two ? j.use + t : U[j.use + t].tok) * K * 32;
+    device const Job &j = J[p.a[1] + G.y]; const int r0 = (G.x * 4 + sg) * (256 / LN) + l / LN * 8, i0 = two ? 98304 : 0; int in[4]; ALL for (int t = 0; t < N_; t++) in[t] = (two ? j.use - p.a[2] + t : U[j.use + t].tok) * K * 32;
     device const uint2 *sb = (device const uint2 *)j.p1 + i0; device const uchar *st = j.p1 + 8 * NG + i0; device const float *tb = (device const float *)(j.p1 + 9 * NG) + two * 2048; float A[8][4]; ALL for (int r = 0; r < 8; r++) ALL for (int t = 0; t < N_; t++) A[r][t] = 0;
     for (int k = l % LN; k < K; k += LN) {
         half4 x[4][8]; ALL for (int t = 0; t < N_; t++) { device const half4x4 *q = (device const half4x4 *)(X + in[t] + k * 32); const half4x4 u = q[0], v = q[1]; ALL for (int g = 0; g < 4; g++) { x[t][g] = half4(u[0][g], u[2][g], v[0][g], v[2][g]); x[t][g + 4] = half4(u[1][g], u[3][g], v[1][g], v[3][g]); } }
@@ -197,13 +209,13 @@ kernel void expert(device const Job *J [[buffer(0)]], device const Use *U [[buff
             }
         }
     }
-    ALL for (int t = 0; t < N_; t++) { float4 a = float4(A[0][t], A[1][t], A[2][t], A[3][t]), c = float4(A[4][t], A[5][t], A[6][t], A[7][t]); ALL for (int i = 1; i < LN; i <<= 1) { a += simd_shuffle_xor(a, ushort(i)); c += simd_shuffle_xor(c, ushort(i)); } const int q = l & 7; const float v = q < 4 ? a[q] : c[q - 4]; if (int(l) % LN < 8) Y[(size_t)(j.use + t) * W + r0 + q] = half(two ? v : act(v)); }
+    ALL for (int t = 0; t < N_; t++) { float4 a = float4(A[0][t], A[1][t], A[2][t], A[3][t]), c = float4(A[4][t], A[5][t], A[6][t], A[7][t]); ALL for (int i = 1; i < LN; i <<= 1) { a += simd_shuffle_xor(a, ushort(i)); c += simd_shuffle_xor(c, ushort(i)); } const int q = l & 7; const float v = q < 4 ? a[q] : c[q - 4]; if (int(l) % LN < 8) Y[(size_t)(j.use + t - (two ? 0 : p.a[2])) * W + r0 + q] = half(two ? v : act(v)); }
 }
 // the same for one or two parts and up to 3 tokens: sizes as whole numbers up to 127. Four weights lie in the four bytes of a number and are calculated together.
 // V: size without bits, step for c, step for b, step for both;  Z: scale, outlier, its place
 kernel void expertfew(device const Job *J [[buffer(0)]], device const Use *U [[buffer(1)]], device const half *X [[buffer(2)]], device half *Y [[buffer(3)]], constant Par &p [[buffer(4)]], threadgroup int4 *V [[threadgroup(0)]], threadgroup float4 *Z [[threadgroup(1)]], POS) {
     const int two = O_, K = O_ ? 128 : 24, W = O_ ? 768 : 4096, LN = O_ ? 32 : 8;
-    device const Job &j = J[p.a[1] + G.y]; const int r0 = (G.x * 4 + sg) * (256 / LN) + l / LN * 8, i0 = two ? 98304 : 0; int in[4]; ALL for (int t = 0; t < N_; t++) in[t] = (two ? j.use + t : U[j.use + t].tok) * K * 32;
+    device const Job &j = J[p.a[1] + G.y]; const int r0 = (G.x * 4 + sg) * (256 / LN) + l / LN * 8, i0 = two ? 98304 : 0; int in[4]; ALL for (int t = 0; t < N_; t++) in[t] = (two ? j.use - p.a[2] + t : U[j.use + t].tok) * K * 32;
     device const uint2 *sb = (device const uint2 *)j.p1 + i0; device const uchar *st = j.p1 + 8 * NG + i0; device const float *tb = (device const float *)(j.p1 + 9 * NG) + two * 2048; float A[8][4]; ALL for (int r = 0; r < 8; r++) ALL for (int t = 0; t < N_; t++) A[r][t] = 0;
     for (int s = T; s < 256; s += 128) { device const float *q = tb + s * 8; const float4 u = L_ == 1 ? float4(q[1], q[1], q[2], q[2]) : float4(q[3], q[4], q[5], q[6]); const float m = max(max(u.x, u.y), max(u.z, u.w)), f = m > 0 ? 127.f / m : 0; const int4 v = int4(rint(u * f)); V[s] = int4(v.x * 0x01010101, v.y - v.x, v.z - v.x, v.w - v.y - v.z + v.x); Z[s] = float4(q[0] * m / 127.f, (6.f - q[L_ == 1 ? 2 : 6]) * q[0], q[7], 0); }
     threadgroup_barrier(mem_flags::mem_threadgroup);
@@ -220,12 +232,12 @@ kernel void expertfew(device const Job *J [[buffer(0)]], device const Use *U [[b
             ALL for (int t = 0; t < N_; t++) A[r][t] += a[t] * z.x;
         }
     }
-    ALL for (int t = 0; t < N_; t++) { float4 a = float4(A[0][t], A[1][t], A[2][t], A[3][t]), c = float4(A[4][t], A[5][t], A[6][t], A[7][t]); ALL for (int i = 1; i < LN; i <<= 1) { a += simd_shuffle_xor(a, ushort(i)); c += simd_shuffle_xor(c, ushort(i)); } const int q = l & 7; const float v = q < 4 ? a[q] : c[q - 4]; if (int(l) % LN < 8) Y[(size_t)(j.use + t) * W + r0 + q] = half(two ? v : act(v)); }
+    ALL for (int t = 0; t < N_; t++) { float4 a = float4(A[0][t], A[1][t], A[2][t], A[3][t]), c = float4(A[4][t], A[5][t], A[6][t], A[7][t]); ALL for (int i = 1; i < LN; i <<= 1) { a += simd_shuffle_xor(a, ushort(i)); c += simd_shuffle_xor(c, ushort(i)); } const int q = l & 7; const float v = q < 4 ? a[q] : c[q - 4]; if (int(l) % LN < 8) Y[(size_t)(j.use + t - (two ? 0 : p.a[2])) * W + r0 + q] = half(two ? v : act(v)); }
 }
 // the same for experts that many tokens want (N_ = 8 or 16): 32 rows in a group of threads. Every thread unpacks exactly the 8 weights that it needs itself, in the same way as in expertfew, and multiplies them as part of an 8 x 8 matrix for up to 8 or 16 tokens. 64: keeps small sizes in the range of half
 kernel void expertsome(device const Job *J [[buffer(0)]], device const Use *U [[buffer(1)]], device const half *X [[buffer(2)]], device half *Y [[buffer(3)]], constant Par &p [[buffer(4)]], threadgroup uint4 *V [[threadgroup(0)]], POS) {
     const int two = O_, K = O_ ? 128 : 24, WD = O_ ? 768 : 4096, TT = N_ / 8; device const Job &j = J[p.a[1] + G.y]; const uint q4 = l >> 2, fm = (q4 & 4) + ((l >> 1) & 3), fn = (q4 & 2) * 2 + (l & 1) * 2, w = fn >> 1, H = 0x33333333u, F = 0x55555555u, M = 0x01010101u; const int row = G.x * 32 + sg * 8 + fm, i0 = two ? 98304 : 0, co = (fm >> 1) + 4 * (fm & 1);
-    device const uint2 *sb = (device const uint2 *)j.p1 + i0; device const uchar *st = j.p1 + 8 * NG + i0; device const float *tb = (device const float *)(j.p1 + 9 * NG) + two * 2048; float2 c[2] = {0, 0}; int in[2][2]; bool on[2][2]; ALL for (int t = 0; t < TT; t++) ALL for (int q = 0; q < 2; q++) { const int n = t * 8 + fn + q; on[t][q] = n < j.n; in[t][q] = (on[t][q] ? (two ? j.use + n : U[j.use + n].tok) : (two ? j.use : U[j.use].tok)) * K * 32 + co; }
+    device const uint2 *sb = (device const uint2 *)j.p1 + i0; device const uchar *st = j.p1 + 8 * NG + i0; device const float *tb = (device const float *)(j.p1 + 9 * NG) + two * 2048; float2 c[2] = {0, 0}; int in[2][2]; bool on[2][2]; ALL for (int t = 0; t < TT; t++) ALL for (int q = 0; q < 2; q++) { const int n = t * 8 + fn + q; on[t][q] = n < j.n; in[t][q] = (on[t][q] ? (two ? j.use - p.a[2] + n : U[j.use + n].tok) : (two ? j.use - p.a[2] : U[j.use].tok)) * K * 32 + co; }
     if (L_ == 3) for (int s = T; s < 256; s += 128) V[s] = as_type<uint>(tb[s * 8] * .5f); else for (int s = T; s < 256; s += 128) { device const float *q = tb + s * 8; const float4 u = L_ == 1 ? float4(q[1], q[1], q[2], q[2]) : float4(q[3], q[4], q[5], q[6]); const float m = max(max(u.x, u.y), max(u.z, u.w)), f = m > 0 ? 127.f / m : 0; const int4 v = int4(rint(u * f)); V[s] = uint4(v.x * 0x01010101, as_type<uint>(char4(v.y - v.x, v.z - v.x, v.w - v.y - v.z + v.x, int(q[7]))), as_type<uint>(q[0] * m / 127.f), as_type<uint>((6.f - q[L_ == 1 ? 2 : 6]) * q[0])); }
     threadgroup_barrier(mem_flags::mem_threadgroup);
     for (int k = 0; k < K; k++) {
@@ -242,17 +254,20 @@ kernel void expertsome(device const Job *J [[buffer(0)]], device const Use *U [[
         }
         ALL for (int t = 0; t < TT; t++) { device const half *x0 = X + in[t][0] + k * 32, *x1 = X + in[t][1] + k * 32; ALL for (int a = 0; a < 4; a++) c[t] = mm(float2(h[0][a], h[1][a]), float2(x0[8 * a], x1[8 * a]), c[t]); }
     }
-    ALL for (int t = 0; t < TT; t++) ALL for (int q = 0; q < 2; q++) if (on[t][q]) { const float v = c[t][q]; Y[(size_t)(j.use + t * 8 + fn + q) * WD + row] = half(two ? v : act(v)); }
+    ALL for (int t = 0; t < TT; t++) ALL for (int q = 0; q < 2; q++) if (on[t][q]) { const float v = c[t][q]; Y[(size_t)(j.use + t * 8 + fn + q - (two ? 0 : p.a[2])) * WD + row] = half(two ? v : act(v)); }
 }
 // sum of the experts of a token (list of a0 = 10 uses, -1: left out), loudness, factor per place
-kernel void gather(device const int *L [[buffer(0)]], device const Use *U [[buffer(1)]], device const half *Y [[buffer(2)]], device const float *w [[buffer(3)]], device half *o [[buffer(4)]], constant Par &p [[buffer(5)]], POS) {
-    float v[24]; float q = 0; ALL for (int i = 0; i < 24; i++) v[i] = 0; for (int e = 0; e < p.a[0]; e++) { const int u = L[G.x * p.a[0] + e]; if (u < 0) continue; const float f = U[u].w; ALL for (int i = 0; i < 24; i++) v[i] += f * float(Y[(size_t)u * 768 + i * 32 + l]); } ALL for (int i = 0; i < 24; i++) q += v[i] * v[i]; const float r = rsqrt(simd_sum(q) / 768.f + 1e-5f); ALL for (int i = 0; i < 24; i++) o[(size_t)G.x * 768 + i * 32 + l] = half(v[i] * r * w[i * 32 + l]);
+kernel void gather(device const int *L [[buffer(0)]], device const Use *U [[buffer(1)]], device const half *Y [[buffer(2)]], device const float *w [[buffer(3)]], device half *o [[buffer(4)]], constant Par &p [[buffer(5)]], POS) {      // 192 threads, each has 4 places
+    float4 v = 0; for (int e = 0; e < p.a[0]; e++) { const int u = L[G.x * p.a[0] + e]; if (u >= 0) v += U[u].w * float4(((device const half4 *)(Y + (size_t)u * 768))[T]); }
+    threadgroup float A[6]; const float a = simd_sum(dot(v, v)); if (l == 0) A[sg] = a; threadgroup_barrier(mem_flags::mem_threadgroup); const float q = A[0] + A[1] + A[2] + A[3] + A[4] + A[5];
+    ((device half4 *)(o + (size_t)G.x * 768))[T] = half4(v * rsqrt(q / 768.f + 1e-5f) * float4(((device const packed_float4 *)w)[T]));
 }
 
 // ---------------------------------------------------------------- the draft model (DFlash2): 5 layers over a block of n tokens (the last known word, then masks)
 // loudness of a float row, factor per place -> half
-kernel void drms(device const float *X [[buffer(0)]], device const float *W [[buffer(1)]], device half *Y [[buffer(2)]], constant Par &p [[buffer(3)]], POS) {
-    device const float *x = X + (size_t)G.x * 3072; float q = 0; for (int k = l; k < 3072; k += 32) q += x[k] * x[k]; const float r = rsqrt(simd_sum(q) / 3072.f + p.f[0]); for (int k = l; k < 3072; k += 32) Y[(size_t)G.x * 3072 + k] = half(x[k] * r * W[k]);
+kernel void drms(device const float *X [[buffer(0)]], device const float *W [[buffer(1)]], device half *Y [[buffer(2)]], constant Par &p [[buffer(3)]], POS) {      // 768 threads, each has 4 places
+    const float4 v = ((device const float4 *)(X + (size_t)G.x * 3072))[T]; threadgroup float A[24]; const float a = simd_sum(dot(v, v)); if (l == 0) A[sg] = a; threadgroup_barrier(mem_flags::mem_threadgroup); float q = 0; ALL for (int i = 0; i < 24; i++) q += A[i];
+    ((device half4 *)(Y + (size_t)G.x * 3072))[T] = half4(v * rsqrt(q / 3072.f + p.f[0]) * float4(((device const packed_float4 *)W)[T]));
 }
 // convolution over two tokens whose weights depend on the token: (base + C) x this token + (base + C) x the one before.   a: side (0 before, 1 after the layer), 1: add to Y
 kernel void dconv(device const half *X [[buffer(0)]], device const half *C [[buffer(1)]], device const float *B [[buffer(2)]], device float *Y [[buffer(3)]], device half *Z [[buffer(4)]], constant Par &p [[buffer(5)]], uint2 i [[thread_position_in_grid]]) {

@@ -4,6 +4,7 @@ pes-engine*
 *.dylib
 tests/test_kernels
 tests/test_cache
+tests/test_unit
 *.new
 models/*
 !models/Qwen4-35B-A3B-HiRound/

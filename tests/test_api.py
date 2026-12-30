@@ -1,4 +1,4 @@
-"""python3 tests/test_api.py [ADDRESS]: 18 checks of a running `pes serve` (start it with --context 8k)."""
+"""python3 tests/test_api.py [ADDRESS]: 18 checks of a running `pes serve` (start it with --context 8k --think off)."""
 import json, urllib.request as u, urllib.error, sys, time, threading, socket
 B = sys.argv[1] if len(sys.argv) > 1 else 'http://127.0.0.1:8000'
 def post(p, d, raw=None, h={'Content-Type': 'application/json'}):

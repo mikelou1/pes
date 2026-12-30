@@ -16,7 +16,8 @@ There are 28 layers with 512 experts each, and every token uses 10 of them per l
 
 - **The GPU calculates everything.** The processor only decides which parts of the experts are kept, read or left out. Both use the same memory, so nothing is copied.
 - **There is no second look.** One price decides for each expert and token whether the missing parts are worth the reading time. If so, the calculation waits for them.
-- **Prompts** are read 512 tokens at a time, or 1,024 when the SSD is the limit (slower than 6 GB/s, or less than 5 GB of memory for experts), because more tokens share what is read. With 8 GB on an M5 Max in Low Power Mode, that takes 2.6 instead of 3.4 seconds for 1,000 tokens. While a prompt is read, the price is six times higher.
+- **Prompts** are read in parts of up to 8,192 tokens. The experts of a layer are chosen and read once for the whole part, so all its tokens share what comes from the SSD. The GPU calculates 512 tokens at a time. The memory for a part is taken from the experts and given back when the prompt is read. While a prompt is read, the price is six times higher.
+- **Matrix units.** Since the M5, the GPU has units for matrix products. `pes` uses them when more than 8 tokens are calculated together, which is mostly while it reads a prompt. This needs macOS 26.2 or newer. On older chips, the kernels in `steps.metal` do the same work.
 - **Reading ahead.** The state of the model already tells most of what the next layer will want, so its experts are read while the GPU still works on the current one.
 - **The draft model** (DFlash2) guesses up to 7 tokens, and the model checks them in one step.
 
@@ -26,12 +27,14 @@ There are 28 layers with 512 experts each, and every token uses 10 of them per l
 
 ## The kernels
 
-`steps.metal` is compiled when the program starts. The weights stay packed in memory and are unpacked while they are used. Three kernels share the work of the experts:
+`steps.metal` is compiled when the program starts. The weights stay packed in memory and are unpacked while they are used. Since the M5, `matrix.metal` is added to it. These kernels share the work of the experts:
 
 | Tokens for one expert at the same time | Kernel | How |
 |---|---|---|
-| 1 to 3 | `expertfew` | 32 weights of one bit plane lie in one number and are turned into sizes with bit operations |
+| 1 to 3, one or two parts | `expertfew` | 32 weights of one bit plane lie in one number and are turned into sizes with bit operations |
+| 1 to 3, all three parts | `expert` | the same bits, turned into whole numbers from -12 to 12 |
 | up to 16 | `expertsome` | the 8 x 8 matrix instructions of the GPU. Every thread unpacks only the weights that it multiplies |
+| more than 8, M5 and newer | `many16`, `many32`, `many64` | the matrix units of the GPU, for up to 64 tokens at once |
 
 ## How a picture is read
 

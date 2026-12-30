@@ -1,5 +1,5 @@
-"""python3 tests/test_picture.py [ADDRESS] [TOKENS]: 13 checks of a running `pes serve` with vision.bin in the model folder (start it with --context 8k). It draws its own pictures.
-TOKENS: the most tokens of an answer (30). A model that thinks first, such as Mistral 5 Nano, needs 600."""
+"""python3 tests/test_picture.py [ADDRESS] [TOKENS]: 13 checks of a running `pes serve` with vision.bin in the model folder (start it with --context 8k --think off). It draws its own pictures.
+TOKENS: the most tokens of an answer (200). A model that thinks first, such as Mistral 5 Nano, needs 600."""
 import base64, json, struct, sys, time, urllib.error, urllib.request as u, zlib
 B = sys.argv[1] if len(sys.argv) > 1 else 'http://127.0.0.1:8000'; C = '/v1/chat/completions'; ok = tot = 0
 def post(d):
@@ -10,7 +10,7 @@ def check(n, c, x=''):
 def png(w, h, f):                               # f(x, y) -> (red, green, blue)
     part = lambda k, b: struct.pack('>I', len(b)) + k + b + struct.pack('>I', zlib.crc32(k + b)); return b'\x89PNG\r\n\x1a\n' + part(b'IHDR', struct.pack('>IIBBBBB', w, h, 8, 2, 0, 0, 0)) + part(b'IDAT', zlib.compress(b''.join(b'\0' + bytes(c for x in range(w) for c in f(x, y)) for y in range(h)))) + part(b'IEND', b'')
 def pic(b, **k): return dict(type='image_url', image_url=dict(url='data:image/png;base64,' + base64.b64encode(b).decode(), **k))
-T = lambda t: dict(type='text', text=t); U = lambda *c: dict(role='user', content=list(c)); LONG = int(sys.argv[2]) if len(sys.argv) > 2 else 30; ask = lambda m, n=LONG, **k: post(dict(dict(messages=m, temperature=0, max_tokens=n), **k)); say = lambda r: r['choices'][0]['message']['content']
+T = lambda t: dict(type='text', text=t); U = lambda *c: dict(role='user', content=list(c)); LONG = int(sys.argv[2]) if len(sys.argv) > 2 else 200; ask = lambda m, n=LONG, **k: post(dict(dict(messages=m, temperature=0, max_tokens=n), **k)); say = lambda r: r['choices'][0]['message']['content']
 red, green, blue, white = (220, 30, 30), (30, 160, 60), (40, 60, 210), (255, 255, 255)
 circle = png(320, 320, lambda x, y: red if (x - 160) ** 2 + (y - 160) ** 2 < 110 ** 2 else white); half = png(480, 320, lambda x, y: blue if x < 240 else green); squares = png(640, 320, lambda x, y: blue if 100 < y < 220 and x % 200 > 80 else white)
 for _ in range(100):
