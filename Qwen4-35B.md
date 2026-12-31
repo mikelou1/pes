@@ -31,7 +31,7 @@ It first shows its settings with values that fit your Mac, and Enter starts it. 
 - `pes code qwen4` lets it also run commands in this folder, after a yes for each one.
 - `pes serve qwen4` is for OpenCode and other programs. It answers at `http://127.0.0.1:8000/v1`, in the format of the OpenAI API.
 
-More in the [guide](docs/GUIDE.md). To let an AI agent do all this, see [AGENTS.md](AGENTS.md).
+More in the [guide](docs/GUIDE.md). If something does not work, see [Troubleshooting](TROUBLESHOOTING.md). To let an AI agent do all this, see [AGENTS.md](AGENTS.md).
 
 ## Which Macs can run it
 

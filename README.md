@@ -29,6 +29,7 @@ The thick line is enough for most uses. The thin line is for texts of up to 256k
 ## More
 
 - [Guide](docs/GUIDE.md): chat, coding, all options, OpenCode and other programs
+- [Troubleshooting](TROUBLESHOOTING.md): commands to check, and what to do when something does not work
 - [Measurements](docs/MEASUREMENTS.md): all speeds, and the comparison with other programs
 - [How it works](docs/DESIGN.md)
 - [DeepSeek-V4.1-Flash on a PC](https://huggingface.co/mikelou/DeepSeek-V4.1-Flash-1214-HiRound): files and results, the program is not here yet

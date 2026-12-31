@@ -1,6 +1,6 @@
 # Guide
 
-Everything that is the same for all models. The page of a model has its sizes, speeds and own options: [Qwen4-35B](../Qwen4-35B.md), [NemoChonk-Nano](../NemoChonk-Nano.md).
+Everything that is the same for all models. The page of a model has its sizes, speeds and own options: [Qwen4-35B](../Qwen4-35B.md), [NemoChonk-Nano](../NemoChonk-Nano.md). If something does not work, see [Troubleshooting](../TROUBLESHOOTING.md).
 
 - [What you need](#what-you-need)
 - [Install](#install)

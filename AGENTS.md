@@ -115,6 +115,8 @@ Tell the user the address, how to start `pes` again, and which model and `--ram`
 
 ## If it stops with "Not possible"
 
+Other problems, such as low speed, are in [TROUBLESHOOTING.md](TROUBLESHOOTING.md).
+
 | Message | What to do |
 |---|---|
 | "is too much for this computer" | use a smaller `--ram`. The message says how much is possible |
