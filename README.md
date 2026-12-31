@@ -1,6 +1,6 @@
 # pes
 
-An MoE inference engine for Macs. It runs models that are larger than the memory: the most useful parts stay in memory, and others are read from the SSD while it writes.
+An MoE inference engine for Macs with an Apple chip. It runs models that are larger than the memory: the most useful parts stay in memory, and others are read from the SSD while it writes.
 
 **[Click here to run Qwen4-35B](Qwen4-35B.md)**: needs 4 to 8 GB of memory. On average 40 to 56 tokens per second on a Mac mini M4.
 
@@ -23,10 +23,8 @@ The thick line is enough for most uses. The thin line is for texts of up to 256k
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/macs_dark.png">
-  <img src="docs/macs.png" alt="Which Mac runs which model, by the RAM of the Mac. Qwen4-35B. M4 or newer: 8 GB not sold, 16 or 18 GB tested with 4 to 8 GB for the model, 24 GB or more tested with 4 to 8 GB for the model. M2 or M3: 8 GB borderline with 4 or 5 GB for the model, 16 or 18 GB yes with 4 to 8 GB for the model, 24 GB or more yes with 4 to 8 GB for the model. MacBook Neo: 8 GB borderline with 4 or 5 GB for the model, 16 or 18 GB not sold, 24 GB or more not sold. M1: 8 GB not supported, 16 or 18 GB not supported, 24 GB or more not supported. Intel: 8 GB not supported, 16 or 18 GB not supported, 24 GB or more not supported. NemoChonk-Nano. M4 or newer: 8 GB not sold, 16 or 18 GB yes with 8 to 11 GB for the model, 24 GB or more tested with 8 to 17 GB for the model. M2 or M3: 8 GB not supported, 16 or 18 GB yes with 8 to 11 GB for the model, 24 GB or more yes with 8 to 17 GB for the model. MacBook Neo: 8 GB not supported, 16 or 18 GB not sold, 24 GB or more not sold. M1: 8 GB not supported, 16 or 18 GB yes with 8 to 11 GB for the model, 24 GB or more yes with 8 to 17 GB for the model. Intel: 8 GB not supported, 16 or 18 GB not supported, 24 GB or more not supported.">
+  <img src="docs/macs.png" alt="Which Mac runs which model, by the RAM of the Mac. Qwen4-35B. M4 or newer: 8 GB not sold, 16 or 18 GB tested, 24 GB or more tested. M2 or M3: 8 GB borderline, 16 or 18 GB yes, 24 GB or more yes. MacBook Neo: 8 GB borderline, 16 or 18 GB not sold, 24 GB or more not sold. M1: 8 GB not supported, 16 or 18 GB not supported, 24 GB or more not supported. NemoChonk-Nano. M4 or newer: 8 GB not sold, 16 or 18 GB yes, 24 GB or more tested. M2 or M3: 8 GB not supported, 16 or 18 GB yes, 24 GB or more yes. MacBook Neo: 8 GB not supported, 16 or 18 GB not sold, 24 GB or more not sold. M1: 8 GB not supported, 16 or 18 GB yes, 24 GB or more yes.">
 </picture>
-
-The sizes are the memory for the model. "Yes" means that the chip and the RAM are enough, and "Borderline" that you should close other programs first. "/" means that this Mac is not sold with this much RAM.
 
 ## More
 

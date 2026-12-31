@@ -130,7 +130,7 @@ The other settings of `--quality` and the long texts are on the [page of the mod
 
 - **Chart:** the thick line follows from the memory the models need. 4, 7, 8, 11 and 17 GB were measured, 15 GB were not. The thin line is calculated: both models were tried with texts of up to 128,000 tokens. On a Mac with 8 GB, it leaves less than 3 GB for everything else.
 - **"Tested"** means that we ran it on such a Mac: Qwen4-35B with 16 and 48 GB of RAM, NemoChonk-Nano with 48 GB. **"Yes"** means that the chip and the RAM are enough, but it was not tried there. NemoChonk-Nano had only short tests on a Mac mini M4 with 16 GB: 18 to 20 tokens per second with 8 GB for the model.
-- **"Borderline"** means that it fits, but leaves less than 5 GB for macOS and everything else.
+- **"Borderline"** means that it fits, but leaves less than 5 GB for macOS and everything else. **"/"** means that this Mac is not sold with this much RAM.
 
 ## On your own Mac
 
