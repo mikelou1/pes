@@ -1,10 +1,39 @@
 # NemoChonk-Nano
 
-[NemoChonk-Nano-95B-A7B-Preview](https://huggingface.co/mistralai/NemoChonk-Nano-95B-A7B-Preview) (Mistral 5 Nano) by Mistral has 95 billion weights. With `pes` it runs in 8 to 17 GB of memory. How to install `pes` is in the [README](README.md#install).
+[NemoChonk-Nano-95B-A7B-Preview](https://huggingface.co/mistralai/NemoChonk-Nano-95B-A7B-Preview) (Mistral 5 Nano) by Mistral has 95 billion weights. With `pes` it runs in 8 to 17 GB of memory.
 
 **A Mac with less than 18 GB of RAM?** [Qwen4-35B](Qwen4-35B.md) is the better choice there. It is smaller and faster.
 
-## What you need
+## Start it
+
+You need a Mac with an Apple chip and at least 16 GB of RAM, and 65 GB of free space.
+
+**1. Install `pes`** (only once):
+
+```bash
+git clone https://github.com/mikelou1/pes && cd pes && ./install.sh
+```
+
+**2. Get the model** (54 GB):
+
+```bash
+pes pull mistral5
+```
+
+**3. Chat with it in the terminal:**
+
+```bash
+pes chat mistral5
+```
+
+It first shows its settings with values that fit your Mac, and Enter starts it. Instead of `chat`:
+
+- `pes code mistral5` lets it also run commands in this folder, after a yes for each one.
+- `pes serve mistral5` is for OpenCode and other programs. It answers at `http://127.0.0.1:8000/v1`, in the format of the OpenAI API.
+
+More in the [guide](docs/GUIDE.md). To let an AI agent do all this, see [AGENTS.md](AGENTS.md).
+
+## Which Macs can run it
 
 - **Tested:** MacBook Pro M5 Max with 48 GB, with 8 to 17 GB for the model
 - **Yes:** other Macs with an Apple chip, also the M1. With 16 or 18 GB, the model gets 8 to 11 GB, with 24 GB or more 8 to 17 GB. In a short test, a Mac mini M4 with 16 GB wrote 18 to 20 tokens per second with 8 GB for the model.
@@ -25,19 +54,9 @@ With more memory, the answers get closer to the original model at the same speed
 
 The chart is for the MacBook Pro M5 Max, other Macs are slower. It is calculated from the measured points [further down](#what-speed-to-expect), as a straight line between two settings. "Or more" means that every measured setting was faster than this.
 
-## Start it
+## Options
 
-```bash
-pes pull mistral5
-```
-
-```bash
-pes serve mistral5 --ram 11GB
-```
-
-To chat with it in the terminal, write `pes chat mistral5` instead. With `pes code mistral5` it can also run commands in this folder, after a yes for each one.
-
-The options for all models are in the [README](README.md#run). These are for NemoChonk-Nano:
+The options for all models are in the [guide](docs/GUIDE.md#run). These are for NemoChonk-Nano:
 
 | Option | Meaning | Default |
 |---|---|---|

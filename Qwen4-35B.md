@@ -1,10 +1,39 @@
 # Qwen4-35B
 
-[Qwen4-35B-A3B](https://huggingface.co/Qwen/Qwen4-35B-A3B) by the Qwen team has 35 billion weights. With `pes` it runs in 4 to 8 GB of memory. How to install `pes` is in the [README](README.md#install).
+[Qwen4-35B-A3B](https://huggingface.co/Qwen/Qwen4-35B-A3B) by the Qwen team has 35 billion weights. With `pes` it runs in 4 to 8 GB of memory.
 
 **A Mac with 18 GB of RAM or more?** It can also run [NemoChonk-Nano](NemoChonk-Nano.md), a larger model with 95 billion weights.
 
-## What you need
+## Start it
+
+You need a Mac with an M2 or newer, or a MacBook Neo, and 50 GB of free space.
+
+**1. Install `pes`** (only once):
+
+```bash
+git clone https://github.com/mikelou1/pes && cd pes && ./install.sh
+```
+
+**2. Get the model** (37 GB):
+
+```bash
+pes pull qwen4
+```
+
+**3. Chat with it in the terminal:**
+
+```bash
+pes chat qwen4
+```
+
+It first shows its settings with values that fit your Mac, and Enter starts it. Instead of `chat`:
+
+- `pes code qwen4` lets it also run commands in this folder, after a yes for each one.
+- `pes serve qwen4` is for OpenCode and other programs. It answers at `http://127.0.0.1:8000/v1`, in the format of the OpenAI API.
+
+More in the [guide](docs/GUIDE.md). To let an AI agent do all this, see [AGENTS.md](AGENTS.md).
+
+## Which Macs can run it
 
 - **Tested:** Mac mini M4 with 16 GB, with 4 to 8 GB for the model, and MacBook Pro M5 Max with 48 GB, with 6 to 28 GB
 - **Yes:** other Macs with an M2 or newer and at least 16 GB
@@ -25,19 +54,9 @@ With more memory, the answers get closer to the original model at the same speed
 
 The chart is for the Mac mini M4. It is calculated from the measured points [further down](#what-speed-to-expect), as a straight line between two settings. Between 6, 7 and 8 GB, differences below about 0.4 points are within the measuring error. "Or more" means that every measured setting was faster than this.
 
-## Start it
+## Options
 
-```bash
-pes pull qwen4
-```
-
-```bash
-pes serve qwen4 --ram 6GB
-```
-
-To chat with it in the terminal, write `pes chat qwen4` instead. With `pes code qwen4` it can also run commands in this folder, after a yes for each one.
-
-The options for all models are in the [README](README.md#run). These are for Qwen4:
+The options for all models are in the [guide](docs/GUIDE.md#run). These are for Qwen4:
 
 | Option | Meaning | Default |
 |---|---|---|

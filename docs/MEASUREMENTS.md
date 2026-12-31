@@ -126,6 +126,12 @@ The other settings of `--quality` and the long texts are on the [page of the mod
 - Same next token: eight web texts of 1,024 tokens. The three precisions in the [chart of what 90% means](../NemoChonk-Nano.md#what-90-means): 48 web texts, with every expert at the same precision.
 - Long texts: a new conversation for every length, first the text, then the same eight questions. Every case ran at least twice. The writing speeds of these runs differed by up to 12%, the reading speeds by up to 50%. MB read from the SSD per token, after a short question → after 128,000 tokens, with 8, 10, 11 and 17 GB: 77 → 90, 46 → 52, 35 → 41, 12.4 → 12.5.
 
+## The chart and the table in the README
+
+- **Chart:** the thick line follows from the memory the models need. 4, 7, 8, 11 and 17 GB were measured, 15 GB were not. The thin line is calculated: both models were tried with texts of up to 128,000 tokens. On a Mac with 8 GB, it leaves less than 3 GB for everything else.
+- **"Tested"** means that we ran it on such a Mac: Qwen4-35B with 16 and 48 GB of RAM, NemoChonk-Nano with 48 GB. **"Yes"** means that the chip and the RAM are enough, but it was not tried there. NemoChonk-Nano had only short tests on a Mac mini M4 with 16 GB: 18 to 20 tokens per second with 8 GB for the model.
+- **"Borderline"** means that it fits, but leaves less than 5 GB for macOS and everything else.
+
 ## On your own Mac
 
 ```bash
