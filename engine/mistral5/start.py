@@ -70,6 +70,5 @@ def serve(o):
 
 def main(args, doc):
     a, b, v = options.parsers('mistral5', doc, 4096)
-    for p in (b, v): p.add_argument('--no-draft', action='store_true', help='without the draft model')
     b.add_argument('--texts', type=int, default=8, help='number of questions'); b.add_argument('--tokens', type=int, default=256, help='tokens per answer'); b.add_argument('--top1', type=int, default=4, help='number of texts for top-1'); o = a.parse_args(args)
     bench(o) if o.cmd == 'bench' else serve(o)

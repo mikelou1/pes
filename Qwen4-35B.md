@@ -11,7 +11,7 @@ You need a Mac with an M2 or newer, or a MacBook Neo, and 50 GB of free space.
 **1. Install `pes`** (only once):
 
 ```bash
-git clone https://github.com/mikelou1/pes && cd pes && ./install.sh
+curl -fsSL https://raw.githubusercontent.com/mikelou1/pes/main/install.sh | sh
 ```
 
 **2. Get the model** (37 GB):
@@ -65,6 +65,8 @@ The options for all models are in the [guide](docs/GUIDE.md#run). These are for 
 | `--ple 4.5bpw` | which PLE table to use: `4.5bpw` or `BF16` | 4.5bpw if it is there |
 | `--cores 8` | processor cores to use | about 4 of 5: 9 of 10, 14 of 18 |
 | `--no-gpu` | let the CPU do all the work, which is slower | |
+| `--no-mtp` | do not guess tokens ahead, which is slower. The experts get the memory of the MTP head | |
+| `--no-tuned-kernels` | the plain kernels that the paper measured, only on the CPU, which is slower | |
 
 **Optional: the PLE table in BF16.** The PLE table is the n-gram table of the model, which stays on the SSD. The download above has it in 4.5 bits per weight (bpw). If you want the original one, `pes` can read it straight from the first 11 files of the original model (42 GB). The folder with these files must be next to the one that `pes list` shows for `qwen4`. Then start `pes` with `--ple BF16`:
 

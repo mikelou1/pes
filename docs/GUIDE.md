@@ -21,10 +21,16 @@ A quarter of the RAM always stays free for macOS and other programs, and macOS l
 ## Install
 
 ```bash
-git clone https://github.com/mikelou1/pes && cd pes && ./install.sh
+curl -fsSL https://raw.githubusercontent.com/mikelou1/pes/main/install.sh | sh
 ```
 
-`install.sh` makes `pes` a command by setting a link to this folder. It needs no `sudo`, and `./install.sh --uninstall` removes the link. Without it, write `./pes` instead of `pes`.
+This puts the program into `~/.pes`, makes `pes` a command and offers a model that fits your Mac. It needs no `sudo`. The same line updates it, and `~/.pes/install.sh --uninstall` removes the command.
+
+**Or as a git clone**, for example to change the code. Here `install.sh` only sets a link to the folder. Without it, write `./pes` instead of `pes`:
+
+```bash
+git clone https://github.com/mikelou1/pes && cd pes && ./install.sh
+```
 
 **Updates:** When a newer version is out, `pes serve` says so and shows the command that updates your copy. For this it asks GitHub for the newest version number, at most once a day. The request says nothing about you, your Mac or the model, and `PES_UPDATE_CHECK=0` turns it off. A copy without the file `app/version.txt` is too old to tell you, so run `git pull` in its folder once.
 
@@ -186,4 +192,5 @@ The program is under the MIT license, see [LICENSE](../LICENSE).
 - The model is [Qwen4-35B-A3B](https://huggingface.co/Qwen/Qwen4-35B-A3B) by the Qwen team (Apache 2.0).
 - [NemoChonk-Nano-95B-A7B-Preview](https://huggingface.co/mistralai/NemoChonk-Nano-95B-A7B-Preview) by Mistral and its draft model [DFlash2](https://huggingface.co/tlwu/NemoChonk-Nano-95B-A7B-DFlash2) by tlwu are under the Mistral 5 Ecosystem Open-Weight License.
 - HiRound builds on [SignRound](https://arxiv.org/abs/2309.05516), which learns how to round every weight.
+- `pes chat` and `pes code` follow [mini-swe-agent](https://github.com/SWE-agent/mini-swe-agent) (MIT).
 - The test texts come from [FineWeb](https://huggingface.co/datasets/HuggingFaceFW/fineweb) (ODC-BY).

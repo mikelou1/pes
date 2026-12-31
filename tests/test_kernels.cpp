@@ -1,4 +1,4 @@
-// Every matrix loop against a plain slow version, on random weights. Then the speed of each loop on one core.   ./test_kernels
+// Every matrix loop against a plain slow version, on random weights. Then the speed of each loop on one core. With -DPLAIN those of --no-tuned-kernels.   ./test_kernels
 #include "../engine/qwen4/kernels/matrix.h"
 #include <random>
 static std::mt19937 R(1); static float nrm() { static std::normal_distribution<float> d; return d(R); } static double worst = 0; static int bad = 0;

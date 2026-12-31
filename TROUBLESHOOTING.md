@@ -37,11 +37,11 @@ which pes; python3 --version; xcode-select -p
 
 | What you see | What to do |
 |---|---|
-| "command not found: pes" | Open a new Terminal window. If that does not help, run `./install.sh` in the folder of `pes` again: it says what is missing. Until then, write `./pes` in that folder |
-| "The Command Line Tools are missing" | Confirm Apple's window, or run `xcode-select --install`, then `./install.sh` again |
+| "command not found: pes" | Open a new Terminal window. If that does not help, run the [install line](#update-or-start-over) again: it says what is missing. Until then, write `~/.pes/pes` |
+| "The Command Line Tools are missing" | Confirm Apple's window, or run `xcode-select --install`, then the [install line](#update-or-start-over) again |
 | "there is no python3 that pes can use" | Run `xcode-select --install` |
 | "this Python was made for Macs with an Intel chip" | Install Python for Apple chips from [python.org](https://www.python.org/downloads) |
-| "there is another program called pes" | Start this one with `./pes` in its folder, or remove the other one |
+| "there is another program called pes" | Start this one with `~/.pes/pes`, or remove the other one |
 
 ## The download fails
 
@@ -158,10 +158,10 @@ pes stop
 
 ## Update or start over
 
-When a newer version is out, `pes serve` shows the command for your copy. Otherwise, update `pes` in its folder, then check the model:
+When a newer version is out, `pes serve` shows the command for your copy. Otherwise, the install line also updates `pes`. Then check the model:
 
 ```bash
-git pull && ./install.sh
+curl -fsSL https://raw.githubusercontent.com/mikelou1/pes/main/install.sh | sh
 ```
 
 ```bash
@@ -171,10 +171,12 @@ pes pull qwen4
 To remove it:
 
 ```bash
-./install.sh --uninstall
+~/.pes/install.sh --uninstall
 ```
 
 This removes the command and says where the program and the models are. Delete these folders yourself if you want the space back.
+
+If you cloned the repo instead, use `git pull && ./install.sh` and `./install.sh --uninstall` in its folder.
 
 ## Report a problem
 

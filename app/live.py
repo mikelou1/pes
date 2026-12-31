@@ -64,7 +64,7 @@ def stats(engine, o, name):
     reads = state == 'reading' and m.start is not None; done, of = (int(m.done - m.start[1]), int(m.of - m.start[1])) if reads else (None, None)      # only what really has to be read
     v = models.version(); return dict(version=v and str(v), model=name, state=state, progress=round(done / of, 3) if reads and of > 0 else None, waiting=len(engine.line), memory=dict(used=used, peak=m.high, limit=getattr(o, 'most', None), core=max(0, used - experts - kv), experts=experts, kv_cache=kv),
         writing=dict(tokens_per_second=r1(m.write), peak=r1(m.top), now=state == 'writing'), reading=dict(tokens_per_second=r1(m.read), peak=r1(m.fast), now=state == 'reading', done=done, of=of, seconds_left=round((of - done) / m.read, 1) if reads and done >= m.LONG and m.read else None),
-        chat=dict(tokens=m.chat, limit=o.context), saved=dict(chats=int(m.chats), most=int(m.most), bytes=int(m.saved * 1e6), limit=int(m.room * 1e6)), ssd=dict(mb_per_token=r1(m.each), normal=n and n[1]), load=dict(cpu=r1(m.load.cpu), gpu=r1(m.load.gpu)), guesses_right=r1(m.right, 3), tokens_per_step=r1(m.jump, 2), guessed_by=getattr(o, 'guess', 'Drafting'),
+        chat=dict(tokens=m.chat, limit=o.context), saved=dict(chats=int(m.chats), most=int(m.most), bytes=int(m.saved * 1e6), limit=int(m.room * 1e6)), ssd=dict(mb_per_token=r1(m.each), normal=n and n[1]), load=dict(cpu=r1(m.load.cpu), gpu=r1(m.load.gpu)), guesses_right=r1(m.right, 3), tokens_per_step=r1(m.jump, 2), guessed_by=None if getattr(o, 'no_draft', False) else getattr(o, 'guess', 'Drafting'),
         cache=dict(known=m.known, prompt=m.asked, rate=round(m.known / m.asked, 3) if m.asked else None, last=r1(m.last, 3)), total=dict(m.total))
 
 
@@ -89,7 +89,7 @@ def lines(x, url, width):
     if r['of']:
         t = f'{r["done"] / r["of"]:.0%}' + (f', {span(r["seconds_left"])} left' if r['seconds_left'] is not None else ''); room = width - 43 if wide else width - 13 - len(speed(r)[0]) - 3; left = next((q for q in (f'{r["done"]:,} / {r["of"]:,} tokens ({t})', f'{r["done"]:,} / {r["of"]:,} ({t})', t) if len(q) <= room), '')
     pair(1, [('  Writing   ', PLAIN), speed(w)], [('Reading   ', PLAIN), speed(r)] + [('   ' + left, PLAIN)] * (bool(left) and not wide)); n = x['tokens_per_step']
-    pair(2, [(f'  {x["guessed_by"]:10}' + ('-' if x['guesses_right'] is None else f'{x["guesses_right"]:.0%} accepted' + (f', {n:.1f} per step' if n else '')), PLAIN)], [(left, PLAIN)] * (wide and bool(left)))
+    pair(2, [(f'  {x["guessed_by"] or "Guesses":10}' + ('off' if not x['guessed_by'] else '-' if x['guesses_right'] is None else f'{x["guesses_right"]:.0%} accepted' + (f', {n:.1f} per step' if n else '')), PLAIN)], [(left, PLAIN)] * (wide and bool(left)))
     pair(5, row(5, 'From SSD', ('-' if s['mb_per_token'] is None else f'{s["mb_per_token"]:.0f} MB per token') + (f' (normal {s["normal"]})' if s['normal'] else ''))[1], [('Load      ', PLAIN), ('-' if l['cpu'] is None else f'CPU {l["cpu"]:.0f}%' + (f', GPU {l["gpu"]:.0f}%' if l['gpu'] is not None else ''), PLAIN if w['now'] or r['now'] else SIDE)]); L.append(row(5, 'Cache', '-' if h['rate'] is None else f'{h["rate"]:.0%} ' + ('of the prompt tokens were' if full else 'of the prompt') + f' known (last {h["last"]:.0%})'))
     L.append(row(6, 'Saved', f'{k["chats"]} of {k["most"]} chats, {k["bytes"] / 1e9:.{1 + (0 < k["bytes"] < 1e9)}f} of {gb(k["limit"])} GB' + ' on the SSD' * full if k['limit'] else 'none, the disk has less than 10 GB left')); return L
 

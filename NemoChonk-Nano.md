@@ -11,7 +11,7 @@ You need a Mac with an Apple chip and at least 16 GB of RAM, and 65 GB of free s
 **1. Install `pes`** (only once):
 
 ```bash
-git clone https://github.com/mikelou1/pes && cd pes && ./install.sh
+curl -fsSL https://raw.githubusercontent.com/mikelou1/pes/main/install.sh | sh
 ```
 
 **2. Get the model** (54 GB):
@@ -62,7 +62,7 @@ The options for all models are in the [guide](docs/GUIDE.md#run). These are for 
 |---|---|---|
 | `--quality 90` | from about 85 to 93 | 90 |
 | `--think max` | `low`, `high` or `max`. It always thinks before it answers | max |
-| `--no-draft` | runs it without the draft model, which guesses tokens ahead | |
+| `--no-mtp` | do not guess tokens ahead with the draft model, which is slower | |
 
 ## What speed to expect
 

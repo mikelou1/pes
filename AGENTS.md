@@ -38,13 +38,13 @@ More: [Qwen4-35B](Qwen4-35B.md), [NemoChonk-Nano](NemoChonk-Nano.md) (Mistral 5 
 
 ## 3. Install
 
-The program is small. The models go to `~/.pes/models`, wherever the program is:
+The program goes to `~/.pes`, the models to `~/.pes/models`:
 
 ```bash
-git clone https://github.com/mikelou1/pes ~/pes && ~/pes/install.sh
+curl -fsSL https://raw.githubusercontent.com/mikelou1/pes/main/install.sh | sh
 ```
 
-If it says that the shell does not look into `~/.local/bin`, ask before you add the line it shows, or write `~/pes/pes` instead of `pes`.
+If it says that the shell does not look into `~/.local/bin`, ask before you add the line it shows, or write `~/.pes/pes` instead of `pes`.
 
 If the disk of the home folder has too little space, ask the user for a folder on another drive. Then set `PES_MODELS` to it for every command below.
 
@@ -138,16 +138,16 @@ Other problems, such as low speed, are in [TROUBLESHOOTING.md](TROUBLESHOOTING.m
 `pes --version` prints the version. Name it when you report a problem. `pes serve` says "This version of pes is outdated" when a newer one is out, and shows the command for this copy. Tell the user, and ask before you stop `pes` with `pes stop` and update it. A copy without the file `app/version.txt` is too old for this notice. `PES_UPDATE_CHECK=0` turns off the question to GitHub, which is asked at most once a day.
 
 ```bash
-git -C ~/pes pull && ~/pes/install.sh
+curl -fsSL https://raw.githubusercontent.com/mikelou1/pes/main/install.sh | sh
 ```
 
 ```bash
-~/pes/install.sh --uninstall
+~/.pes/install.sh --uninstall
 ```
 
 After an update, run `pes pull` for the model again. It checks the files and downloads only those that have changed.
 
-`--uninstall` removes only the command and shows where the program and the models are. The program stays in `~/pes`, the models in `~/.pes/models`. Older versions saved models in `~/pes/models`, so look at `pes list` before you delete a folder, and delete one only if the user asks for it.
+`--uninstall` removes only the command and shows where the program and the models are. The program stays in `~/.pes`, the models in `~/.pes/models`. Older versions saved models in the folder `models` of their git clone, so look at `pes list` before you delete a folder, and delete one only if the user asks for it.
 
 ## If you change the code
 

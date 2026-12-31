@@ -182,7 +182,7 @@ def sight(o):
     """Why this server reads only text, or '' if it reads pictures, too"""
     if o.no_pictures: return 'it was started with --no-pictures'
     if not os.path.exists(os.path.join(o.model, 'vision.bin')): return 'vision.bin is not in the model folder. Get it with: pes pull ' + (models.short(o.model) or 'MODEL')
-    return 'pictures need the GPU, and it was started with --no-gpu' if getattr(o, 'vram', None) == 0 else ''
+    return f'pictures need the GPU, and it was started with {"--no-tuned-kernels" if getattr(o, "plain", False) else "--no-gpu"}' if getattr(o, 'vram', None) == 0 else ''
 
 
 def unseen(r):

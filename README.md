@@ -4,6 +4,18 @@
 
 An MoE inference engine for Macs with an Apple chip. It runs models that are larger than the memory: the most useful parts stay in memory, and others are read from the SSD while it writes.
 
+```bash
+curl -fsSL https://raw.githubusercontent.com/mikelou1/pes/main/install.sh | sh
+```
+
+```bash
+pes pull qwen4
+```
+
+```bash
+pes chat
+```
+
 **[Click here to run Qwen4-35B](Qwen4-35B.md)**: needs 4 to 8 GB of memory. On average 40 to 56 tokens per second on a Mac mini M4.
 
 **[Click here to run NemoChonk-Nano](NemoChonk-Nano.md)** (Mistral 5 Nano): needs 8 to 17 GB of memory. On average 90 to 130 tokens per second on a MacBook Pro M5 Max.

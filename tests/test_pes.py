@@ -49,6 +49,11 @@ assert same > 300; print(f'Both ways to start take the same memory ({same} compu
 for k, (p, d) in both.items():                  # the server is part of the plan
     P = p.parts(mac_(48, 40, 36), d, 8 * B, None, 'nvfp4', 90); own = d['fixed_bytes'] if k == 'mistral5' else d['core_bytes'] + d['mtp_bytes'] + d['work_bytes'] + p.ANSWER; assert P['core'] == own + models.MODELS[k]['program'] and P['core'] + P['experts'] + P['kv'] <= 8 * B
 
+for t in (4, 6, 8):                             # --no-mtp gives the memory of the MTP head to the experts, --no-tuned-kernels that of the GPU
+    m = mac_(16, 14, 12); p, d = both['qwen4']; a, b = (p.plan(m, d, ram=t * B, cpu=True, context=8192, mtp=x) for x in (True, False)); assert b['pool'] - a['pool'] == d['mtp_bytes'] and not any(n == 'MTP head' for n, _ in b['levels'][0]['fixed'])
+    s = p.settings(d, a, 90, 2e9, False)[0], p.settings(d, b, 90, 2e9, False, mtp=False)[0]; assert 'nomtp' not in s[0] and s[1]['nomtp'] == 1 and s[1]['nd'] == 0
+    x = [p.parts(m, d, t * B, 8192, 'nvfp4', 90, a) for a in ((), ('--no-mtp',), ('--no-draft',), ('--no-gpu',), ('--no-tuned-kernels',))]; assert x[1] == x[2] and x[1]['experts'] > x[0]['experts'] and x[3] == x[4] and x[3]['experts'] > x[0]['experts']
+
 print(f'\n{ok} random computers got a plan within their limits, {no} were refused as too small.')
 
 # the normal speed of the SSD, and the reads that go with it
@@ -58,7 +63,7 @@ for k, M in models.MODELS.items():
     o = lambda g, **x: argparse.Namespace(**{**dict(quality=models.quality(k, g * 1e9), kv='nvfp4'), **x}); L = sorted(M['reads']); assert L[0] == M['ram'][0] and L[-1] == M['ram'][1]
     for g in L: assert models.normal(k, g * 1e9, o(g), s) == (g, *M['reads'][g])
     a, b = L[1:3]; near = a + .4 * (b - a); assert models.normal(k, near * 1e9, o(near), s)[0] == a and models.normal(k, (a + .6 * (b - a)) * 1e9, o(a + .6 * (b - a)), s)[0] == b      # between two sizes: the nearest one
-    for bad in (dict(quality=80), dict(kv='fp16'), dict(no_draft=True), dict(ssd_limit=10 ** 9)): assert models.normal(k, L[1] * 1e9, o(L[1], **bad), s) is None
+    for bad in (dict(quality=80), dict(kv='fp16'), dict(no_draft=True), dict(plain=True), dict(ssd_limit=10 ** 9)): assert models.normal(k, L[1] * 1e9, o(L[1], **bad), s) is None
     for g in (L[0] - 1, L[-1] + 1): assert models.normal(k, g * 1e9, o(g), s) is None
     assert models.normal(k, L[1] * 1e9, o(L[1]), .4 * s) is None and models.normal(k, L[1] * 1e9, o(L[1]), 2.5 * s) is None
 print('The normal reads are only named for what was measured.')

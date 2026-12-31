@@ -154,7 +154,7 @@ class Setup:
 
     def blind(s):
         """Why this model reads only text, or ''"""
-        return f'vision.bin is missing: pes pull {s.k}' if models.state(s.k) == 'ready' and not os.path.exists(os.path.join(models.folder(s.k), 'vision.bin')) else 'they need the GPU, and --no-gpu is set' if '--no-gpu' in s.args else ''
+        return f'vision.bin is missing: pes pull {s.k}' if models.state(s.k) == 'ready' and not os.path.exists(os.path.join(models.folder(s.k), 'vision.bin')) else next((f'they need the GPU, and {x} is set' for x in ('--no-gpu', '--no-tuned-kernels') if x in s.args), '')
 
     # ---- a value that was typed
     def take(s, row, t):

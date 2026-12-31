@@ -21,11 +21,11 @@ def writes(m):
     return m.get('cpu') != 'Apple M4'
 
 
-def plan(m, d, ram=None, vram=None, context=None, cpu=False, helper=None, kv='nvfp4'):
+def plan(m, d, ram=None, vram=None, context=None, cpu=False, helper=None, kv='nvfp4', mtp=True):
     """context: the longest text, None for as long as the memory allows. The KV cache grows with the text and takes its memory from the experts.
     cpu: the program for this model works on the processor. helper: the graphics card that reads long prompts for it, and writes the answers where it is faster."""
     parts = [p['bytes'] for p in d['parts']]; n = d['layers'] * d['experts_per_layer']; whole = n * sum(parts); least = n * parts[0] // 10      # least room for experts: a tenth of all first parts
-    fixed = [('Core', d['core_bytes']), ('MTP head', d['mtp_bytes']), ('Working memory', d['work_bytes'] + PROGRAM)] ; gpu = d['gpu_work_bytes'][helper['kind']] if helper else 0; lent = gpu if helper and helper['kind'] == 'metal' else 0; fixed += [('GPU, for long prompts', gpu)] if gpu and not lent else [('GPU, working memory', ANSWER)] if lent and writes(m) else []      # lent: with one memory for both, experts lie in the GPU's part while it has nothing to do
+    fixed = [('Core', d['core_bytes']), *([('MTP head', d['mtp_bytes'])] if mtp else []), ('Working memory', d['work_bytes'] + PROGRAM)] ; gpu = d['gpu_work_bytes'][helper['kind']] if helper else 0; lent = gpu if helper and helper['kind'] == 'metal' else 0; fixed += [('GPU, for long prompts', gpu)] if gpu and not lent else [('GPU, working memory', ANSWER)] if lent and writes(m) else []      # lent: with one memory for both, experts lie in the GPU's part while it has nothing to do
     each = KV[kv]; first = min(START, context or START) * each; need = sum(b for _, b in fixed); must = need + lent + (context or START) * each + least; (r, hard), notes = ram_budget(m, ram), []; r = usual(m, must) if ram is None else r; g = None if cpu else m.get('gpu'); P = dict(notes=notes, kv=kv, writes=bool(lent) and writes(m))
     if vram and (m.get('unified') or not g): raise Refuse('This computer has no separate VRAM. Use --ram.')
     if g and not m.get('unified'):
@@ -50,7 +50,7 @@ def plan(m, d, ram=None, vram=None, context=None, cpu=False, helper=None, kv='nv
 
 def parts(m, d, ram, context, kv, quality, args=()):
     """For the section of `pes serve`: what is in memory when the context is full, and the top-1 to expect"""
-    P = plan(m, d, ram, None, context, True, None if '--no-gpu' in args else m.get('gpu'), kv); return dict(core=P['base'], experts=P['long'], kv=P['context'] * KV[kv], context=P['context'], all=P['long'] == P['whole'], top1=price(d, P['core'] + P['levels'][0]['experts'], quality)[1])
+    P = plan(m, d, ram, None, context, True, None if {'--no-gpu', '--no-tuned-kernels'} & set(args) else m.get('gpu'), kv, not {'--no-mtp', '--no-draft'} & set(args)); return dict(core=P['base'], experts=P['long'], kv=P['context'] * KV[kv], context=P['context'], all=P['long'] == P['whole'], top1=price(d, P['core'] + P['levels'][0]['experts'], quality)[1])
 
 
 def show(m, d, P, speed):
@@ -75,11 +75,12 @@ def price(d, ram, want, ssd=1):
     mu, q = price1(d, ram, want); return mu * min(max(ssd, .25), 4), q
 
 
-def settings(d, P, want, ssd, hold, texts=False):
+def settings(d, P, want, ssd, hold, texts=False, mtp=True):
     """The settings of the program, the price, and the top-1 to expect"""
     e = P['levels'][0]['experts']; mu, q = price(d, P['core'] + e, want, ssd); room = P['pool'] / 1e6; s = dict(dense=.313, c2=.02, head=1.53, h2=.3, lt=.463, mt=.6, spare=512, ssd=ssd, hold=int(hold))
     r = lambda h: 1 - 2 ** (-1 / h); s.update(live=1, cap=room, nd=8, qth=.2, fut=.7, pa=.2, raw=1, pskip=2.24, plow=2, er1=.14, er2=.051, er3=.0148, er4=.0048, fac=1, rth=13 * mu, w2=.6 * mu / ssd, x2=.65 * mu / ssd, um=mu, cb=.7 * mu * .8356 / ssd, cr=1.5 * mu * 4.4 / ssd)
     for i, (h, a) in enumerate(((48, .85), (300, .15))): s[f'hl{i}'] = h; s[f'ab{i}'] = s[f'ar{i}'] = a * r(h) / r(16)
+    if not mtp: s.update(nd=0, nomtp=1)                                       # no guesses, and the experts get the memory of the MTP head
     if texts: s.update(six=int(mu >= .5), nosim=1)
     s.update(kv4=int(P['kv'] == 'nvfp4'), mu=mu, lend=int(P['lent'] > 0)); low = min(e, P['least'])       # a long text takes memory from the experts, and with less memory the same quality has another price
     for i in range(9): x = low + (e - low) * i / 8; s[f'gb{i}'], s[f'price{i}'] = x / GB, price(d, P['core'] + x, want, ssd)[0]

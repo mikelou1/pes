@@ -159,6 +159,7 @@ Only Qwen4 calculates on the processor, so `engine/qwen4/` has more:
 | `kernels/matrix.h` | threads, formats of core and experts, lists of work | nothing |
 | `kernels/matrix_arm.h`, `neon.h` | the loops for ARM processors (Apple M2 and newer) | the processor |
 | `kernels/matrix_sme.h` | the loops for the matrix unit of the M4 and newer, only for prompts | the processor |
+| `kernels/matrix_plain.h` | the plain loops for ARM that the paper measured, for `--no-tuned-kernels` | the processor |
 | `kernels/matrix_x86.h`, `avx512.h` | the loops for processors with AVX-512 | the processor |
 | `gpu/gpu.h`, `steps.h` | what a graphics card has to offer, and its steps | nothing |
 | `gpu/metal.mm` | the part for Apple GPUs | the graphics card |

@@ -86,7 +86,9 @@ static const size_t PL = 393216, SCB = 49152; static const int GUV = 32768;     
 struct Lut { alignas(64) uint8_t t[4][64]; float unit[4]; uint8_t c0, ch, cl; };                                                                               // level table of every precision
 struct Exp { const uint8_t *p[5][8]; const uint16_t *sc; const Lut *lg, *ld; int L, part = 8; };      // every plane lies in 8 pieces of 49,152 bytes; part: how many pieces of the last plane are there
 static void mk_lut(const float *lv /*[4][32]*/, Lut &T) { for (int L = 0; L < 4; L++) { const int n = 4 << L; float m = 0; for (int i = 0; i < n; i++) m = std::max(m, std::fabs(lv[L * 32 + i])); T.unit[L] = m > 0 ? m / 127 : 1; for (int i = 0; i < 64; i++) T.t[L][i] = 128 + (int)std::lround(lv[L * 32 + i % n] / T.unit[L]); } T.c0 = T.t[0][0]; T.ch = T.t[0][1] - T.t[0][0]; T.cl = T.t[0][2] - T.t[0][0]; }
-#ifdef __aarch64__
+#if defined(__aarch64__) && defined(PLAIN)
+#include "matrix_plain.h"
+#elif defined(__aarch64__)
 #include "matrix_arm.h"
 #include "matrix_sme.h"
 #else

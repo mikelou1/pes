@@ -48,12 +48,12 @@ def pictures(e):
     else: os.replace(lib + '.new', lib)
 
 
-def build(m, d):
-    """Compiles the program for this processor when needed."""
-    e = HERE; b = os.path.join(e, 'pes-engine' + ('' if d.get('network', 'qwen4') == 'qwen4' else '-' + d['network'])); src = [os.path.join(p, f) for p, _, fs in os.walk(e) for f in fs if f.endswith(('.h', '.cpp'))] + [os.path.join(e, '..', 'shared', f) for f in ('keep.h', 'load.h')]; net = d.get('network', 'qwen4')
+def build(m, d, plain=False):
+    """Compiles the program for this processor when needed. plain: with the plain matrix loops, as a second program next to the normal one."""
+    e = HERE; b = os.path.join(e, 'pes-engine' + ('' if d.get('network', 'qwen4') == 'qwen4' else '-' + d['network']) + '-plain' * plain); src = [os.path.join(p, f) for p, _, fs in os.walk(e) for f in fs if f.endswith(('.h', '.cpp'))] + [os.path.join(e, '..', 'shared', f) for f in ('keep.h', 'load.h')]; net = d.get('network', 'qwen4')
     if not i8mm(): raise Refuse(f'{d.get("model", "this model")} needs an M2 or newer, or a MacBook Neo.')
     if fresh(b, src): return b
-    c = 'clang++'; print('Compiling the program for this processor ...', flush=True); q = subprocess.run([c, '-O3', '-mcpu=native', '-ffast-math', '-std=c++20', f'-DNETWORK="networks/{net}.h"', 'pes.cpp', '-o', b + '.new', '-lpthread', '-ldl'], cwd=e, capture_output=True, text=True)
+    c = 'clang++'; print('Compiling the program for this processor ...', flush=True); q = subprocess.run([c, '-O3', '-mcpu=native', '-ffast-math', '-std=c++20', f'-DNETWORK="networks/{net}.h"', *['-DPLAIN'] * plain, 'pes.cpp', '-o', b + '.new', '-lpthread', '-ldl'], cwd=e, capture_output=True, text=True)
     if q.returncode: raise Refuse(f'{c} could not compile it:\n{q.stderr[-1500:]}')
     os.replace(b + '.new', b); return b
 
@@ -71,7 +71,7 @@ def prepare(o):
     d = models.read(o.model); m = mac() if sys.platform == 'darwin' and platform.machine() == 'arm64' else sys.exit('This release runs only on Macs with Apple silicon.')
     ready = 'needs' in d
     if ready and o.vram and m.get('unified'): raise Refuse('This computer has no separate VRAM. Use --ram.')
-    g, note = helper(m, o) if ready else (None, ''); P = plan(m, d, o.ram, None if ready else o.vram, o.context, ready, g, o.kv); o.context = P['context']; P['notes'] += [note] * bool(note); P['card'] = g; missing = [f for f in d.get('needs', []) if not os.path.exists(os.path.join(o.model, f))]
+    g, note = helper(m, o) if ready else (None, ''); P = plan(m, d, o.ram, None if ready else o.vram, o.context, ready, g, o.kv, not o.no_draft); o.context = P['context']; P['notes'] += [note] * bool(note); P['card'] = g; missing = [f for f in d.get('needs', []) if not os.path.exists(os.path.join(o.model, f))]
     have = ple(o); P['ple'] = have or 'missing'; ram = P['base'] + P['pool']
     if o.quality is None:
         o.quality = models.quality('qwen4', ram)
@@ -84,7 +84,7 @@ def prepare(o):
     if missing: raise Refuse(f'the model folder is not complete: {", ".join(missing)}')
     for t in (models.tired('qwen4', m['cpu']), models.slow('qwen4', ram, o.quality, ram_budget(m, None)[1])):
         if t: print(color.warning(t) + '\n', flush=True)
-    c = os.cpu_count() or 4; n = o.cores or max(1, min(16, c - max(1, (c - 6) // 3))); return d, m, P, ssd, n, build(m, d)
+    c = os.cpu_count() or 4; n = o.cores or max(1, min(16, c - max(1, (c - 6) // 3))); return d, m, P, ssd, n, build(m, d, o.plain)
 
 
 def env(o, P, model, cores): return {**os.environ, 'PLE': o.ple or '', 'THREADS': str(cores), 'EXPERTS': model, 'PES_GPU': str(int(bool(P['card']))), 'PES_ANSWER': os.environ.get('PES_ANSWER') or 'cpu' * (not P.get('writes')), **({'PES_VRAM': str(o.card_limit)} if hasattr(o, 'card_limit') else {})}
@@ -97,7 +97,7 @@ def write_settings(s): f = tempfile.NamedTemporaryFile('w', suffix='.txt', prefi
 
 def bench(o):
     import live
-    d, m, P, ssd, n, exe = prepare(o); used = sum(b for _, b in P['levels'][0]['fixed']) + P['levels'][0]['experts']; sets, mu, q = settings(d, P, o.quality, ssd, bool(o.ssd_limit), True); T = sorted(int(re.search(r'txt_(\d+)', f)[1]) for f in os.listdir(os.path.join(o.model, 'bench')) if f.startswith('txt_')); step = max(1, len(T) // o.texts); T = T[::step][:o.texts]; R = []
+    d, m, P, ssd, n, exe = prepare(o); used = sum(b for _, b in P['levels'][0]['fixed']) + P['levels'][0]['experts']; sets, mu, q = settings(d, P, o.quality, ssd, bool(o.ssd_limit), True, not o.no_draft); T = sorted(int(re.search(r'txt_(\d+)', f)[1]) for f in os.listdir(os.path.join(o.model, 'bench')) if f.startswith('txt_')); step = max(1, len(T) // o.texts); T = T[::step][:o.texts]; R = []
     print(f'{n} cores, {len(T)} texts of {o.tokens} tokens, {aim(q, o.quality)}', flush=True)
     def go(f, T, tokens, say=True):
         R, log, mem, j = [], [], 0, f + '.json'; p = subprocess.Popen([exe, 'run', o.model, ','.join(map(str, T)), f, str(tokens), j], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, env=live.asks(env(o, P, o.model, n)))
@@ -136,13 +136,14 @@ def prompt(o, P, exe, sets, text, cores, card):
 
 def serve(o):
     import tokens, web
-    d, m, P, ssd, n, exe = prepare(o); sets, _, q = settings(d, P, o.quality, ssd, bool(o.ssd_limit))
+    d, m, P, ssd, n, exe = prepare(o); sets, _, q = settings(d, P, o.quality, ssd, bool(o.ssd_limit), mtp=not o.no_draft)
     web.serve(o, d, tokens, lambda: web.Engine(exe, o.model, write_settings(sets), d['end_tokens'], o.context, env(o, P, o.model, n)), f'{n} cores, {aim(q, o.quality)}')
 
 
 def main(args, doc):
     a, b, v = options.parsers('qwen4', doc, 1024)
-    for p in (b, v): p.add_argument('--no-gpu', dest='vram', action='store_const', const=0, help='let the CPU do all the work, which is slower'); p.add_argument('--ple', choices=('4.5bpw', 'BF16'), help='which PLE table to use (default: 4.5bpw if it is there, else BF16)'); p.add_argument('--cores', type=int, help='processor cores to use'); p.add_argument('--ssd-limit', type=options.size, help='slow the SSD down to this many bytes per second, for example 1GB')
+    for p in (b, v): p.add_argument('--no-gpu', dest='vram', action='store_const', const=0, help='let the CPU do all the work, which is slower'); p.add_argument('--no-tuned-kernels', dest='plain', action='store_true', help='the plain matrix loops that the paper measured, only on the CPU, which is slower'); p.add_argument('--ple', choices=('4.5bpw', 'BF16'), help='which PLE table to use (default: 4.5bpw if it is there, else BF16)'); p.add_argument('--cores', type=int, help='processor cores to use'); p.add_argument('--ssd-limit', type=options.size, help='slow the SSD down to this many bytes per second, for example 1GB')
     b.add_argument('--texts', type=int, default=4, help='number of texts, at most 16'); b.add_argument('--tokens', type=int, default=1024, help='tokens per text, at most 1024'); o = a.parse_args(args or ['--help'])
     if not models.read(o.model): raise Refuse(f'{o.model} has no pes.json yet, so there is nothing to show.')
+    if o.plain: o.vram = 0                      # the plain loops are for the processor
     bench(o) if o.cmd == 'bench' else serve(o)
