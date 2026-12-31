@@ -13,7 +13,7 @@ def vram_budget(g, want):
 # ---------------------------------------------------------------- what goes where
 
 KV, START, PROGRAM = MODELS['qwen4']['kv'], 8192, MODELS['qwen4']['program']      # bytes of the KV cache per token, tokens the cache has room for at the start, bytes for the program itself
-ANSWER = 90_000_000                                                            # bytes for the GPU that gpu_work_bytes does not have: 41 MB to write the answers, the rest was measured on an M5 Max while it reads a long prompt together with the processor
+ANSWER = 125_000_000                                                           # bytes for the GPU that gpu_work_bytes does not have: 43 MB to write the answers, 34 MB for rows of the output layer, the rest was measured on an M5 Max while it reads a long prompt together with the processor
 
 
 def writes(m):
