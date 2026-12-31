@@ -24,7 +24,7 @@ A quarter of the RAM always stays free for macOS and other programs, and macOS l
 curl -fsSL https://raw.githubusercontent.com/mikelou1/pes/main/install.sh | sh
 ```
 
-This puts the program into `~/.pes`, makes `pes` a command, downloads the model you choose and starts a chat with it. It needs no `sudo`. The same line updates it, and `~/.pes/install.sh --uninstall` removes the command.
+This puts the program into `~/.pes` and makes `pes` a command. It needs no `sudo`. The same line updates it, and `~/.pes/install.sh --uninstall` removes the command.
 
 **Or as a git clone**, for example to change the code. Here `install.sh` only sets a link to the folder. Without it, write `./pes` instead of `pes`:
 

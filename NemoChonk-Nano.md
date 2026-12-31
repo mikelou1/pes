@@ -12,13 +12,14 @@ You need a Mac with an Apple chip and at least 16 GB of RAM, and 65 GB of free s
 curl -fsSL https://raw.githubusercontent.com/mikelou1/pes/main/install.sh | sh
 ```
 
-This installs `pes` and asks which model to download. Write `mistral5` (54 GB), and the chat starts when it is there. It first shows its settings with values that fit your Mac, and Enter starts it.
-
-Later, or if you already have `pes`:
+Then get the model (54 GB) and start a chat:
 
 ```bash
+pes pull mistral5
 pes chat mistral5
 ```
+
+The chat first shows its settings with values that fit your Mac. Enter starts it. Later, `pes chat` is enough.
 
 Instead of `chat`:
 

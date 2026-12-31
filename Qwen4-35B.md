@@ -12,13 +12,14 @@ You need a Mac with an M2 or newer, or a MacBook Neo, and 50 GB of free space.
 curl -fsSL https://raw.githubusercontent.com/mikelou1/pes/main/install.sh | sh
 ```
 
-This installs `pes` and asks which model to download. Write `qwen4` (37 GB), and the chat starts when it is there. It first shows its settings with values that fit your Mac, and Enter starts it.
-
-Later, or if you already have `pes`:
+Then get the model (37 GB) and start a chat:
 
 ```bash
+pes pull qwen4
 pes chat qwen4
 ```
+
+The chat first shows its settings with values that fit your Mac. Enter starts it. Later, `pes chat` is enough.
 
 Instead of `chat`:
 

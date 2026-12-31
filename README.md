@@ -10,7 +10,12 @@ An MoE inference engine for Macs with an Apple chip. It runs models that are lar
 curl -fsSL https://raw.githubusercontent.com/mikelou1/pes/main/install.sh | sh
 ```
 
-This installs `pes`, downloads the model you choose and starts a chat. Later, `pes chat` is enough.
+Then get a model and start a chat:
+
+```bash
+pes pull qwen4
+pes chat
+```
 
 **[Click here to run Qwen4-35B](Qwen4-35B.md)**: needs 4 to 8 GB of memory. On average 40 to 56 tokens per second on a Mac mini M4.
 

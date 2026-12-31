@@ -46,13 +46,14 @@ def same(path, want, stop, seen=lambda n: None):
 
 class Bar:
     """One line that is written over in a terminal, a line every 10% elsewhere"""
-    def __init__(s, what, all_, done=0): s.what, s.all, s.done, s.first, s.t0, s.last, s.tty, s.lock = what, max(all_, 1), done, done, time.time(), 0, sys.stdout.isatty(), threading.Lock(); s.step = int(10 * done / s.all)
+    def __init__(s, what, all_, done=0): s.what, s.all, s.done, s.first, s.t0, s.last, s.tty, s.lock = what, max(all_, 1), done, done, time.time(), 0, sys.stdout.isatty(), threading.Lock(); s.step = int(10 * done / s.all); s.past = [(s.t0, done)]
     def add(s, n):
         with s.lock:
             s.done += n; t = time.time()
             if s.tty and (t - s.last > .5 or s.done >= s.all) or not s.tty and int(10 * s.done / s.all) > s.step:
-                s.last, s.step = t, int(10 * s.done / s.all); v = (s.done - s.first) / max(t - s.t0, .1); left = (s.all - s.done) / max(v, 1)
-                print(('\r' if s.tty else '') + f'{s.what} {s.done / GB:.1f} of {s.all / GB:.1f} GB   {v / 1e6:.0f} MB/s' + (f'   {left / 3600:.1f} hours left' if left > 5400 else f'   {left / 60:.0f} minutes left' if left > 90 else f'   {left:.0f} seconds left' if s.done < s.all else '') + '      ' * s.tty, end='' if s.tty else '\n', flush=True)
+                s.last, s.step = t, int(10 * s.done / s.all); s.past = (s.past + [(t, s.done)])[-30 * s.tty:]; v = (s.done - s.past[0][1]) / max(t - s.past[0][0], .1); left = (s.all - s.done) / max(v, 1)
+                known = t - s.t0 > 8 or s.done - s.first > s.all / 50      # the first seconds say nothing about the speed. Later it is that of the last 15
+                print(('\r' if s.tty else '') + f'{s.what} {s.done / GB:.1f} of {s.all / GB:.1f} GB   ' + (f'{v / 1e6:.0f} MB/s' if v >= 5e5 else f'{v / 1e6:.1f} MB/s' if known else 'starting') + ('' if not known or v < 1e5 or s.done >= s.all else f'   {left / 3600:.1f} hours left' if left > 5400 else f'   {left / 60:.0f} minutes left' if left > 90 else f'   {left:.0f} seconds left') + '      ' * (3 * s.tty), end='' if s.tty else '\n', flush=True)
     def end(s): print() if s.tty else None
 
 

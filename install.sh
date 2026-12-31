@@ -1,5 +1,5 @@
 #!/bin/sh
-# Makes `pes` a command. In a copy of the repository it only sets a link to it. On its own (curl ... | sh) it first gets the program into ~/.pes. Without a model, it asks for one, downloads it and starts a chat.
+# Makes `pes` a command. In a copy of the repository it only sets a link to it. On its own (curl ... | sh) it first gets the program into ~/.pes. The models come later, with `pes pull`.
 # Run it again to update. --uninstall removes the link. It never needs sudo, and it never touches the models.
 # pes needs only the Command Line Tools from Apple, which bring python3 and clang++. If they are missing, Apple's own window installs them.
 
@@ -7,7 +7,7 @@ stop() { echo "Not possible: $1" >&2; exit 1; }
 
 terminal() { [ -t 1 ] && (: < /dev/tty) 2> /dev/null; }
 
-yes() { printf '%s [y/N] ' "$1" > /dev/tty; read -r a < /dev/tty || a=; case $a in y | Y | yes | Yes | YES) return 0 ;; esac; return 1; }
+yes() { printf '%s [Y/n] ' "$1" > /dev/tty; read -r a < /dev/tty || a=n; case $a in '' | y | Y | yes | Yes | YES) return 0 ;; esac; return 1; }
 
 ours() { [ -L "$1" ] && t=$(readlink "$1") && [ "${t##*/}" = pes ] && { [ -f "${t%/*}/app/pes.py" ] || [ "$t" = "$home/pes" ]; }; }      # a link to a copy of this program
 
@@ -84,37 +84,6 @@ get() {                                         # the program from GitHub into $
     rm -rf "$tmp"; trap - EXIT
 }
 
-models() {                                      # for the question: first the names that this Mac can download, then the table. Nothing if a model is complete
-    py -c 'import sys; sys.path[0] = sys.argv[1]
-import os, shutil, computer, memory, models, pull
-GB, can, full, L, most = computer.GB, [], [], [], memory.ram_budget(computer.mac(), None)[1]
-def free(d): return shutil.disk_usage(d).free if os.path.exists(d) else free(os.path.dirname(d))
-for k, M in models.MODELS.items():
-    if models.state(k) == "ready": sys.exit()
-    d = models.goal(k); more = M["gb"] * GB - models.size(d) + pull.SPARE - free(d); no = models.chip(k) or "needs a Mac with more memory" * (most < M["least"])
-    if not no: (full if more > 0 else can).append(k); no = f"needs {more / GB:.1f} GB more free space" if more > 0 else ""
-    L.append("  {:11}{:17}{:>2} GB      ".format(k, M["name"], M["gb"]) + (no or "{} to {} GB".format(*M["ram"]) + ", partly here" * (models.state(k) == "part")))
-print(*can); print(f"{free(models.PLACES[0]) / GB:.0f} GB are free on this disk, and {pull.SPARE // GB} GB have to stay free.", "", "  {:11}{:17}{:11}Memory".format("Name", "Model", "Download"), *L, sep="\n")
-if not can: print(f"\nMake room for a model, then get it with: pes pull {full[0]}" if full else "\nThis Mac cannot run any of these models.")' "$home/app" 2> /dev/null
-}
-
-offer() {                                       # a model, if there is none yet, and then a chat with it. pes pull itself asks about the license and looks at the space once more
-    terminal && list=$(models) && [ -n "$list" ] || return 0
-    can=$(echo "$list" | head -n 1); echo; echo "$list" | tail -n +2
-    [ -n "$can" ] || return 1                   # the last line of the list says why
-    echo; a=
-    case $can in
-        *' '*) while :; do
-            printf 'Download a model now? Write its name, or press Enter for no: ' > /dev/tty; read -r a < /dev/tty || a=
-            case $a in '' | n | N | no | No | NO) return 0 ;; esac
-            case " $can " in *" $a "*) break ;; esac; echo "These can be downloaded: $can"
-        done ;;
-        *) yes "Download $can now?" || return 0; a=$can ;;
-    esac
-    "$home/pes" pull "$a" < /dev/tty || exit $?
-    exec "$home/pes" chat "$a" < /dev/tty
-}
-
 main() {
     set -eu
     archive=${PES_ARCHIVE:-https://github.com/mikelou1/pes/archive/refs/heads/main.tar.gz}; home=${PES_HOME:-$HOME/.pes}; here=
@@ -143,15 +112,19 @@ main() {
     mkdir -p "$dir"; ln -sfn "$home/pes" "$dir/pes" 2> /dev/null || stop "$dir/pes cannot be changed."
     echo "pes is ready: $dir/pes"
 
+    pes=pes; now="Now get a model and start it:"
     case ":$PATH:" in *":$dir:"*) ;; *)
-        line="export PATH=\"\$HOME/.local/bin:\$PATH\""
-        if grep -qsF "$line" "$HOME/.zprofile"; then echo "Open a new Terminal window to use it."
-        elif terminal && case ${SHELL:-} in */zsh) true ;; *) false ;; esac && echo "Your shell does not look into $dir yet." && yes "Add this line to ~/.zprofile?   $line"; then printf '\n%s\n' "$line" >> "$HOME/.zprofile"; echo "Added. Open a new Terminal window to use it."
-        else echo "Your shell does not look into $dir yet. Add this line to ~/.zprofile, then open a new Terminal window:"; echo "  $line"; fi ;;
+        line="export PATH=\"\$HOME/.local/bin:\$PATH\""; new="Open a new Terminal window, then get a model and start it:"
+        if grep -qsF "$line" "$HOME/.zprofile"; then now=$new
+        else
+            printf '\nYour shell does not look into that folder yet, so it does not find pes.\nThis line in ~/.zprofile changes that:\n  %s\n' "$line"
+            if terminal && case ${SHELL:-} in */zsh) true ;; *) false ;; esac && yes "Add it now? Without it, you have to type the whole path."; then printf '\n%s\n' "$line" >> "$HOME/.zprofile"; now=$new
+            else pes="~/.local/bin/pes"; fi
+        fi ;;
     esac
-    offer || return 0
-    if [ "$(sysctl -n hw.optional.arm.FEAT_I8MM 2> /dev/null)" = 1 ]; then echo "Next: pes chat qwen4"
-    else echo "Next: pes chat mistral5 (Qwen4 needs an M2 or newer)"; fi
+    [ -z "$found" ] || return 0                 # only an update
+    if [ "$(sysctl -n hw.optional.arm.FEAT_I8MM 2> /dev/null)" = 1 ]; then m=qwen4; else m=mistral5; fi      # Qwen4 needs an M2 or newer
+    printf '\n%s\n  %s pull %s\n  %s chat\n' "$now" "$pes" $m "$pes"
 }
 
 main "$@"

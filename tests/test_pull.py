@@ -131,5 +131,12 @@ def usage(p): seen.append(os.path.realpath(p)); return real(p)
 shutil.disk_usage = usage; sys.argv = ["pes", "pull", "qwen4"]; pes.main(); print("DISK", seen)'''
 os.makedirs(T + '/gone'); o = subprocess.run([sys.executable, '-c', DISK], env=ENV, stdin=subprocess.DEVNULL, capture_output=True, text=True); ok('the free space is measured where the link leads', f"DISK ['{T}/gone']" in o.stdout and os.path.isfile(f'{T}/gone/{N}/core.bin'), o.stdout + o.stderr); os.remove(HOME + '/.pes/models')
 o = subprocess.run([sys.executable, '-c', DISK], env=dict(ENV, PES_MODELS=T + '/other drive/new'), stdin=subprocess.DEVNULL, capture_output=True, text=True); ok('and with PES_MODELS on that drive', f"DISK ['{T}/other drive']" in o.stdout, o.stdout + o.stderr)
+BAR = f"""import sys, time; sys.path.insert(0, {R + '/app'!r}); import pull
+now = [0.]; time.time = lambda: now[0]; sys.stdout.isatty = lambda: True; b = pull.Bar('Downloading', 36_700_000_000)
+for t, n in ((1, 20_000), (4, 400_000), (9, 100_000), (20, 100_000_000), (40, 900_000_000)): now[0] = t; b.add(n)
+b = pull.Bar('Downloading', 36_700_000_000)
+for i in range(80): now[0] += .51; b.add(0 if i < 30 else 5_100_000)"""
+o = subprocess.run([sys.executable, '-c', BAR], env=ENV, capture_output=True, text=True); L = [' '.join(x.split()) for x in o.stdout.splitlines() if x.strip()]
+ok('the first seconds of a download: no made-up time', L[:5] == ['Downloading 0.0 of 36.7 GB starting'] * 2 + ['Downloading 0.0 of 36.7 GB 0.1 MB/s'] + ['Downloading 0.1 of 36.7 GB 5 MB/s 2.0 hours left', 'Downloading 1.0 of 36.7 GB 25 MB/s 24 minutes left'], o.stdout + o.stderr); ok('later the speed of the last seconds', L[-1:] == ['Downloading 0.3 of 36.7 GB 10 MB/s 61 minutes left'], str(L[-3:]))
 c, o = pes('list', 'x'); ok('pes list takes no name', c == 2 and 'Traceback' not in o, o)
 shutil.rmtree(T); print(f'{n - bad} of {n} right'); sys.exit(bad > 0)
