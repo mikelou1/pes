@@ -1,5 +1,7 @@
 # pes
 
+**Making open source truly open**
+
 An MoE inference engine for Macs with an Apple chip. It runs models that are larger than the memory: the most useful parts stay in memory, and others are read from the SSD while it writes.
 
 **[Click here to run Qwen4-35B](Qwen4-35B.md)**: needs 4 to 8 GB of memory. On average 40 to 56 tokens per second on a Mac mini M4.
