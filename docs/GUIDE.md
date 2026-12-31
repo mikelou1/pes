@@ -183,7 +183,7 @@ PNG, JPEG, WebP, HEIC and GIF (first image) work. Addresses on the web are refus
 
 ## Measure it yourself
 
-`pes bench qwen4 --ram 6GB` measures the speed and the agreement with the original model on your Mac. Close other programs while it runs.
+`pes bench qwen4 --ram 6GB` measures the speed and the agreement with the original model on your Mac, on web texts. The speed on them is lower than in answers: about 35 instead of 46 tokens per second with 6 GB on the Mac mini. Close other programs while it runs.
 
 ## License and credits
 

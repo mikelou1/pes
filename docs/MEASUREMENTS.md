@@ -138,4 +138,4 @@ The other settings of `--quality` and the long texts are on the [page of the mod
 pes bench qwen4 --ram 6GB --texts 16
 ```
 
-This measures the speed and the agreement with the original model on 16 web texts. The speed on these texts is a little different from the numbers above: about 34, 42 and 51 tokens per second with 6, 7 and 8 GB on the Mac mini. Close other programs while it runs.
+This measures the speed and the agreement with the original model on 16 web texts. The speed on these texts is lower than in the answers above: about 35, 42 and 51 tokens per second with 6, 7 and 8 GB on the Mac mini. Close other programs while it runs.
