@@ -1,9 +1,9 @@
 """pes pull: downloads a model, continues after an interruption, and checks every file at the end. Needs no other program."""
-import array, concurrent.futures as cf, hashlib, json, os, shutil, ssl, sys, threading, time, urllib.error, urllib.request as u
+import array, errno, hashlib, http.client, json, os, queue, shutil, socket, ssl, subprocess, sys, threading, time, urllib.error, urllib.request as u
 import color, models
 from computer import GB, Refuse
 
-PIECE, LINES, TRIES = 32 << 20, 8, 7            # bytes of a request, requests at once, tries per piece
+PIECE, LINES, PATIENCE = 32 << 20, 8, 900       # bytes of a request, requests at once, seconds without a single byte until it gives up
 SPARE = 10 * GB                                 # a download leaves this much of the disk free
 
 
@@ -46,14 +46,18 @@ def same(path, want, stop, seen=lambda n: None):
 
 class Bar:
     """One line that is written over in a terminal, a line every 10% elsewhere"""
-    def __init__(s, what, all_, done=0): s.what, s.all, s.done, s.first, s.t0, s.last, s.tty, s.lock = what, max(all_, 1), done, done, time.time(), 0, sys.stdout.isatty(), threading.Lock(); s.step = int(10 * done / s.all); s.past = [(s.t0, done)]
+    def __init__(s, what, all_, done=0): s.what, s.all, s.done, s.first, s.t0, s.last, s.tty, s.lock = what, max(all_, 1), done, done, time.time(), 0, sys.stdout.isatty(), threading.Lock(); s.step = int(10 * done / s.all); s.past = [(s.t0, done)]; s.told = False
     def add(s, n):
         with s.lock:
-            s.done += n; t = time.time()
+            s.done += n; t = time.time(); s.told = False
             if s.tty and (t - s.last > .5 or s.done >= s.all) or not s.tty and int(10 * s.done / s.all) > s.step:
                 s.last, s.step = t, int(10 * s.done / s.all); s.past = (s.past + [(t, s.done)])[-30 * s.tty:]; v = (s.done - s.past[0][1]) / max(t - s.past[0][0], .1); left = (s.all - s.done) / max(v, 1)
                 known = t - s.t0 > 8 or s.done - s.first > s.all / 50      # the first seconds say nothing about the speed. Later it is that of the last 15
                 print(('\r' if s.tty else '') + f'{s.what} {s.done / GB:.1f} of {s.all / GB:.1f} GB   ' + (f'{v / 1e6:.0f} MB/s' if v >= 5e5 else f'{v / 1e6:.1f} MB/s' if known else 'starting') + ('' if not known or v < 1e5 or s.done >= s.all else f'   {left / 3600:.1f} hours left' if left > 5400 else f'   {left / 60:.0f} minutes left' if left > 90 else f'   {left:.0f} seconds left') + '      ' * (3 * s.tty), end='' if s.tty else '\n', flush=True)
+    def lost(s):
+        """Nothing has arrived for a while"""
+        with s.lock:
+            if s.tty or not s.told: print(('\r' if s.tty else '') + f'{s.what} {s.done / GB:.1f} of {s.all / GB:.1f} GB   no connection, trying again' + '      ' * (3 * s.tty), end='' if s.tty else '\n', flush=True); s.last, s.told = 0, True
     def end(s): print() if s.tty else None
 
 
@@ -70,37 +74,60 @@ def load(repo, rev, files, tmp, stop):
         for j in range(n):
             have += done[j]
             if done[j] < min(size, (j + 1) * PIECE) - j * PIECE: J.append((p, f, j, size, done[j]))
-    bar = Bar('Downloading', sum(s for s, _ in files.values()), have)
+    bar = Bar('Downloading', sum(s for s, _ in files.values()), have); came, calls = [time.monotonic()], set()      # when the last byte came (this clock stands still while the Mac sleeps), and the open connections
     def piece(x):
-        p, f, j, size, old = x; a, e = j * PIECE, min(size, (j + 1) * PIECE); at = a + old
-        for k in range(TRIES):
-            if stop.is_set(): return
+        p, f, j, size, old = x; a, e = j * PIECE, min(size, (j + 1) * PIECE); at = a + old; k = 0
+        while not stop.is_set():
+            was, r = at, None
             try:
                 with opened(f'{site()}/{repo}/resolve/{rev}/{u.quote(p)}', {'Range': f'bytes={at}-{e - 1}'} if e - at < size else None) as r, open(f, 'r+b') as h:
                     if e - at < size and r.status != 206: raise OSError('the server sent the wrong part')
-                    h.seek(at)
+                    h.seek(at); calls.add(r)
                     while at < e and not stop.is_set():
                         b = r.read(min(1 << 20, e - at))
                         if not b: raise OSError('the connection ended early')
-                        h.write(b); at += len(b); bar.add(len(b))
+                        h.write(b); at += len(b); came[0] = time.monotonic(); bar.add(len(b))
                 return
             except urllib.error.HTTPError as q:
                 if q.code in (401, 403, 404, 410) and k: raise Refuse(f'{site()} does not give out {p} (error {q.code}).')
                 w = q
-            except OSError as q: w = q
+            except (OSError, http.client.HTTPException) as q:
+                if getattr(q, 'errno', 0) in (errno.ENOSPC, errno.EDQUOT, errno.EROFS): raise Refuse(f'the file cannot be written ({q.strerror}).')
+                w = q
             finally:
+                r = None if r is None else calls.discard(r)
                 with open(f + '.map', 'r+b') as h: h.seek(4 * j); h.write(array.array('I', [at - a]).tobytes())
-            stop.wait(min(2 ** k, 20))
-        if not stop.is_set(): raise Refuse(f'the connection failed ({getattr(w, "reason", w)}).')
-    run(piece, J, LINES, stop); bar.end(); return P
+            k = 0 if at > was else k + 1        # only tries that brought nothing count
+            if time.monotonic() - came[0] > PATIENCE: raise Refuse(f'the connection failed ({getattr(w, "reason", w)}).')
+            if time.monotonic() - came[0] > 5: bar.lost()
+            stop.wait(min(2 ** k, 8))
+    def hang_up():
+        for r in list(calls):
+            try: socket.socket.shutdown(r.fp.raw._sock, socket.SHUT_RDWR)
+            except (OSError, AttributeError): pass
+    run(piece, J, LINES, stop, hang_up); bar.end(); return P
 
 
-def run(f, jobs, n, stop):
-    """All jobs with n threads. The first error, or Ctrl+C, stops the others."""
-    with cf.ThreadPoolExecutor(n) as X:
-        try:
-            for q in cf.as_completed([X.submit(f, j) for j in jobs]): q.result()
-        except BaseException: stop.set(); X.shutdown(wait=False, cancel_futures=True); print(); raise
+def run(f, jobs, n, stop, hang_up=lambda: None):
+    """All jobs with n threads. The first error, or Ctrl+C, stops the others, and does not wait for a connection that says nothing."""
+    todo, done = queue.SimpleQueue(), queue.SimpleQueue()
+    for j in jobs: todo.put(j)
+    def work():
+        while not stop.is_set():
+            try: j = todo.get_nowait()
+            except queue.Empty: return
+            try: f(j); done.put(None)
+            except BaseException as e: done.put(e); return
+    T = [threading.Thread(target=work, daemon=True) for _ in range(min(n, len(jobs)))]
+    try:
+        for t in T: t.start()
+        for _ in jobs:
+            e = done.get()
+            if e: raise e
+    except BaseException:
+        stop.set(); hang_up(); end = time.monotonic() + 3
+        for t in T: t.is_alive() and t.join(max(0, end - time.monotonic()))
+        print(); raise
 
 
 def yes(q):
@@ -132,6 +159,12 @@ def ask(k, asked, accept, need, left):
     if not asked and not yes('Download it now?'): raise Refuse(f'the model is not here yet. To get it later: pes pull {k}')
 
 
+def awake():
+    """A Mac that nobody uses goes to sleep, and the download with it. This ends together with pes."""
+    try: return subprocess.Popen(['/usr/bin/caffeinate', '-i', '-w', str(os.getpid())], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    except OSError: return None
+
+
 def pull(k, asked=True, accept=False, found=None):
     """Downloads what is missing and checks all files. Afterwards the model is complete, or this raises."""
     M, d = models.MODELS[k], models.goal(k); rev, F, need = found or look(k); every = sum(s for s, _ in F.values()); tmp, stop = os.path.join(d, '.pull'), threading.Event()
@@ -140,6 +173,7 @@ def pull(k, asked=True, accept=False, found=None):
     import fcntl                                # not on Windows, where only the help works
     try: fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
     except OSError: raise Refuse(f'{M["name"]} is being downloaded by another pes right now.')
+    keep = awake() if need else None
     try:
         for again in range(3):
             P = load(M['repo'], rev, need, tmp, stop) if need else {}; bar, bad = Bar('Checking   ', sum(s for s, _ in F.values())), []
@@ -157,9 +191,10 @@ def pull(k, asked=True, accept=False, found=None):
         else: raise Refuse('some files arrive damaged again and again: ' + ', '.join(bad))
         if os.path.isdir(tmp): shutil.rmtree(tmp)
     except (Refuse, KeyboardInterrupt) as e:
-        if need: raise Refuse((str(e) if isinstance(e, Refuse) else 'stopped.') + f' What is there is kept, `pes pull {k}` continues.')
+        kept = f'What is there is kept, `pes pull {k}` continues.'
+        if need: raise Refuse(f'{e} {kept}') if isinstance(e, Refuse) else SystemExit(f'Stopped. {kept}')
         raise
-    finally: lock.close(); os.path.exists(lock.name) and os.remove(lock.name)
+    finally: lock.close(); os.path.exists(lock.name) and os.remove(lock.name); keep and (keep.terminate(), keep.wait())
     print(color.ready(f'{M["name"]} is complete:') + f' {d}')
 
 

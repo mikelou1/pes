@@ -23,12 +23,16 @@ class Hub(http.server.BaseHTTPRequestHandler):
             return s.send(200, json.dumps(L[:half]).encode(), {'Link': f'<http://127.0.0.1:{s.server.server_port}{u.path}?{u.query}&cursor=2>; rel="next"'})
         if '/resolve/abc123/' in p:
             f = p.split('/resolve/abc123/')[1]
+            if time.time() < S.get('down', 0): s.close_connection = True; return s.connection.shutdown(2)      # no connection to the files
+            if S.get('hang') == 'head': time.sleep(25); return
             if f in S['gone']: return s.send(404)
             if f in LFS and 'moved' not in u.query: return s.send(302, head={'Location': f'http://127.0.0.1:{s.server.server_port}{s.path}?moved'})      # large files lie elsewhere
             b = FILES[f]; m = re.match(r'bytes=(\d+)-(\d+)', s.headers.get('Range') or ''); a, e = (int(m[1]), int(m[2]) + 1) if m else (0, len(b)); d = bytearray(b[a:e])
             if S['damage'].get(f, 0) > 0 and d: S['damage'][f] -= 1; d[len(d) // 2] ^= 1
             s.send_response(206 if m else 200); s.send_header('Content-Length', str(len(d))); s.end_headers(); cut = len(d) // 3 if S['cut'] > 0 and len(d) > 1 << 20 else len(d); S['cut'] -= cut < len(d)
-            for i in range(0, cut, 1 << 18): s.wfile.write(d[i:min(cut, i + (1 << 18))]); S['sent'] += min(cut, i + (1 << 18)) - i; time.sleep(S['slow'])
+            for i in range(0, cut, 1 << 18):
+                if S.get('hang') == 'body' and i: s.wfile.flush(); time.sleep(25); return
+                s.wfile.write(d[i:min(cut, i + (1 << 18))]); S['sent'] += min(cut, i + (1 << 18)) - i; time.sleep(S['slow'])
             if cut < len(d): s.close_connection = True; s.connection.shutdown(2)
             return
         s.send(404)
@@ -62,6 +66,18 @@ c, o = pes('pull', 'qwen4'); ok('a complete model is only checked', c == 0 and r
 with open(D + '/core.bin', 'r+b') as f: f.seek(9); f.write(b'?')
 open(D + '/mine.txt', 'w').write('mine'); c, o = pes('pull', 'qwen4'); ok('a damaged file is found and downloaded again', c == 0 and open(D + '/core.bin', 'rb').read() == FILES['core.bin'] and S['sent'] == len(FILES['core.bin']), o); ok('other files in the folder stay', open(D + '/mine.txt').read() == 'mine')
 fresh(); S['cut'] = 5; c, o = pes('pull', 'qwen4'); ok('five broken connections', c == 0 and right() and S['sent'] == ALL, o)
+fresh(); S['cut'] = 10 ** 6; c, o = pes('pull', 'qwen4'); ok('a line that breaks every time, but always brings something: goes on until the end', c == 0 and right() and S['sent'] == ALL, o)
+PATCH = f'import sys; sys.path.insert(0, {PROG + "/app"!r}); import pull, pes, time; '
+fresh(); S['down'] = time.time() + 14; c, o = pes('pull', 'qwen4'); ok('no connection for 14 seconds: says so and goes on', S.pop('down') and c == 0 and right() and 'no connection, trying again' in o, o)
+fresh(); S['cut'], S['down'] = 1, 9e9; r = subprocess.run([sys.executable, '-c', PATCH + 'pull.PATIENCE = 3; sys.argv = ["pes", "pull", "qwen4"]; pes.main()'], env=ENV, stdin=subprocess.DEVNULL, capture_output=True, text=True); del S['down']; o = r.stdout + r.stderr
+ok('no connection for too long: stops, and says how to go on', r.returncode == 1 and 'the connection failed' in o and '`pes pull qwen4` continues' in o and 'Traceback' not in o, o); c, o = pes('pull', 'qwen4'); ok('and that works', c == 0 and right(), o)
+for h in 'head', 'body':
+    fresh(); S['hang'], S['sent'] = h, 0; q = subprocess.Popen([sys.executable, PROG + '/app/pes.py', 'pull', 'qwen4'], env=ENV, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True); time.sleep(3); t = time.time(); q.send_signal(signal.SIGINT); o = q.communicate(timeout=60)[0]; t = time.time() - t
+    ok(f'Ctrl+C while the server says nothing ({h}): stops within 5 seconds', q.returncode == 1 and t < 5 and o.endswith('\nStopped. What is there is kept, `pes pull qwen4` continues.\n') and 'Traceback' not in o, f'{t:.1f} s\n' + o); had = S['sent']; del S['hang']; c, o = pes('pull', 'qwen4'); ok('and it goes on with what was there', c == 0 and right() and S['sent'] == ALL - had, f'{S["sent"]} {had} {ALL}\n' + o)
+if os.path.exists('/usr/bin/caffeinate'):
+    fresh(); S['slow'] = .03; q = subprocess.Popen([sys.executable, PROG + '/app/pes.py', 'pull', 'qwen4'], env=ENV, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT); S['sent'] = 0
+    while S['sent'] < 20 << 20: time.sleep(.02)
+    look = lambda: subprocess.run(['pgrep', '-f', f'caffeinate -i -w {q.pid}$'], capture_output=True).returncode == 0; a = look(); q.communicate(timeout=90); time.sleep(.3); ok('the Mac stays awake while it downloads, and not longer', a and not look()); S['slow'] = 0
 fresh(); S['damage'] = {'experts.bin': 1, 'LICENSE': 1}; c, o = pes('pull', 'qwen4'); ok('files that arrive damaged once', c == 0 and right() and 'downloaded again' in o, o)
 fresh(); S['damage'] = {'LICENSE': 99}; c, o = pes('pull', 'qwen4'); ok('a file that always arrives damaged: stops, model not marked as complete', c == 1 and not os.path.exists(D + '/pes.json') and 'damaged' in o, o)
 fresh(); S['slow'] = .02; S['sent'] = 0; q = subprocess.Popen([sys.executable, PROG + '/app/pes.py', 'pull', 'qwen4'], env=ENV, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
