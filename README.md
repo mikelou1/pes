@@ -44,7 +44,7 @@ Qwen4 was tried on Macs with 16 and 48 GB and NemoChonk-Nano on one with 48 GB, 
 
 | Model | Name for `pes` | Weights | Memory for the model | Download | Average tokens per second at the default |
 |---|---|---|---|---|---|
-| [Qwen4-35B-A3B](Qwen4-35B.md) | `qwen4` | 35 billion | 4 to 8 GB | [37 GB](https://huggingface.co/mikelou/Qwen4-35B-A3B-HiRound) | 39.6 to 55.6 (Mac mini M4), 97.6 to 164.6 (MacBook Pro M5 Max) |
+| [Qwen4-35B-A3B](Qwen4-35B.md) | `qwen4` | 35 billion | 4 to 8 GB | [37 GB](https://huggingface.co/mikelou/Qwen4-35B-A3B-HiRound) | 39.6 to 55.6 (Mac mini M4), 96.9 to 174.4 (MacBook Pro M5 Max) |
 | [NemoChonk-Nano-95B-A7B-Preview](NemoChonk-Nano.md) (Mistral 5 Nano) | `mistral5` | 95 billion | 8 to 17 GB | [54 GB](https://huggingface.co/mikelou/NemoChonk-Nano-95B-A7B-Preview-HiRound) | 89.5 to 130.4 (MacBook Pro M5 Max) |
 
 **The speeds are averages over whole answers, not peak speeds.**

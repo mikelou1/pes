@@ -95,8 +95,8 @@ Here the GPU writes the answers, because it is faster than the CPU. On a plain M
 
 | Memory for the model | 6 GB | 8 GB | 16 GB | 28 GB |
 |---|---|---|---|---|
-| Average tokens per second | **97.6** | **164.6** | **166.7** | **161.0** |
-| Same next token as the original model | 89.9% | 88.7% | 89.3% | 90.4% |
+| Average tokens per second | **96.9** | **174.4** | **174.1** | **170.3** |
+| Same next token as the original model | 90.0% | 88.7% | 89.0% | 90.5% |
 
 8 GB are enough for the full speed here. More memory brings the answers a little closer to the original.
 

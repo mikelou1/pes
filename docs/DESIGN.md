@@ -39,10 +39,13 @@ The GPU and the processor share the work. The GPU part takes 0.37 GB, which coun
 - **The experts:** the GPU takes the ones that many tokens need, the processor the others.
 - **On an M2 or M3**, which have no such unit, the GPU does the whole core.
 
-**Answers on the GPU.** At the start `serve` lets both calculate the same small pass and prints which one writes the answers. The GPU gets the work only if it is at least 10% faster (M5 Max: 9.5 against 14.2 ms). A plain M4 does not try it: its processor alone reads the memory at 114 GB/s, its GPU at 91, so the experts keep the memory that the GPU would need. Writing on the GPU needs macOS 15. On an older one, with `--no-gpu` or after an error of the GPU, the processor writes the answers, also in the middle of a text.
+**Answers on the GPU.** At the start `serve` lets both calculate the same small pass and prints which one writes the answers. The GPU gets the work only if it is at least 10% faster (M5 Max: 9 against 14 ms). A plain M4 does not try it: its processor alone reads the memory at 114 GB/s, its GPU at 91, so the experts keep the memory that the GPU would need. Writing on the GPU needs macOS 15. On an older one, with `--no-gpu` or after an error of the GPU, the processor writes the answers, also in the middle of a text.
 
 - The processor still decides which experts to use, load, skip or look at again, with the same code. Only the calculation moves.
 - The GPU gets all layers of a pass at once. At the router of each layer it waits in a short loop for the list of experts, because starting new work for every layer takes too long.
+- A pass has only a few tokens, too few to give every GPU core a token of its own. So several groups of threads share one token: four in the gates, up to eight in the attention over earlier tokens.
+- The linear attention adds its last updates to its state while the experts are calculated, so the next step need not wait for that.
+- The exact rows of the output layer come from the SSD. The last 8,192 of them stay in memory (32 MB), because the same words come again and again: about four of five need not be read.
 - All numbers lie in shared memory where the processor has them too. So either of them can calculate any pass, and if the processor is too late with a list, it repeats the pass itself.
 
 ## The KV cache
