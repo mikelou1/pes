@@ -2,11 +2,12 @@
 
 This is Mini agent with the server of pes behind it. Mini agent follows mini-swe-agent 3.0.0 (MIT license, see
 docs/licenses/mini-swe-agent.txt). Chat has no tools: nothing that the model writes there can run a command. Code has
-bash, and asks before every command, and view_image, which only shows the model a picture. A reply without a call ends
-the turn.
+bash, and asks before every command, view_image, which only shows the model a picture, and job, for the commands that run
+in the background. A reply without a call ends the turn. When a background command ends after that, the model goes on.
 """
 from __future__ import annotations
 
+import argparse
 import codecs
 import functools
 import http.client
@@ -40,7 +41,9 @@ from computer import Refuse
 HOST = "127.0.0.1"  # a chat never talks to another computer
 CHATS = Path.home() / ".pes" / ".chats"  # hidden, like the other notes of pes there: the installer looks at what else is in ~/.pes
 COMPACT_AT = 0.8  # compact once this part of the context is used
-TIMEOUT = 300  # seconds a command may run
+TIMEOUT = 60  # seconds a command may run. --timeout, the menu and the model can change it
+MOST = 600  # seconds that the model may ask for, or more if the user allows more
+LIMITS = (30, 60, 120, 300, 600, 1800, 3600)  # in the menu
 KEEP = 5000  # characters kept from the start and from the end of a command's output
 
 CHAT = """\
@@ -50,7 +53,8 @@ Answer in the language of the question, and as briefly as it allows."""
 CODE = """\
 You are a helpful assistant that can interact with a computer. You work as a coding agent on {system}, with a user in {cwd}.
 Use the bash tool to inspect, edit and test. Each call runs in a fresh shell without a terminal and is \
-stopped after {timeout} seconds; start servers in the background with their output sent to a file.
+stopped after {timeout} seconds, unless you give it another timeout. Start servers and long jobs with background: you go on \
+at once, are told when one ends, and the job tool shows its output, waits for it or stops it.
 Look first, and see a problem yourself before you change something. Keep changes small, then test them, unusual cases, too. \
 Keep calling the tool until the task is done, then reply without a tool call: briefly say what you did, or ask what you need to know."""
 SEES = """ \
@@ -116,8 +120,29 @@ BASH = {
         "description": "Execute a bash command",
         "parameters": {
             "type": "object",
-            "properties": {"command": {"type": "string", "description": "The bash command to execute"}},
+            "properties": {
+                "command": {"type": "string", "description": "The bash command to execute"},
+                "timeout": {"type": "number", "description": f"Seconds it may run, if it needs more than usual (at most {MOST})"},
+                "background": {"type": "boolean", "description": "Start it and go on at once. It has no time limit, unless you give one"},
+            },
             "required": ["command"],
+        },
+    },
+}
+
+JOB = {
+    "type": "function",
+    "function": {
+        "name": "job",
+        "description": "See what a background command has written since you last looked. It can also wait for its end or stop it",
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "number": {"type": "integer", "description": "The number of the background command"},
+                "wait": {"type": "number", "description": f"Seconds to wait for its end first (at most {MOST})"},
+                "stop": {"type": "boolean", "description": "Stop it"},
+            },
+            "required": ["number"],
         },
     },
 }
@@ -134,7 +159,8 @@ VIEW = {
         },
     },
 }
-TOOLS = {"bash": "command", "view_image": "path"}  # and what each one needs
+TOOLS = {"bash": "command", "job": "number", "view_image": "path"}  # and what each one needs
+BY_USER = "(stopped by the user)"
 
 
 class Stopped(Exception):
@@ -151,6 +177,74 @@ class TooLong(Exception):
 
 def plain(text: str) -> str:
     return re.sub(r"\x1b\[[0-9;]*m", "", text).strip()  # without colors
+
+
+def seconds(value, most: float) -> float | None:
+    """A time that the model gave, if it did"""
+    if value in (None, "", False):
+        return None
+    if value is True:
+        return most
+    if not 0 <= float(value) < 1e9:
+        raise ValueError
+    return min(float(value), most) or None
+
+
+def yes(value) -> bool:
+    return value is True or str(value).lower() == "true"
+
+
+class Command:
+    """A bash command that runs, and what it has written since someone looked: the start and the end, if that is long"""
+
+    def __init__(self, text: str, cwd: Path, limit: float | None):
+        self.text, self.since, self.limit = text, time.time(), limit
+        self.head, self.tail, self.gone = "", "", 0
+        self.code, self.why = -1, ""  # how it ended, and why if it was ended
+        self.told = False  # the model knows that it has ended
+        self.done, self.lock = threading.Event(), threading.Lock()
+        env = {**os.environ, "PAGER": "cat", "PIP_PROGRESS_BAR": "off", "TQDM_DISABLE": "1"}
+        self.process = subprocess.Popen(
+            ["bash", "-c", text], cwd=cwd, env=env, start_new_session=True,
+            stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+        )  # fmt: skip
+        self.timer = threading.Timer(limit or 0, self.end, (f"(timed out after {live.span(limit or 0)})",))
+        self.timer.daemon = True
+        if limit:
+            self.timer.start()
+
+    def follow(self, tell=lambda text: None):
+        """Take in what it writes until it has ended. tell: gets the last output"""
+        decode = codecs.getincrementaldecoder("utf-8")("replace").decode
+        with self.process.stdout as pipe:
+            while data := os.read(pipe.fileno(), 65536):
+                text = decode(data)
+                with self.lock:
+                    room = KEEP - len(self.head)
+                    self.head, tail = self.head + text[:room], self.tail + text[room:]
+                    self.gone += max(0, len(tail) - KEEP)
+                    self.tail = tail[-KEEP:]
+                    last = self.tail or self.head
+                tell(last)
+        self.code = self.process.wait()
+        self.timer.cancel()
+        self.done.set()
+
+    def take(self) -> str:
+        """What it has written since the last time"""
+        with self.lock:
+            text = self.head + (f"\n[... {self.gone} characters cut ...]\n" if self.gone else "") + self.tail
+            self.head, self.tail, self.gone = "", "", 0
+        return text
+
+    def end(self, why: str):
+        """End it and everything it started"""
+        if self.process.returncode is None:  # after that its number may belong to another program
+            self.why = self.why or why
+            try:
+                os.killpg(self.process.pid, signal.SIGKILL)
+            except OSError:
+                pass
 
 
 # === The server ===
@@ -226,7 +320,10 @@ class Conversation:
         self.messages: list[dict] = [{}]
         self.start = 1  # messages before this one, except the first, were replaced by a summary
         self.rate = 0.3  # tokens per byte of the messages, measured with every answer
-        self.process: subprocess.Popen | None = None
+        self.process: Command | None = None  # that the model waits for
+        self.jobs: dict[int, Command] = {}  # in the background, by their number
+        self.news: list[str] = []  # what else the model has to know before it goes on
+        self.halted = False  # the model was stopped, so it waits for the user
         self.socket: socket.socket | None = None
         self.path = resume or CHATS / f"{time.strftime('%Y%m%d-%H%M%S')}-{os.getpid()}-{time.time_ns() % 10**6:06}.json"
         if resume:
@@ -235,6 +332,8 @@ class Conversation:
             self.mode, self.cwd = saved["mode"], Path(saved["cwd"])
             if self.mode == "code" and not self.cwd.is_dir():
                 raise RuntimeError(f"its folder {tilde(self.cwd)} is gone")
+            over = {extra["job"]: extra["over"] for m in self.messages if "job" in (extra := m.get("extra", {}))}
+            self.news = [f"Background command {n} ended when this chat was closed." for n, ended in over.items() if not ended]
         self.prompt()
         self.used = self.tokens()
 
@@ -243,7 +342,7 @@ class Conversation:
         text, self.notes = CHAT, ""
         if self.mode == "code":
             system = f"{platform.system()} ({platform.machine()})"
-            text = CODE.format(system=system, cwd=self.cwd, timeout=TIMEOUT)
+            text = CODE.format(system=system, cwd=self.cwd, timeout=f"{self.ui.limit:g}")
             text += SEES if self.ui.sees else ""
             notes = self.cwd / "AGENTS.md"
             if notes.is_file():
@@ -342,8 +441,15 @@ class Conversation:
 
     # --- a turn ---
 
-    def turn(self, text: str):
-        self.add(self.said(text))
+    def turn(self, text: str = ""):
+        """An answer to this message, or without one to the end of a background command"""
+        self.halted = True  # until it ends by itself
+        self.tell()
+        if text:
+            self.add(self.said(text))
+        elif self.messages[-1]["role"] != "user":
+            self.halted = False
+            return
         compacted = full = False  # since the last answer; the server says that there is no room
         bad = cuts = 0  # replies that could not be used, answers that were cut off
         while True:
@@ -351,6 +457,8 @@ class Conversation:
             try:
                 while self.mode == "code" and self.ui.queue:
                     self.add(self.said(self.ui.queue.pop(0)))
+                if not asked(self.messages[-1]):
+                    self.tell()
                 if (full or self.used >= COMPACT_AT * self.ui.window) and not compacted and not self.alone():
                     compacted, full = self.compact(), False
                 if self.messages[-1]["role"] == "assistant":
@@ -373,10 +481,12 @@ class Conversation:
                 self.add(reply, live=True)
                 if commands:
                     self.act(commands)
-                elif not (self.mode == "code" and self.ui.queue):
+                elif not (self.mode == "code" and (self.ui.queue or self.wakes())):
+                    self.halted = False
                     return
             except Stopped:
-                return self.ui.note("Stopped. Say what to do next." if self.mode == "code" else "Stopped.")
+                on = "".join(f" Background command {n} goes on." for n, _ in self.running())
+                return self.ui.note(("Stopped. Say what to do next." if self.mode == "code" else "Stopped.") + on)
             except BadReply as e:
                 problem = f"Your reply could not be used: {e} Call the bash tool or reply with text."
                 self.add({"role": "user", "content": problem, "extra": {"kind": "note"}})
@@ -432,7 +542,7 @@ class Conversation:
         ui = self.ui
         body = {"model": ui.model, "messages": for_api(messages, ui.sees), "stream": True, "stream_options": {"include_usage": True}}
         if self.mode == "code":
-            body["tools"] = [BASH, VIEW] if ui.sees else [BASH]  # also for a summary: without it the server would have to read everything again
+            body["tools"] = [BASH, JOB, VIEW] if ui.sees else [BASH, JOB]  # also for a summary: without it the server would have to read everything again
         if most:
             body["max_tokens"] = most
         if effort:
@@ -526,20 +636,28 @@ class Conversation:
         if not answer.finish:
             raise RuntimeError("The answer ended too early.")
 
-    def commands(self, reply: dict) -> list[tuple[str, str, str]]:
-        """The calls in a reply as (call id, tool, command or path)."""
+    def commands(self, reply: dict) -> list[tuple[str, str, str | int, SimpleNamespace]]:
+        """The calls in a reply as (call id, tool, command or path or number, the rest)."""
         result = []
         for call in reply.get("tool_calls", []):
             name = call["function"]["name"]
             if name not in TOOLS:
                 raise BadReply(f"There is no tool named {name!r}.")
             try:
-                value = json.loads(call["function"]["arguments"])[TOOLS[name]]
+                given = json.loads(call["function"]["arguments"])
+                value = given[TOOLS[name]]
+                value = int(value) if name == "job" and not isinstance(value, bool) else value
             except (ValueError, LookupError, TypeError):
                 value = None
-            if not isinstance(value, str):
-                raise BadReply(f"The {name} tool needs a JSON object with a '{TOOLS[name]}' string.")
-            result.append((call["id"], name, value))
+            if not isinstance(value, int if name == "job" else str):
+                raise BadReply(f"The {name} tool needs a JSON object with a '{TOOLS[name]}' {'number' if name == 'job' else 'string'}.")
+            try:
+                most = max(MOST, self.ui.limit)
+                more = SimpleNamespace(timeout=seconds(given.get("timeout"), most), wait=seconds(given.get("wait"), most))
+            except (ValueError, TypeError):
+                raise BadReply(f"The {'wait' if name == 'job' else 'timeout'} must be a number of seconds.") from None
+            more.background, more.stop = yes(given.get("background")), yes(given.get("stop"))
+            result.append((call["id"], name, value, more))
         if not result and not reply["content"].strip():
             if self.mode == "chat":
                 raise RuntimeError("The model wrote an empty answer.")
@@ -595,6 +713,7 @@ class Conversation:
         """The end of the old messages, word for word"""
         room = max(500, self.ui.window // 4)  # characters
         text = "Files and installed packages are unchanged. " * (self.mode == "code")
+        text += "".join(f"Background command {n} is still running: {cut(job.text, 300)}\n" for n, job in self.running())
         if request := next((m["content"] for m in reversed(self.messages[: self.start + len(old)]) if asked(m)), ""):
             text += f"The user's latest message before this, word for word:\n\n<message>\n{cut(request, room)}\n</message>"
         last = old[-1]
@@ -662,9 +781,9 @@ class Conversation:
 
     # --- commands ---
 
-    def act(self, commands: list[tuple[str, str, str]]):
-        """Run the commands of a reply, asking first unless the user turned that off. Looking at a picture needs no question."""
-        count, done, why = sum(name == "bash" for _, name, _ in commands), 0, "(not run)"
+    def act(self, commands: list[tuple[str, str, str | int, SimpleNamespace]]):
+        """Run the commands of a reply, asking first unless the user turned that off. Pictures and commands that run already need no question."""
+        count, done, why = sum(name == "bash" for _, name, *_ in commands), 0, "(not run)"
         try:
             if count and not self.ui.auto:
                 title = "Run this command?" if count == 1 else f"Run these {count} commands?"
@@ -674,16 +793,19 @@ class Conversation:
                     why = "(declined by the user, not run)"
                     raise Stopped
                 self.ui.auto = answer == "auto"
-            for call, name, value in commands:
+            for call, name, value, more in commands:
                 if self.ui.stopping.is_set():
                     raise Stopped
-                content, extra = self.result(*self.run(value)) if name == "bash" else self.look(value)
+                if name == "bash":
+                    content, extra = self.launch(value, more.timeout) if more.background else self.run(value, more.timeout or self.ui.limit)
+                else:
+                    content, extra = self.job(value, more) if name == "job" else self.look(value)
                 done += 1
                 self.add({"role": "tool", "tool_call_id": call, "content": content, "extra": extra})
             if self.ui.stopping.is_set():
                 raise Stopped
         finally:  # every tool call needs a result, or the server rejects the conversation
-            for call, _, _ in commands[done:]:
+            for call, *_ in commands[done:]:
                 content, extra = self.result("", -1, why)
                 self.add({"role": "tool", "tool_call_id": call, "content": content, "extra": extra})
 
@@ -691,49 +813,99 @@ class Conversation:
     def result(output: str, code: int, why: str) -> tuple[str, dict]:
         return f"exit code {code} {why}\n{output}", {"output": output, "code": code, "why": why}
 
-    def run(self, command: str) -> tuple[str, int, str]:
-        """Run a command with live output. Returns its output, exit code and why it was ended, if it was."""
-        self.ui.doing, self.ui.output, self.ui.since = "run", "", time.time()
-        head, tail, gone, timed_out = "", "", 0, threading.Event()
-        env = {**os.environ, "PAGER": "cat", "PIP_PROGRESS_BAR": "off", "TQDM_DISABLE": "1"}
+    def run(self, command: str, limit: float) -> tuple[str, dict]:
+        """Run a command with live output, and wait for its end -> what the model gets, and what the message keeps"""
+        ui = self.ui
+        ui.doing, ui.output, ui.since, ui.until = "run", "", time.time(), limit
         try:
-            process = self.process = subprocess.Popen(
-                ["bash", "-c", command], cwd=self.cwd, env=env, start_new_session=True,
-                stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-            )  # fmt: skip
+            process = self.process = Command(command, self.cwd, limit)
+            if ui.stopping.is_set():
+                process.end(BY_USER)
+            process.follow(lambda text: setattr(ui, "output", text))
+            content, extra = self.result(process.take(), process.code, process.why)
+            if process.why.startswith("(timed out"):
+                content += f"\n[If it needs longer, give it a timeout of up to {max(MOST, ui.limit):g} seconds, or run it in the background.]"
+            return content, extra
         except (OSError, ValueError) as e:
-            self.ui.doing = ""
-            return "", -1, f"(could not start: {e})"
-        timer = threading.Timer(TIMEOUT, lambda: (timed_out.set(), self.kill()))
-        timer.daemon = True
-        timer.start()
-        if self.ui.stopping.is_set():
-            self.kill()
-        decode = codecs.getincrementaldecoder("utf-8")("replace").decode
-        with process.stdout as pipe:
-            while data := os.read(pipe.fileno(), 65536):
-                text = decode(data)
-                room = KEEP - len(head)
-                head, tail = head + text[:room], tail + text[room:]
-                gone += max(0, len(tail) - KEEP)
-                tail = tail[-KEEP:]
-                self.ui.output = tail or head
-        code = process.wait()
-        timer.cancel()
-        self.process, self.ui.doing = None, ""
-        why = "(stopped by the user)" if self.ui.stopping.is_set() else "(timed out)" if timed_out.is_set() else ""
-        return head + (f"\n[... {gone} characters cut ...]\n" if gone else "") + tail, code, why
+            return self.result("", -1, f"(could not start: {e})")
+        finally:
+            self.process, ui.doing = None, ""
 
-    def kill(self):
-        """End the running command and everything it started."""
-        if self.process:
-            try:
-                os.killpg(self.process.pid, signal.SIGKILL)
-            except OSError:
+    # --- commands in the background ---
+
+    def running(self) -> list[tuple[int, Command]]:
+        return [(n, job) for n, job in list(self.jobs.items()) if not job.done.is_set()]
+
+    def launch(self, command: str, limit: float | None) -> tuple[str, dict]:
+        """Start a command and go on. One that ends within a second gives its result at once, because then something is usually wrong"""
+        try:
+            job = Command(command, self.cwd, limit)
+        except (OSError, ValueError) as e:
+            return self.result("", -1, f"(could not start: {e})")
+        n = 1 + max([0, *self.jobs, *(m["extra"]["job"] for m in self.messages if "job" in m.get("extra", {}))])
+        self.jobs[n] = job
+
+        def follow():
+            job.follow()
+            self.ui.wake()
+
+        threading.Thread(target=follow, daemon=True).start()
+        until = time.time() + 1
+        while not job.done.wait(0.05) and time.time() < until and not self.ui.stopping.is_set():
+            pass
+        return self.report(n, job, "has started")
+
+    def report(self, n: int, job: Command, what: str) -> tuple[str, dict]:
+        """What the model gets about a background command: its end, or that it goes on, and its new output"""
+        job.told = over = job.done.is_set()  # first, so that nothing it writes after this gets lost
+        output = job.take()
+        if over:
+            content, extra = self.result(output, job.code, job.why)
+            return f"Background command {n} has ended: {content}", {**extra, "job": n, "over": True}
+        text = f"Background command {n} {what}. " + (f"New output:\n{output}" if output.strip() else "It has written nothing new.")
+        return text, {"output": output, "code": 0, "why": f"(background command {n} {what})", "job": n, "over": False}
+
+    def job(self, n: int, more: SimpleNamespace) -> tuple[str, dict]:
+        """The job tool: look at a background command, wait for it or stop it"""
+        job, ui = self.jobs.get(n), self.ui
+        if not job or job.told:
+            others = ", ".join(str(i) for i, _ in self.running())
+            text = f"Background command {n} is not running. " + (f"These are: {others}." if others else "None is.")
+            return text, {"output": "", "code": 1, "why": "(not running)"}
+        if more.stop:
+            job.end("(stopped)")
+            job.done.wait(5)
+        elif more.wait:
+            ui.doing, ui.since, ui.until = f"wait {n}", time.time(), more.wait
+            until = time.time() + more.wait
+            while not job.done.wait(0.05) and time.time() < until and not ui.stopping.is_set() and not ui.queue:
                 pass
+            ui.doing = ""
+        return self.report(n, job, f"is still running, for {live.span(time.time() - job.since)} now")
+
+    def wakes(self) -> bool:
+        """Whether a background command has ended that the model waits for"""
+        return any(job.done.is_set() and not job.told and job.why != BY_USER for job in list(self.jobs.values()))
+
+    def tell(self):
+        """Tell the model what has happened since its last step"""
+        while self.news:
+            self.add({"role": "user", "content": self.news.pop(0), "extra": {"kind": "note"}})
+        for n, job in list(self.jobs.items()):
+            if job.done.is_set() and not job.told:
+                content, extra = self.report(n, job, "")
+                self.add({"role": "user", "content": content, "extra": {**extra, "kind": "job"}})
+
+    def close(self):
+        """Nothing goes on without its chat"""
+        self.stop()
+        for _, job in self.running():
+            job.end(BY_USER)
 
     def stop(self):
-        self.kill()
+        """End the answer and the command that the model waits for"""
+        if process := self.process:
+            process.end(BY_USER)
         if self.socket:
             try:
                 self.socket.shutdown(socket.SHUT_RDWR)  # wakes the thread that waits, and the server stops calculating
@@ -857,7 +1029,8 @@ class Block:
             lines = wrap(f"{'▸' if self.folded else '▾'} {self.title}", " ", width)
             return lines if self.folded or not self.text else lines + wrap(self.text, "d", width, "  ")
         lead = {"user": "> ", "command": "$ "}.get(self.kind, "")
-        return wrap(self.text, {"user": "b", "error": "e", "note": "d"}.get(self.kind, " "), width, lead)
+        lines = wrap(self.text, {"user": "b", "error": "e", "note": "d"}.get(self.kind, " "), width, lead)
+        return lines + (wrap(self.title, "d", width, "  ") if self.title else [])
 
     def growing(self, width: int, form) -> list[tuple[str, str]]:
         """The lines of a text that gets longer all the time: what is complete is only looked at once"""
@@ -897,9 +1070,10 @@ class UI:
         self.talk: Conversation | None = None
         self.seen = 0  # tokens of the conversation while an answer is written
         self.auto = False  # run commands without asking
+        self.limit: float = TIMEOUT  # seconds a command may run
         self.unfolded = False  # show thoughts, outputs and summaries in full
-        self.doing = ""  # answer, call (a command is being written), run or compact
-        self.output, self.since = "", 0.0  # of the running command: its last output, and when it started
+        self.doing = ""  # answer, call (a command is being written), run, wait N (for a background command) or compact
+        self.output, self.since, self.until = "", 0.0, 0.0  # of the running command: its last output, when it started, and its limit
         self.count, self.about, self.wrote = 0, 1, False  # of the answer that comes: its tokens, how many a summary usually has, whether it is text already
         self.busy = 0.0  # when the running answer was asked for, or 0
         self.stopping = threading.Event()
@@ -908,6 +1082,7 @@ class UI:
         self.question: SimpleNamespace | None = None
         self.one_question = threading.Lock()
         self.handover = threading.RLock()
+        self.choosing = False  # the menu is open
         self.quitting = False
 
         self.sees = False  # whether the model takes pictures
@@ -972,10 +1147,17 @@ class UI:
         threading.Thread(target=self.watch, daemon=True).start()
 
     def new(self, cwd: Path | None = None, resume: Path | None = None):
+        count = len(self.talk.running()) if self.talk else 0
+        if count:
+            title = "This ends the background command of this chat." if count == 1 else f"This ends the {count} background commands of this chat."
+            if not self.choose(title, [("Go on", True), ("Stay here", False)]):
+                return
         try:
             talk = Conversation(self, self.talk.mode if self.talk else self.mode, cwd or (self.talk.cwd if self.talk else here()), resume)
         except Exception as e:
             return self.note(f"Could not open that: {e or type(e).__name__}", "error")
+        if self.talk:
+            self.talk.close()
         self.talk, self.auto, self.blocks, self.top = talk, False, [], None
         self.pictures = {n: picture for n, picture in self.pictures.items() if f"[Image #{n}]" in self.text}
         for message in talk.messages[1:]:
@@ -986,7 +1168,8 @@ class UI:
         if self.talk.mode == "chat":
             return f"Chat with {self.model}. It answers with text only. To let it run commands, switch to Code with Tab."
         following = ", following its AGENTS.md" if self.talk.notes else ""
-        return f"Code in {tilde(self.talk.cwd)}{following}. It can run commands on this Mac, and asks before each one."
+        limit = f"One that runs longer than {live.span(self.limit)} is stopped; the menu can change that."
+        return f"Code in {tilde(self.talk.cwd)}{following}. It can run commands on this Mac, and asks before each one. {limit}"
 
     def switch(self):
         """Between Chat and Code. The messages stay"""
@@ -1047,6 +1230,25 @@ class UI:
     def toggle_auto(self):
         self.auto = not self.auto
 
+    def pick_limit(self):
+        limits = sorted({*LIMITS, self.limit})
+        options = [(live.span(x) + " (now)" * (x == self.limit), x) for x in limits]
+        limit = self.choose("Stop a command after how long? The model can ask for more time for one command, and background commands have no limit.", options)
+        if limit and limit != self.limit:
+            self.limit, talk = limit, self.talk
+            if len(talk.messages) > 1:  # a new system prompt would make the server read everything again
+                talk.news.append(f"The user changed the time limit: from now on a command is stopped after {limit:g} seconds, unless you give it another timeout.")
+            else:
+                talk.prompt()
+            self.notice = (f"Commands are stopped after {live.span(limit)}", time.time() + 3)
+
+    def wake(self):
+        """Let the model go on when a background command has ended after its answer. Not after Esc or a no, and not under an open menu"""
+        with self.handover:
+            talk = self.talk
+            if talk and talk.mode == "code" and not (self.busy or self.choosing or self.quitting or talk.halted) and talk.wakes():
+                self.job(talk.turn)
+
     def watch(self):
         """Ask the server for its numbers: twice a second during an answer, and once after it"""
         while not self.quitting:
@@ -1065,6 +1267,7 @@ class UI:
         if self.busy:
             options = [("Stop", self.stop)]
         else:
+            self.choosing = True  # until something was chosen the model does not go on by itself
             options = [
                 ("New chat", self.new),
                 ("Continue an earlier chat...", self.pick_session),
@@ -1073,16 +1276,22 @@ class UI:
             ]
             options += [("Work in another folder...", self.pick_folder)] if code else []
         options += [("Ask before each command" if self.auto else "Run commands without asking", self.toggle_auto)] if code else []
+        options += [(f"Time limit of commands ({live.span(self.limit)})...", self.pick_limit)] if code else []
+        options += [(f"Stop background command {n}: {' '.join(job.text.split())[:50]}", functools.partial(job.end, BY_USER)) for n, job in self.talk.running()]
         what = "thoughts and outputs" if code else "thoughts"
         options += [
             (f"{'Fold' if self.unfolded else 'Unfold'} {what}", self.toggle_folds),
             ("Copy the last answer", self.copy_reply),
             ("Quit", self.quit),
         ]
-        if action := self.choose("Menu", options):
-            action()
-        elif slash:
-            self.insert("/")
+        try:
+            if action := self.choose("Menu", options):
+                action()
+            elif slash:
+                self.insert("/")
+        finally:
+            self.choosing = False
+            self.wake()
 
     def toggle_folds(self):
         self.unfolded = not self.unfolded
@@ -1123,6 +1332,7 @@ class UI:
                     self.look.set()
                     if self.queue:
                         self.submit(self.queue.pop(0))
+                    self.wake()
 
         self.stopping.clear()
         self.busy = time.time()
@@ -1450,31 +1660,43 @@ class UI:
         self.blocks.append(Block(kind, visible(text)))
         self.dirty = True
 
-    def show(self, message: dict, live: bool = False):
-        """Add a message to the conversation on screen. live: its thoughts and its text are there already"""
+    def show(self, message: dict, there: bool = False):
+        """Add a message to the conversation on screen. there: its thoughts and its text are there already"""
         extra, content = message.get("extra", {}), message["content"]
         if message["role"] == "user" and extra.get("kind") == "summary":
             self.blocks.append(Block("summary", visible(content), extra["shown"], not self.unfolded))
+        elif message["role"] == "user" and extra.get("kind") == "job":
+            self.blocks.append(self.outcome(extra, f"Background command {extra['job']}: "))
         elif message["role"] == "user":
             self.blocks.append(Block(extra.get("kind", "user"), visible(extra.get("shown", content))))
         elif message["role"] == "assistant":
-            if message.get("reasoning_content") and not live:
+            if message.get("reasoning_content") and not there:
                 self.blocks.append(Block("thought", message["reasoning_content"], "Thought", not self.unfolded))
-            if content.strip() and not live:
+            if content.strip() and not there:
                 self.blocks.append(Block("reply", content))
-            for call, name, value in self.talk.commands(message) if message.get("tool_calls") else ():
-                self.blocks.append(Block("command", visible(value), call=call) if name == "bash" else Block("look", f"Look at {visible(value)}", call=call))
+            for call, name, value, more in self.talk.commands(message) if message.get("tool_calls") else ():
+                if name == "bash":
+                    limit = f"may run {live.span(more.timeout)}" if more.timeout and more.timeout != self.limit else ""
+                    self.blocks.append(Block("command", visible(value), ", ".join(filter(None, ["in the background" * more.background, limit])), call=call))
+                elif name == "job":
+                    wait = f"Wait up to {live.span(more.wait)} for" if more.wait else "Look at"
+                    self.blocks.append(Block("look", f"{'Stop' if more.stop else wait} background command {value}", call=call))
+                else:
+                    self.blocks.append(Block("look", f"Look at {visible(value)}", call=call))
         elif message["role"] == "tool":
-            output = printed(extra["output"])
-            count = len(output.splitlines())
-            result = "Done" if extra["code"] == 0 else f"Failed with exit code {extra['code']}"
-            title = f"{extra['why'].strip('()').capitalize() or result}, {count} line{'s' * (count != 1)}"
-            for image in extra.get("images", ()):
-                title = f"Image #{image['n']}, {image['width']:,} x {image['height']:,} pixels"
             place = [i for i, block in enumerate(self.blocks) if block.call == message["tool_call_id"]][-1:]
-            box = Block("output", output, title, count > 12 and not self.unfolded)
-            self.blocks.insert(place[0] + 1 if place else len(self.blocks), box)
+            self.blocks.insert(place[0] + 1 if place else len(self.blocks), self.outcome(extra))
         self.dirty = True
+
+    def outcome(self, extra: dict, lead: str = "") -> Block:
+        """What a command has written, under a line that says how it went"""
+        output = printed(extra["output"])
+        count = len(output.splitlines())
+        result = "Done" if extra["code"] == 0 else f"Failed with exit code {extra['code']}"
+        title = f"{extra['why'].strip('()').capitalize() or result}, {count} line{'s' * (count != 1)}"
+        for image in extra.get("images", ()):
+            title = f"Image #{image['n']}, {image['width']:,} x {image['height']:,} pixels"
+        return Block("output", output, lead + title, count > 12 and not self.unfolded)
 
     def give_back(self, text: str, why: str):
         """A message that cannot be sent goes back to the input"""
@@ -1532,9 +1754,15 @@ class UI:
         return drawn, -1, None if self.mark else (row - first, column)
 
     def working(self, width: int) -> list[tuple[str, str]]:
-        """What the model is doing, with the words of the section of pes serve, and the questions that wait"""
-        if not self.busy or self.question:
+        """What the model is doing, with the words of the section of pes serve, the questions that wait, and what runs in the background"""
+        if self.question:
             return []
+        now, on = time.time(), self.talk.running() if self.talk else []
+        jobs = [f"  Background {n}, {live.span(now - job.since)}: {visible(' '.join(job.text.split()))}" for n, job in on[:3]]
+        jobs += [f"  and {len(on) - 3} more"] if len(on) > 3 else []
+        jobs = [(text, "d" * len(text)) for text in jobs]
+        if not self.busy:
+            return jobs
         state, reading, last = self.stats.get("state"), self.stats.get("reading") or {}, self.blocks[-1] if self.blocks else None
         writes = last and last.since
         text = f"{'Writing' if last.kind == 'reply' else 'Thinking'}..." if writes else "Asking..."
@@ -1542,12 +1770,14 @@ class UI:
         if self.stopping.is_set():
             text = "Stopping..."
         elif self.doing == "compact":
-            return [self.compacting(width), *later]
+            return [self.compacting(width), *later, *jobs]
         elif self.doing == "call":
             text = "Writing a command..."
         elif self.doing == "run":
-            text = f"Running, {live.span(time.time() - self.since)}"
+            text = f"Running, {live.span(now - self.since)} of {live.span(self.until)}"
             later = (wrap(printed(self.output[-1500:]), "d", width, "  ")[-4:] if self.output.strip() else []) + later
+        elif self.doing[:4] == "wait":
+            text = f"Waiting for background command {self.doing[5:]}, {live.span(now - self.since)} of {live.span(self.until)}"
         elif not writes and self.stats.get("waiting"):
             text = "Waiting for another request..."
         elif not writes and state == "reading":
@@ -1556,7 +1786,7 @@ class UI:
                 left = f", {live.span(reading['seconds_left'])} left" if reading.get("seconds_left") is not None else ""
                 text = f"Reading   {reading['done']:,} / {reading['of']:,} tokens ({reading['done'] / reading['of']:.0%}{left})"
         text = f"{'|/-' + chr(92)}"[int(time.time() * 8) % 4] + f" {text}"
-        return [(text, "d" * len(text)), *later]
+        return [(text, "d" * len(text)), *later, *jobs]
 
     def compacting(self, width: int) -> tuple[str, str]:
         """How far a summary is. How long it gets is not known before, so while it is written the bar is an estimate"""
@@ -1724,7 +1954,7 @@ class UI:
         finally:
             self.stopping.set()
             if self.talk:
-                self.talk.stop()
+                self.talk.close()
             try:
                 late = b""  # the answers of the terminal must not end up in the shell
                 while late.count(b"R") < len(self.asked) and select.select([0], [], [], 0.3)[0]:
@@ -1740,6 +1970,22 @@ def here() -> Path:
         return Path.cwd()
     except OSError:  # it was deleted
         return Path.home()
+
+
+def timeout(args: list[str]) -> list[str]:
+    """Takes --timeout out of the arguments: only the commands in Code need it, not the server"""
+    global TIMEOUT
+    result = []
+    args = iter(args)
+    for x in args:
+        if x.split("=")[0] == "--timeout":
+            try:
+                TIMEOUT = options.duration(x[10:] if "=" in x else next(args, ""))
+            except argparse.ArgumentTypeError as e:
+                raise Refuse(f"--timeout: {e}") from None
+        else:
+            result.append(x)
+    return result
 
 
 def main(args: list[str], folder: str | None, mode: str) -> bool:

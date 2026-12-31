@@ -198,7 +198,7 @@ In `engine/qwen4/`, fill the functions in `gpu/gpu.h` as `metal.mm` does. The st
 - `tests/test_live.py`: the live view and `/stats` while `pes serve` runs, in many widths and with a clock of its own
 - `tests/test_loading.py`: the bar while the model loads, also when the start is stopped or fails
 - `tests/test_chat.py`: `pes chat` with the real server and a stand-in for the engine, in many windows and with every kind of end
-- `tests/test_code.py`: `pes code`, summaries of long chats and saved chats, with a stand-in for the server: commands with a yes and a no, Esc, time limits, contexts that are too small, and errors in the middle of a summary, and images: dropped, pasted, and opened by the model
+- `tests/test_code.py`: `pes code`, summaries of long chats and saved chats, with a stand-in for the server: commands with a yes and a no, Esc, time limits, commands in the background, contexts that are too small, and errors in the middle of a summary, and images: dropped, pasted, and opened by the model
 - `tests/test_connect.py`: the settings of OpenCode, with thousands of made-up files
 - `tests/test_color.py`: the same text with and without color
 - `tests/test_pes.py`: the memory plan on 20,000 made-up computers

@@ -20,7 +20,11 @@ in ~/.pes/.chats, and the menu can open them again.
 
   Enter  send    Esc  stop    Tab  Chat or Code    Ctrl+P  menu    Ctrl+Q  quit
 
-All options: pes serve --help'''
+A command is stopped after 1 minute. The menu can change that, or
+--timeout: for example pes code --timeout 5m. The model can also ask for more
+time for one command, or run it in the background and go on.
+
+All other options: pes serve --help'''
 
 
 def size(s):                                    # "10GB", "512MB", "10GiB" or plain bytes
@@ -42,6 +46,12 @@ def tokens(s):
     m = re.fullmatch(r'(\d+)(k?)', s.strip().lower().replace(',', ''))
     if not m or not int(m[1]): raise argparse.ArgumentTypeError(f'"{s}" is not a number of tokens, write for example 32k')
     return int(m[1]) * (1024 if m[2] else 1)
+
+
+def duration(s):                                # "90", "90s", "5m" or "1h" -> seconds
+    m = re.fullmatch(r'(\d+)\s*([smh]?)', s.strip().lower()); n = int(m[1]) * dict(s=1, m=60, h=3600)[m[2] or 's'] if m else 0
+    if not 0 < n <= 24 * 3600: raise argparse.ArgumentTypeError(f'"{s}" is not a time up to 24 hours, write for example 90s or 5m')
+    return n
 
 
 def port(s):

@@ -72,6 +72,7 @@ def main():
         if args[:1] in (['chat'], ['code']):
             if {'-h', '--help'} & set(args): return print(options.CHAT.replace('NAME', args[0]))
             import chat                          # not at the top, as in model()
+            args = chat.timeout(args)
             if not chat.main(args[1:], models.find(args[at(args)])[0] if at(args) < len(args) else None, args[0]): return
         if args and args[0] in ('serve', 'chat', 'code', 'bench'):
             args = model(args)

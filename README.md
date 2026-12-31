@@ -112,6 +112,8 @@ pes code
 
 Drop an image on the window to send it, or press Ctrl+V for one in the clipboard. It shows as `[Image #1]` in your message. Of any other file you drop, `pes code` gets the path. It can also open image files itself.
 
+A command is stopped after 1 minute. To allow more, start with `pes code --timeout 5m`, or change it in the menu (Ctrl+P). The model can also ask for up to 10 minutes for one command, or run a server or a long job in the background: it goes on with its work, and you see what is still running. When the job ends, the model gets the result and goes on. Closing the chat ends everything it still runs.
+
 When a chat gets too long for the context, the model writes a summary of it and goes on with that. The menu (Ctrl+P) opens earlier chats again.
 
 **For other programs:**
