@@ -4,6 +4,8 @@
 
 An MoE inference engine for Macs with an Apple chip. It runs models that are larger than the memory: the most useful parts stay in memory, and others are read from the SSD while it writes.
 
+**This is a preview, so expect bugs.** If something does not work, see [Troubleshooting](TROUBLESHOOTING.md) or open an [issue](https://github.com/mikelou1/pes/issues).
+
 ```bash
 curl -fsSL https://raw.githubusercontent.com/mikelou1/pes/main/install.sh | sh
 ```
