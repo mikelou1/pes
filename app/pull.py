@@ -118,7 +118,7 @@ def look(k):
 
 def ask(k, asked, accept, need, left):
     """Says what would be downloaded, checks the room, and asks what has to be asked. asked: the command itself was the yes"""
-    M, d = models.MODELS[k], models.goal(k); q = d
+    M, d = models.MODELS[k], models.goal(k); q = d; left = max(0, left)      # parts of a file that only has to be repaired can be more than what is missing
     if models.chip(k): raise Refuse(f'{M["name"]} {models.chip(k)}. This Mac could download it but not run it.')
     while not os.path.lexists(q): q = os.path.dirname(q)      # the disk that the model goes to
     if not os.path.isdir(q) or not os.access(q, os.W_OK): raise Refuse(f'{d} cannot be created. If it is on another drive, is it connected?')
@@ -190,4 +190,4 @@ def main(args):
     a = argparse.ArgumentParser(prog='pes pull', description='Downloads a model and checks it. Without a name: lists the models.'); a.add_argument('model', nargs='?', help=models.names()); a.add_argument('--accept-license', action='store_true', help='you have read and accept the license of the model'); o = a.parse_args(args)
     if not o.model: return table()
     if o.model not in models.MODELS: raise Refuse(f'there is no model "{o.model}" to download. Write {models.names()}.')
-    pull(o.model, accept=o.accept_license); print('Start it with: ' + color.copy(f'pes serve {o.model}'))
+    pull(o.model, accept=o.accept_license); print('Start it with: ' + color.copy(f'pes chat {o.model}'))

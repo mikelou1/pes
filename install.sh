@@ -1,5 +1,5 @@
 #!/bin/sh
-# Makes `pes` a command. In a copy of the repository it only sets a link to it. On its own (curl ... | sh) it first gets the program into ~/.pes.
+# Makes `pes` a command. In a copy of the repository it only sets a link to it. On its own (curl ... | sh) it first gets the program into ~/.pes. Without a model, it asks for one, downloads it and starts a chat.
 # Run it again to update. --uninstall removes the link. It never needs sudo, and it never touches the models.
 # pes needs only the Command Line Tools from Apple, which bring python3 and clang++. If they are missing, Apple's own window installs them.
 
@@ -98,7 +98,7 @@ print(*can); print(f"{free(models.PLACES[0]) / GB:.0f} GB are free on this disk,
 if not can: print(f"\nMake room for a model, then get it with: pes pull {full[0]}" if full else "\nThis Mac cannot run any of these models.")' "$home/app" 2> /dev/null
 }
 
-offer() {                                       # a model, if there is none yet. pes pull itself asks about the license and looks at the space once more
+offer() {                                       # a model, if there is none yet, and then a chat with it. pes pull itself asks about the license and looks at the space once more
     terminal && list=$(models) && [ -n "$list" ] || return 0
     can=$(echo "$list" | head -n 1); echo; echo "$list" | tail -n +2
     [ -n "$can" ] || return 1                   # the last line of the list says why
@@ -111,7 +111,8 @@ offer() {                                       # a model, if there is none yet.
         done ;;
         *) yes "Download $can now?" || return 0; a=$can ;;
     esac
-    exec "$home/pes" pull "$a" < /dev/tty
+    "$home/pes" pull "$a" < /dev/tty || exit $?
+    exec "$home/pes" chat "$a" < /dev/tty
 }
 
 main() {
@@ -149,8 +150,8 @@ main() {
         else echo "Your shell does not look into $dir yet. Add this line to ~/.zprofile, then open a new Terminal window:"; echo "  $line"; fi ;;
     esac
     offer || return 0
-    if [ "$(sysctl -n hw.optional.arm.FEAT_I8MM 2> /dev/null)" = 1 ]; then echo "Next: pes pull qwen4, then pes serve qwen4"
-    else echo "Next: pes pull mistral5, then pes serve mistral5 (Qwen4 needs an M2 or newer)"; fi
+    if [ "$(sysctl -n hw.optional.arm.FEAT_I8MM 2> /dev/null)" = 1 ]; then echo "Next: pes chat qwen4"
+    else echo "Next: pes chat mistral5 (Qwen4 needs an M2 or newer)"; fi
 }
 
 main "$@"

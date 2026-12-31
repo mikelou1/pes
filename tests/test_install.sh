@@ -72,7 +72,7 @@ log() { echo ${(j:, :)${(f)"$(<$Z/s/log)"}}; }
 Q='Write its name, or press Enter for no:'; WAIT='Waiting until they are installed, 0 min so far. Ctrl+C stops this.'; MISS="The Command Line Tools are missing. Apple's own window asks to install them."; CLOSED="Not possible: Apple's window is closed, but the tools are not there."; all=; X=; NL=$'\n'
 
 for s in /bin/sh /bin/dash; do
-    scene good good; gone $s $B/install.sh; ok "$s: the tools are there: says nothing about them" '[[ $c = 0 && $o = "pes is ready: $Z/home/bin/pes${NL}Next: pes pull qwen4, then pes serve qwen4" && -z $(log) ]]'
+    scene good good; gone $s $B/install.sh; ok "$s: the tools are there: says nothing about them" '[[ $c = 0 && $o = "pes is ready: $Z/home/bin/pes${NL}Next: pes chat qwen4" && -z $(log) ]]'
     scene no good; echo 6 > $Z/s/tools; tty $Q enter -- $s $B/install.sh; ok "$s: no tools: opens Apple's window, waits, goes on by itself" '[[ $c = 0 && $o = "$MISS${NL}The Command Line Tools are there."*"${NL}pes is ready: $Z/home/bin/pes"*Next:* && $(log) = window && $(<$Z/s/n) = 6 ]]'
     scene no good; tty $WAIT stop -- $s $B/install.sh; ok "$s: Ctrl+C while it waits" '[[ $c = 130 && $o = "$MISS$NL$WAIT"*"${NL}Stopped. If "*"${NL}Then run install.sh again." && ! -L $Z/home/bin/pes ]]'
     scene no good; echo 3 > $Z/s/close; tty -- $s $B/install.sh; ok "$s: the window is closed" '[[ $c = 1 && $o = *"$NL$CLOSED${NL}To go on, run install.sh again."* && $(<$Z/s/n) = 5 && ! -L $Z/home/bin/pes ]]'
@@ -102,17 +102,17 @@ for k in good old Intel broken half no; do
 done
 
 # the question about a model
-scene good good; tty $Q enter -- /bin/sh $B/install.sh; ok "a model: Enter means no" '[[ $c = 0 && $o = *"200 GB are free on this disk"*"  qwen4      Qwen4-35B-A3B    37 GB      4 to 8 GB$NL  mistral5   Mistral 5 Nano   54 GB "*"$NL${NL}Download a model now? $Q${NL}Next: pes pull qwen4, then pes serve qwen4" && $o != *STARTED* ]]'
-mkdir $T/cwd; echo 'print("wrong file"); raise SystemExit' | tee $T/cwd/json.py > $T/cwd/shutil.py; cd $T/cwd; tty $Q "y enter" 'can be downloaded:' "mistral5 enter" -- /bin/dash $B/install.sh; cd $R; ok "y asks again, a name starts pes pull in the terminal" '[[ $c = 0 && $o = *"These can be downloaded: qwen4 mistral5"*"${NL}STARTED pull mistral5 True True" ]]'
-X=HF_ENDPOINT=http://127.0.0.1:9; tty $Q "qwen4 enter" -- /bin/sh $I; X=; ok "the real pes pull, without a network" '[[ $c = 1 && $o = *"$Q qwen4${NL}Not possible: http://127.0.0.1:9 cannot be reached"* ]]'
-echo 0 > $Z/s/i8mm; tty '[y/N]' enter -- /bin/sh $B/install.sh; ok "an M1: only the other model, and no by default" '[[ $c = 0 && $o = *"qwen4      Qwen4-35B-A3B    37 GB      needs an M2 or newer"*"Download mistral5 now? [y/N]"*"Next: pes pull mistral5"* && $o != *STARTED* ]]'
-tty '[y/N]' "y enter" -- /bin/sh $B/install.sh; ok "and yes" '[[ $c = 0 && $o = *"STARTED pull mistral5 True True" ]]'
+scene good good; tty $Q enter -- /bin/sh $B/install.sh; ok "a model: Enter means no" '[[ $c = 0 && $o = *"200 GB are free on this disk"*"  qwen4      Qwen4-35B-A3B    37 GB      4 to 8 GB$NL  mistral5   Mistral 5 Nano   54 GB "*"$NL${NL}Download a model now? $Q${NL}Next: pes chat qwen4" && $o != *STARTED* ]]'
+mkdir $T/cwd; echo 'print("wrong file"); raise SystemExit' | tee $T/cwd/json.py > $T/cwd/shutil.py; cd $T/cwd; tty $Q "y enter" 'can be downloaded:' "mistral5 enter" -- /bin/dash $B/install.sh; cd $R; ok "y asks again, a name starts pes pull in the terminal, then the chat" '[[ $c = 0 && $o = *"These can be downloaded: qwen4 mistral5"*"${NL}STARTED pull mistral5 True True${NL}STARTED chat mistral5 True True" ]]'
+X=HF_ENDPOINT=http://127.0.0.1:9; tty $Q "qwen4 enter" -- /bin/sh $I; X=; ok "the real pes pull, without a network" '[[ $c = 1 && $o = *"$Q qwen4${NL}Not possible: http://127.0.0.1:9 cannot be reached"* && $o != *Memory*Quality* ]]'
+echo 0 > $Z/s/i8mm; tty '[y/N]' enter -- /bin/sh $B/install.sh; ok "an M1: only the other model, and no by default" '[[ $c = 0 && $o = *"qwen4      Qwen4-35B-A3B    37 GB      needs an M2 or newer"*"Download mistral5 now? [y/N]"*"Next: pes chat mistral5"* && $o != *STARTED* ]]'
+tty '[y/N]' "y enter" -- /bin/sh $B/install.sh; ok "and yes" '[[ $c = 0 && $o = *"STARTED pull mistral5 True True${NL}STARTED chat mistral5 True True" ]]'
 echo 6442450944 > $Z/s/memsize; tty -- /bin/sh $B/install.sh; ok "an M1 with too little memory: no question" '[[ $c = 0 && $o = *"needs a Mac with more memory"*"${NL}This Mac cannot run any of these models." ]]'
 echo 1 > $Z/s/i8mm; FREE=50 tty '[y/N]' enter -- /bin/sh $B/install.sh; ok "50 GB free and little memory: qwen4" '[[ $c = 0 && $o = *"Download qwen4 now? [y/N]"* ]]'
 echo 17179869184 > $Z/s/memsize; FREE=20 tty -- /bin/sh $B/install.sh; ok "too little disk: says how much is missing, no question" '[[ $c = 0 && $o = *"needs 27.0 GB more free space"*"needs 44.0 GB more free space"*"${NL}Make room for a model, then get it with: pes pull qwen4" ]]'
 gone /bin/sh $B/install.sh; ok "no terminal: no question" '[[ $c = 0 && $o = "pes is ready: $Z/home/bin/pes${NL}Next: "* && $o != *$NL*$NL* ]]'
 M=$Z/home/.pes/models/Qwen4-35B-A3B-HiRound; mkdir -p $M/.pull; tty $Q enter -- /bin/sh $B/install.sh; ok "a download that was interrupted: asks" '[[ $c = 0 && $o = *"4 to 8 GB, partly here"*"$Q"* ]]'
-rmdir $M/.pull; echo '{"needs": ["experts.bin"]}' > $M/pes.json; echo 1 > $M/experts.bin; tty -- /bin/sh $B/install.sh; ok "a complete model: no question" '[[ $c = 0 && $o = "pes is ready: $Z/home/bin/pes${NL}Next: pes pull qwen4, then pes serve qwen4" ]]'
+rmdir $M/.pull; echo '{"needs": ["experts.bin"]}' > $M/pes.json; echo 1 > $M/experts.bin; tty -- /bin/sh $B/install.sh; ok "a complete model: no question" '[[ $c = 0 && $o = "pes is ready: $Z/home/bin/pes${NL}Next: pes chat qwen4" ]]'
 
 # the one line, with everything missing, and again as an update
 X="PES_ARCHIVE=http://127.0.0.1:$N/main.tar.gz"; scene no old; echo 40 > $Z/s/tools; tty $Q "n enter" -- /bin/dash -c "curl -fsSL http://127.0.0.1:$N/install.sh | dash"; ok "the one line: tools, program, question" '[[ $c = 0 && $o = "$MISS${NL}The Command Line Tools are there."*"${NL}Your python3 cannot be used, so pes takes the one of the Command Line Tools.${NL}Getting pes ...${NL}pes is ready: $Z/home/bin/pes"*"Next: "* && $(log) = window && -f $Z/home/.pes/app/pes.py ]]'

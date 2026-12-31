@@ -8,25 +8,19 @@
 
 You need a Mac with an Apple chip and at least 16 GB of RAM, and 65 GB of free space.
 
-**1. Install `pes`** (only once):
-
 ```bash
 curl -fsSL https://raw.githubusercontent.com/mikelou1/pes/main/install.sh | sh
 ```
 
-**2. Get the model** (54 GB):
+This installs `pes` and asks which model to download. Write `mistral5` (54 GB), and the chat starts when it is there. It first shows its settings with values that fit your Mac, and Enter starts it.
 
-```bash
-pes pull mistral5
-```
-
-**3. Chat with it in the terminal:**
+Later, or if you already have `pes`:
 
 ```bash
 pes chat mistral5
 ```
 
-It first shows its settings with values that fit your Mac, and Enter starts it. Instead of `chat`:
+Instead of `chat`:
 
 - `pes code mistral5` lets it also run commands in this folder, after a yes for each one.
 - `pes serve mistral5` is for OpenCode and other programs. It answers at `http://127.0.0.1:8000/v1`, in the format of the OpenAI API.
